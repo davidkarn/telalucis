@@ -19,6 +19,8 @@ import { MakeFootnoteEvalSetCommand } from './commands/make_footnote_eval_set.co
 import { EvalFootnotesCommand } from './commands/eval_footnotes.command.ts';
 import { RelabelFootnoteTrainingCommand } from './commands/relabel_footnote_training.command.ts';
 import { ApplyRelabelledCitationsCommand } from './commands/apply_relabelled_citations.command.ts';
+import { SeedCategoriesCommand } from './commands/seed_categories.command.ts';
+import { ClassifyCategoriesCommand } from './commands/classify_categories.command.ts';
 
 // The commands of cli/main.ts, sharing the API's database connection
 @Module({
@@ -42,6 +44,8 @@ import { ApplyRelabelledCitationsCommand } from './commands/apply_relabelled_cit
     EvalFootnotesCommand,
     RelabelFootnoteTrainingCommand,
     ApplyRelabelledCitationsCommand,
+    SeedCategoriesCommand,
+    ClassifyCategoriesCommand,
     ReplCommand,
   ],
 })

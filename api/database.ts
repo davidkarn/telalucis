@@ -309,6 +309,64 @@ export interface LlmRequestsTable {
   created_at: Generated<Date>,
 }
 
+// Categories, in groups ("Era", "Genre"), and the authors, books and journals
+// in each; an LLM's sorting of them into a group's categories
+// (category_classifications). migrations/0038_create_categories.ts
+export type CategoryMemberKind = 'author' | 'book' | 'journal';
+
+export interface CategoryGroupsTable {
+  id: Generated<string>,          // bigserial
+  name: string,
+  description: string,            // shown to the LLM sorting things into it
+  applies_to: CategoryMemberKind[],
+  many: boolean,                  // whether one can be in several of its categories
+  created_at: Generated<Date>,
+  updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
+export interface CategoriesTable {
+  id: Generated<string>,          // bigserial
+  group_id: string,
+  parent_id: string | null,       // the category of its group it's under
+  name: string,                   // its parent's once, ignoring case
+  description: string,
+  created_at: Generated<Date>,
+  updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
+// Who put it in the category: by hand, or an LLM
+export type CategorySource = 'manual' | 'llm';
+
+export interface AuthorCategoriesTable {
+  author_id: string,
+  category_id: string,
+  source: Generated<CategorySource>,
+  created_at: Generated<Date>,
+}
+
+export interface BookCategoriesTable {
+  book_id: string,
+  category_id: string,
+  source: Generated<CategorySource>,
+  created_at: Generated<Date>,
+}
+
+export interface JournalCategoriesTable {
+  journal_id: string,
+  category_id: string,
+  source: Generated<CategorySource>,
+  created_at: Generated<Date>,
+}
+
+export interface CategoryClassificationsTable {
+  member_kind: CategoryMemberKind,
+  member_id: string,              // the author's, book's or journal's id
+  group_id: string,
+  model: string,
+  notes: string,                  // why the model chose what it did
+  created_at: Generated<Date>,
+}
+
 export interface Database {
   llm_requests: LlmRequestsTable,
   conversations: ConversationsTable,
@@ -332,6 +390,12 @@ export interface Database {
   alternate_book_names: AlternateBookNamesTable,
   journals: JournalsTable,
   journal_issues: JournalIssuesTable,
+  category_groups: CategoryGroupsTable,
+  categories: CategoriesTable,
+  author_categories: AuthorCategoriesTable,
+  book_categories: BookCategoriesTable,
+  journal_categories: JournalCategoriesTable,
+  category_classifications: CategoryClassificationsTable,
   passages: PassagesTable,
   users: UsersTable,
 }
