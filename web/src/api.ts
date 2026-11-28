@@ -283,6 +283,18 @@ const requestJson = async <T>(method: 'GET' | 'POST' | 'PATCH', path: string, bo
 
 // A book's e-book files: its EPUB, made when asked for, and its .mobi (for older Kindles), made in
 // the background: POST asks for it, GET downloads it once it's ready
+// POST /views: a page of a book shown to the reader, for analytics (anonymous:
+// see core/page_views.ts). Sent without waiting, and kept on when the reader
+// leaves; a view that isn't recorded is no matter to them.
+export const recordPageView = (bookId: string, pageNumber: number): void => {
+  fetch('/api/views', {
+    method:    'POST',
+    headers:   {'Content-Type': 'application/json'},
+    body:      JSON.stringify({bookId, pageNumber}),
+    keepalive: true,
+  }).catch(() => undefined);
+};
+
 export const ebookUrl = (bookId: string, format: 'epub' | 'mobi') => (
   `/api/books/${encodeURIComponent(bookId)}/ebook.${format}`
 );

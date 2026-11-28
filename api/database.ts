@@ -367,6 +367,23 @@ export interface CategoryClassificationsTable {
   created_at: Generated<Date>,
 }
 
+// The pages of books readers open, each with an anonymous id of its visitor
+// (see core/page_views.ts), and each day's salt for those ids, deleted after
+// its day. migrations/0039_create_page_views.ts
+export interface PageViewsTable {
+  id: Generated<string>,          // bigserial
+  book_id: string,
+  page_number: number,
+  visitor_id: string,
+  signed_in: Generated<boolean>,
+  viewed_at: Generated<Date>,
+}
+
+export interface AnalyticsSaltsTable {
+  day: string,                    // "2026-11-28", UTC
+  salt: string,
+}
+
 export interface Database {
   llm_requests: LlmRequestsTable,
   conversations: ConversationsTable,
@@ -396,6 +413,8 @@ export interface Database {
   book_categories: BookCategoriesTable,
   journal_categories: JournalCategoriesTable,
   category_classifications: CategoryClassificationsTable,
+  page_views: PageViewsTable,
+  analytics_salts: AnalyticsSaltsTable,
   passages: PassagesTable,
   users: UsersTable,
 }

@@ -21,6 +21,7 @@ import { RelabelFootnoteTrainingCommand } from './commands/relabel_footnote_trai
 import { ApplyRelabelledCitationsCommand } from './commands/apply_relabelled_citations.command.ts';
 import { SeedCategoriesCommand } from './commands/seed_categories.command.ts';
 import { ClassifyCategoriesCommand } from './commands/classify_categories.command.ts';
+import { PageViewsCommand } from './commands/page_views.command.ts';
 
 // The commands of cli/main.ts, sharing the API's database connection
 @Module({
@@ -46,6 +47,7 @@ import { ClassifyCategoriesCommand } from './commands/classify_categories.comman
     ApplyRelabelledCitationsCommand,
     SeedCategoriesCommand,
     ClassifyCategoriesCommand,
+    PageViewsCommand,
     ReplCommand,
   ],
 })

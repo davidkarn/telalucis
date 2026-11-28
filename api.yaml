@@ -765,13 +765,14 @@ paths:
         Send a message, in one of the reader's conversations or starting one, and stream back the
         answer. The message is searched for in the collection's passages (by meaning and by words,
         or by words alone when the embeddings server can't be reached); the model (CHAT_MODEL,
-        anthropic/claude-haiku-5.5 by default) is given the passages found, numbered for the
-        conversation, and cites them as markdown links to their numbers ("[ST I q76 a1](3)"). Each
+        google/gemini-3.8-flash by default) is given the passages found, numbered for the
+        conversation, may search again (a search_passages tool, limited to an author, category or
+        title), and cites them as markdown links to their numbers ("[ST I q76 a1](3)"). Each
         reader may send CHAT_USER_DAILY_LIMIT messages a UTC day (20 by default), and all readers
         together CHAT_APP_DAILY_LIMIT (300). A message whose search fails, or that the model
         refuses before answering, is taken back and doesn't count. The answer comes as server-sent
-        events, a "data:" line of JSON each (ChatEvent): conversation, passages, text (many), then
-        done or error.
+        events, a "data:" line of JSON each (ChatEvent): conversation, passages, then searching and
+        passages again for each search the model makes, text (many), then done or error.
       requestBody:
         required: true
         content:
@@ -818,6 +819,36 @@ paths:
                     $ref: '#/components/schemas/ChatUsage'
         '503':
           description: the model isn't set up (no OPENROUTER_KEY)
+  /views:
+    post:
+      tags:
+        - Analytics
+      summary: >-
+        Report a page of a book shown to a reader, for analytics. Kept with the book, page and time,
+        whether the reader was signed in, and an anonymous id of the visitor: a hash of their IP
+        address (X-Real-IP) and user agent with a salt kept only for its UTC day, so a visitor is
+        counted once a day but can't be followed across days or traced to an address. No IP
+        address, user agent or user id is kept. Views from bots, from browsers sending DNT: 1 or
+        Sec-GPC: 1, and of books there are none of, are taken and not kept.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bookId, pageNumber]
+              properties:
+                bookId:
+                  type: string
+                pageNumber:
+                  description: the page shown (its pageId)
+                  type: integer
+                  minimum: 1
+      responses:
+        '204':
+          description: taken (kept, unless it isn't counted)
+        '400':
+          description: no bookId, or no whole pageNumber
   /admin/session:
     get:
       tags:

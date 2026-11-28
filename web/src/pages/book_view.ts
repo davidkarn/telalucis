@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { match } from 'ts-pattern';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { type PageOrderEntry } from '../api'
+import { recordPageView, type PageOrderEntry } from '../api'
 import { bookQuery, pageOrderQuery, pageQuery, pageCitationsQuery } from '../queries'
 import { assertCond, useDocumentTitle, useWidthInRem } from '../lib';
 import "./book_view.scss"
@@ -148,6 +148,19 @@ function BookColumn({
     ...pageCitationsQuery(bookId, pageId),
     enabled: showCitedBy
   });  
+
+  // the page shown, reported for analytics once each time it's opened: once
+  // it's loaded, while the column isn't collapsed to its title
+  const reported  = useRef<string | null>(null);
+  const shownPage = !collapsed && pageResult.data !== undefined && !pageResult.isPlaceholderData
+    ? `${bookId}\u0000${pageId}`
+    : null;
+  useEffect(() => {
+    if (shownPage !== null && shownPage !== reported.current) {
+      reported.current = shownPage;
+      recordPageView(bookId, pageId);
+    }
+  }, [shownPage, bookId, pageId]);
 
   return (
     __('div', {className: 'book-column' + (collapsed ? ' collapsed' : '')},
