@@ -10,20 +10,22 @@ import type { ORReasoning } from '../lib/open_router.ts';
 import type { Candidate } from './passage_search.ts';
 
 // The model answering, unless CHAT_MODEL names another (an OpenRouter one)
-export const DEFAULT_CHAT_MODEL = 'anthropic/claude-haiku-5.5';
+export const DEFAULT_CHAT_MODEL = 'google/gemini-3.8-flash';
 
 // An answer's limit, in tokens
 export const CHAT_MAX_TOKENS = 2000;
 
-// How much a model other than the default thinks before answering: some
-// (Sonnet 5.5) can't be asked not to. Its thinking counts toward the limit,
-// so the limit is raised by as much.
+// How much a model thinks before answering, unless it's one asked not to:
+// most (Gemini 3.8 Flash, Sonnet 5.5) can't be. Its thinking counts toward
+// the limit, so the limit is raised by as much.
 const CHAT_REASONING_TOKENS = 1024;
 
-// How the model is asked to think, and the answer's limit with its thinking:
-// the default model doesn't, for speed
+// The models asked not to think, for speed: those that answer as well without
+const UNTHINKING_CHAT_MODELS = ['anthropic/claude-haiku-5.5'];
+
+// How the model is asked to think, and the answer's limit with its thinking
 export const chatReasoning = (model: string): { reasoning: ORReasoning, maxTokens: number } => (
-  model === DEFAULT_CHAT_MODEL
+  UNTHINKING_CHAT_MODELS.includes(model)
     ? { reasoning: { enabled: false }, maxTokens: CHAT_MAX_TOKENS }
     : { reasoning: { max_tokens: CHAT_REASONING_TOKENS }, maxTokens: CHAT_MAX_TOKENS + CHAT_REASONING_TOKENS }
 );
