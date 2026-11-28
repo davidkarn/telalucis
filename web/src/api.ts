@@ -561,6 +561,7 @@ export type Conversation = { conversation: ConversationSummary, messages: ChatMe
 export type ChatEvent =
   | { type: 'conversation', conversation: ConversationSummary, message: ChatMessage, usage: ChatUsage }
   | { type: 'passages', passages: ChatPassage[], searchedByMeaning: boolean }
+  | { type: 'searching', description: string }
   | { type: 'text', text: string }
   | { type: 'done', message: ChatMessage }
   | { type: 'error', message: string };

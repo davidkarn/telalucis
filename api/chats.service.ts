@@ -2,21 +2,33 @@
 // conversations, and answering a message. An answer is streamed as it's
 // written, as events (ChatEvent): the conversation the message is in, the
 // passages found for it, the answer's text a piece at a time, and the answer
-// as saved. A message whose search fails, or that the model refuses outright,
-// is taken back, so it doesn't count toward the day's limits; once the model
-// has started answering it counts, and an answer cut short is saved with why.
-// Every request of the model is recorded in llm_requests, with what it cost.
+// as saved. The model may search again before answering (see
+// core/chat_tools.ts): each search is told the reader (searching), its
+// passages added to those of the answer (passages, all of them), and what the
+// model wrote before it is dropped. A message whose first search fails, or
+// that the model refuses outright, is taken back, so it doesn't count toward
+// the day's limits; once the model has started answering it counts, and an
+// answer cut short is saved with why. Every request of the model is recorded
+// in llm_requests, with what it cost.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import {
-  CHAT_MAX_TOKENS, chatLimits, chatRequestMessages, conversationTitle, DEFAULT_CHAT_MODEL,
+  chatLimits, chatReasoning, chatRequestMessages, conversationTitle, DEFAULT_CHAT_MODEL,
   numberedPassages, searchQuery, type ChatPassage, type ChatTurn, type ChatUsage,
 } from '../core/chats.ts';
-import type { LlmUsage } from '../core/llm_requests.ts';
+import {
+  isLimited, MAX_SEARCHES, SEARCH_TOOL, SEARCH_TOOL_NAME, searchingDescription, TOOL_LIMIT_REACHED,
+  TOOL_SEARCH_LIMIT, toolError, toolResult, toolSearch, type ToolSearch,
+} from '../core/chat_tools.ts';
+import type { LlmRequestRecord, LlmUsage } from '../core/llm_requests.ts';
+import { DEFAULT_LIMITS } from '../core/passage_search.ts';
 import { recordLlmRequest } from '../lib/llm_request_log.ts';
-import { isLocalModel, streamChat, USAGE_ACCOUNTING, type ORReasoning } from '../lib/open_router.ts';
+import {
+  isLocalModel, streamChat, USAGE_ACCOUNTING, type ORChatMessage, type ORToolCall,
+} from '../lib/open_router.ts';
 import { DEFAULT_SEARCH, searchPassages } from '../lib/passage_search.ts';
 import { ChatActions, ChatQueries, type ConversationRow, type MessageRow } from '../model/chats.ts';
+import { PassageFilterQueries } from '../model/passage_filters.ts';
 import { DB } from './database.module.ts';
 import type { Database } from './database.ts';
 
@@ -36,6 +48,7 @@ export type ChatMessage = {
 export type ChatEvent =
   | { type: 'conversation', conversation: ConversationSummary, message: ChatMessage, usage: ChatUsage }
   | { type: 'passages', passages: ChatPassage[], searchedByMeaning: boolean }
+  | { type: 'searching', description: string }
   | { type: 'text', text: string }
   | { type: 'done', message: ChatMessage }
   | { type: 'error', message: string };
@@ -161,10 +174,12 @@ export class ChatsService {
     });
 
     let passages: ChatPassage[];
+    let byMeaning: boolean;
     try {
       const report = await searchPassages(this.db, searchQuery(content, turns), { ...DEFAULT_SEARCH, meaningOptional: true });
       passages     = numberedPassages(report.results, given);
-      emit({ type: 'passages', passages, searchedByMeaning: report.meaningUnavailable === undefined });
+      byMeaning    = report.meaningUnavailable === undefined;
+      emit({ type: 'passages', passages, searchedByMeaning: byMeaning });
     }
     catch (e) {
       await unsend();
@@ -172,46 +187,147 @@ export class ChatsService {
       return;
     }
 
-    const messages                  = chatRequestMessages(turns, passages, content);
-    const parameters                = { reasoning: { enabled: false } as ORReasoning, max_tokens: CHAT_MAX_TOKENS };
-    const startedAt                 = Date.now();
-    let written                     = '';
-    let usage: LlmUsage | null      = null;
-    let generationId: string | null = null;
-    let error: string | null        = null;
-    try {
-      await streamChat(messages, model, (text) => {
-        written += text;
-        emit({ type: 'text', text });
-      }, {
-        reasoning: parameters.reasoning,
-        maxTokens: CHAT_MAX_TOKENS,
-        signal,
-        extra:     USAGE_ACCOUNTING,
-        onChunk:   (about) => {
-          usage        = about.usage ?? usage;
-          generationId = about.generationId ?? generationId;
-        },
+    // a search the model asked for, its passages added to the answer's; what
+    // the model is told it found
+    const search = async(asked: ToolSearch): Promise<string> => {
+      emit({ type: 'searching', description: searchingDescription(asked) });
+
+      const limits = await PassageFilterQueries.findSearchBooks(this.db, asked);
+      if (limits !== null && limits.bookIds.length === 0) {
+        return toolResult(asked, limits.limits, [], new Set());
+      }
+
+      const report = await searchPassages(this.db, asked.query, {
+        ...DEFAULT_SEARCH,
+        meaning:         asked.mode !== 'words',
+        words:           asked.mode !== 'meaning',
+        cites:           !isLimited(asked),
+        meaningOptional: asked.mode !== 'meaning',
+        limits:          { ...DEFAULT_LIMITS, limit: TOOL_SEARCH_LIMIT },
+        ...(limits === null ? {} : { bookIds: limits.bookIds }),
       });
-    }
-    catch (e) {
-      error = signal.aborted ? 'Stopped before the answer was finished' : messageText(e);
+      const before = new Set([...given, ...passages].map((p) => p.n));
+      const found  = numberedPassages(report.results, [...given, ...passages]);
+
+      passages  = [...passages, ...found.filter((p) => !passages.some((q) => q.passageId === p.passageId))];
+      byMeaning = byMeaning && (asked.mode === 'words' || report.meaningUnavailable === undefined);
+      emit({ type: 'passages', passages, searchedByMeaning: byMeaning });
+
+      return toolResult(asked, limits?.limits ?? null, found, before);
+    };
+
+    // what the model is told of its call: the search's, unless it can't be made
+    let searches = 0;
+    const called = async(call: ORToolCall): Promise<string> => {
+      const asked = call.function.name === SEARCH_TOOL_NAME
+        ? toolSearch(call.function.arguments)
+        : { error: `There's no tool named ${ call.function.name }.` };
+
+      if ('error' in asked) {
+        return toolError(asked.error);
+      }
+      else if (searches >= MAX_SEARCHES) {
+        return TOOL_LIMIT_REACHED;
+      }
+      else {
+        searches++;
+        return search(asked).catch((e: unknown) => toolError(messageText(e)));
+      }
+    };
+
+    const messages: ORChatMessage[] = chatRequestMessages(turns, passages, content);
+    const thinking                  = chatReasoning(model);
+    const parameters                = { reasoning: thinking.reasoning, max_tokens: thinking.maxTokens };
+    const records: Omit<LlmRequestRecord, 'context'>[] = [];
+    const totals                    = { prompt: 0, completion: 0, counted: false };
+    let written                     = '';
+    let error: string | null        = null;
+
+    // the model's answer, a request at a time while it searches; on the last
+    // search allowed it's asked to answer (tool_choice "none"), and one that
+    // goes on calling it anyway is stopped
+    for (let round = 0, done = false; !done && error === null; round++) {
+      const startedAt                 = Date.now();
+      const sentMessages              = [...messages];
+      let usage: LlmUsage | null      = null;
+      let generationId: string | null = null;
+      let toolCalls: ORToolCall[]     = [];
+      written                         = '';
+
+      try {
+        const answer = await streamChat(sentMessages, model, (text) => {
+          written += text;
+          emit({ type: 'text', text });
+        }, {
+          reasoning: thinking.reasoning,
+          maxTokens: thinking.maxTokens,
+          signal,
+          extra:     {
+            ...USAGE_ACCOUNTING,
+            tools:       [SEARCH_TOOL],
+            tool_choice: searches < MAX_SEARCHES ? 'auto' : 'none',
+          },
+          onChunk: (about) => {
+            usage        = about.usage ?? usage;
+            generationId = about.generationId ?? generationId;
+          },
+        });
+        toolCalls = answer.toolCalls;
+        if (answer.finishReason === 'length' && toolCalls.length === 0) {
+          error = 'The answer was cut off at its length limit';
+        }
+      }
+      catch (e) {
+        error = signal.aborted ? 'Stopped before the answer was finished' : messageText(e);
+      }
+
+      const tokens = usage as LlmUsage | null;
+      totals.prompt     += tokens?.prompt_tokens ?? 0;
+      totals.completion += tokens?.completion_tokens ?? 0;
+      totals.counted     = totals.counted || tokens !== null;
+      records.push({
+        source:     'chat',
+        userId,
+        model,
+        messages:   sentMessages,
+        parameters: { ...parameters, tools: [SEARCH_TOOL_NAME] },
+        response:   toolCalls.length > 0
+          ? JSON.stringify({ content: written, tool_calls: toolCalls })
+          : written.length > 0 ? written : null,
+        status:     signal.aborted ? 'stopped' : error === null ? 'ok' : 'error',
+        error,
+        usage,
+        generationId,
+        durationMs: Date.now() - startedAt,
+      });
+
+      if (error === null && toolCalls.length > 0 && round > MAX_SEARCHES) {
+        error = 'The model went on searching without answering';
+      }
+      else if (error === null && toolCalls.length > 0) {
+        // what it wrote before searching isn't the answer
+        if (written.length > 0) {
+          emit({ type: 'searching', description: 'Searching the collection again' });
+        }
+        messages.push({
+          role: 'assistant', content: written.length > 0 ? written : null, tool_calls: toolCalls,
+        });
+        for (const call of toolCalls) {
+          messages.push({ role: 'tool', tool_call_id: call.id, content: await called(call) });
+        }
+      }
+      else {
+        done = true;
+      }
     }
 
-    const record = (answerId: string | null) => recordLlmRequest(this.db, {
-      source:     'chat',
-      userId,
-      context:    { conversationId: sent.conversation.id, messageId: sent.messageId, answerId },
-      model,
-      messages,
-      parameters,
-      response:   written.length > 0 ? written : null,
-      status:     signal.aborted ? 'stopped' : error === null ? 'ok' : 'error',
-      error,
-      usage,
-      generationId,
-      durationMs: Date.now() - startedAt,
-    });
+    // each request of the model, numbered by its round
+    const record = (answerId: string | null) => Promise.all(records.map((r, round) => (
+      recordLlmRequest(this.db, {
+        ...r,
+        context: { conversationId: sent.conversation.id, messageId: sent.messageId, answerId, round },
+      })
+    )));
 
     if (error !== null && written.length === 0 && !signal.aborted) {
       // refused before answering: nothing to keep, nor to count
@@ -220,15 +336,14 @@ export class ChatsService {
       emit({ type: 'error', message: `The model couldn't answer: ${ error }` });
     }
     else {
-      const tokens = usage as LlmUsage | null;
-      const saved  = await ChatActions.saveAnswer(this.db, {
+      const saved = await ChatActions.saveAnswer(this.db, {
         conversationId:   sent.conversation.id,
         content:          written,
         passages,
         model,
         error,
-        promptTokens:     tokens?.prompt_tokens ?? null,
-        completionTokens: tokens?.completion_tokens ?? null,
+        promptTokens:     totals.counted ? totals.prompt : null,
+        completionTokens: totals.counted ? totals.completion : null,
       });
       await record(saved.id);
       emit({ type: 'done', message: messageOf(saved) });

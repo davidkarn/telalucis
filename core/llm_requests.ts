@@ -26,7 +26,8 @@ export type LlmRequestRecord = {
   // what it was about: { conversationId, messageId }, { bookId, pageNumber }
   context: Record<string, unknown>,
   model: string,
-  messages: { role: string, content: string }[],
+  // as sent: with tools, the model's tool calls and their results among them
+  messages: ({ role: string } & Record<string, unknown>)[],
   // the request's other parameters: reasoning, max_tokens, response_format
   parameters: Record<string, unknown>,
   // the answer's text, as far as it got; null when nothing came back

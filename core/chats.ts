@@ -6,6 +6,7 @@
 // whole conversation, so an answer may also cite one given for an earlier
 // message. Each signed-in reader may send so many messages a day, and the app
 // as a whole so many (UTC days). Pure functions.
+import type { ORReasoning } from '../lib/open_router.ts';
 import type { Candidate } from './passage_search.ts';
 
 // The model answering, unless CHAT_MODEL names another (an OpenRouter one)
@@ -13,6 +14,19 @@ export const DEFAULT_CHAT_MODEL = 'anthropic/claude-haiku-5.5';
 
 // An answer's limit, in tokens
 export const CHAT_MAX_TOKENS = 2000;
+
+// How much a model other than the default thinks before answering: some
+// (Sonnet 5.5) can't be asked not to. Its thinking counts toward the limit,
+// so the limit is raised by as much.
+const CHAT_REASONING_TOKENS = 1024;
+
+// How the model is asked to think, and the answer's limit with its thinking:
+// the default model doesn't, for speed
+export const chatReasoning = (model: string): { reasoning: ORReasoning, maxTokens: number } => (
+  model === DEFAULT_CHAT_MODEL
+    ? { reasoning: { enabled: false }, maxTokens: CHAT_MAX_TOKENS }
+    : { reasoning: { max_tokens: CHAT_REASONING_TOKENS }, maxTokens: CHAT_MAX_TOKENS + CHAT_REASONING_TOKENS }
+);
 
 export const MAX_MESSAGE_LENGTH = 2000;
 
@@ -177,6 +191,9 @@ export const passagePlace = (p: Pick<ChatPassage, 'pageNumber' | 'printedPageNum
   }
 };
 
+// The searches the model may make for one message, after the first (see core/chat_tools.ts)
+export const MAX_SEARCHES = 3;
+
 export const CHAT_SYSTEM_PROMPT = `You are a research assistant for Tela Lucis, a library of \
 philosophy and theology (mostly scholastic and Catholic works, and the journals about them). A \
 reader is asking you about the collection. With each of their messages you are given passages \
@@ -190,7 +207,16 @@ several bear on a point, and say where they disagree. The reader sees only the l
 the numbers, so never write "passage 8" or "the third passage" in your prose: name the author or \
 the work instead.
 
-The passages are what a search found, not the whole collection. When they don't answer the \
+The passages given with the message are what a search of it found. You can search again with \
+the search_passages tool, with your own words, and limited to an author's works, a category's \
+(a school, era, order, subject, genre or language) or books by title. Search when the passages \
+don't answer the question well: when it asks about an author, work, school or period they aren't \
+from, compares several (search for each), or turns on a term the texts would put otherwise (the \
+Latin, or the scholastic word). Don't search when they already answer it. You may search \
+${ MAX_SEARCHES } times at most; write nothing before searching, and answer once you have what \
+you need.
+
+The passages are what searches found, not the whole collection. When they don't answer the \
 question, say so plainly, and say what they do cover; don't say the collection lacks something, \
 only that it wasn't found. You may add what is commonly known, but say that it isn't from the \
 passages, and don't cite it. Quote \
@@ -199,9 +225,11 @@ sparingly and exactly. Write in the reader's language, in plain prose with short
 
 // Said again with each message, next to its passages: models drift from the
 // instructions as a conversation goes on, and copy their earlier answers
-export const CITATION_REMINDER = '(Answer from these passages and those given before. Cite each '
-  + 'passage you draw on as a markdown link to its number, like [Cronin, The Science of Ethics](15), '
-  + 'at the point you draw on it. Never write "passage 15" in your prose.)';
+export const CITATION_REMINDER = '(If these passages don\'t cover every part of my message, such '
+  + 'as an author or work it names, search for what\'s missing before answering. '
+  + 'Answer from the passages, these and those given before. Cite each passage you draw on as a '
+  + 'markdown link to its number, like [Cronin, The Science of Ethics](15), at the point you draw on '
+  + 'it. Never write "passage 15" in your prose.)';
 
 // The passages, as the model is given them
 export const passagesPart = (passages: ChatPassage[]): string => (

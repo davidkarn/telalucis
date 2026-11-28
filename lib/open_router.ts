@@ -9,6 +9,16 @@ export type ORMessage = {
   content: string
 };
 
+// A tool call the model made, as OpenAI's form gives it: its arguments are JSON text
+export type ORToolCall = { id: string, type: 'function', function: { name: string, arguments: string } };
+
+// A conversation's messages with tools: the model's tool calls, and each
+// call's result (a "tool" message, naming the call)
+export type ORChatMessage =
+  | ORMessage
+  | { role: 'assistant', content: string | null, tool_calls: ORToolCall[] }
+  | { role: 'tool', tool_call_id: string, content: string };
+
 export type ORResponseFormat = {
   type: 'json_schema',
   json_schema: { name: string, strict: boolean, schema: JSONSchema7 }
@@ -87,7 +97,7 @@ const endpoint = (model: string) => (
 // lib/open_router_batches.ts). maxTokens: the answer's limit, thinking included; the
 // provider's when not given.
 export const chatRequestBody = (
-  msgs: ORMessage[], responseFormat: ORResponseFormat | undefined, model: string,
+  msgs: ORChatMessage[], responseFormat: ORResponseFormat | undefined, model: string,
   reasoning?: ORReasoning, maxTokens?: number,
 ) => ({
   model:    endpoint(model).model,
@@ -138,16 +148,54 @@ export const parseJsonResponse = <T>(response: ORResponse): T => {
   }
 };
 
-// What a streamed answer came to: its text, its usage when the stream says
-// (in its last chunk), and OpenRouter's generation id
-export type StreamedAnswer = { content: string, usage: LlmUsage | null, generationId: string | null };
+// What a streamed answer came to: its text, the tools it called (none when
+// it answered), its usage when the stream says (in its last chunk),
+// OpenRouter's generation id, and why it ended ("length": cut off at its limit)
+export type StreamedAnswer = {
+  content: string, toolCalls: ORToolCall[], usage: LlmUsage | null, generationId: string | null,
+  finishReason: string | null,
+};
+
+// A piece of a tool call as it streams: the first of a call's pieces (by its
+// index) has its id and name, and its arguments come in pieces of their text
+type ToolCallDelta = {
+  index?: number, id?: string, function?: { name?: string, arguments?: string },
+};
 
 // A streamed chunk of a chat completion (server-sent events, "data: {...}")
 type StreamChunk = {
   id?: string,
   error?: { message?: string },
-  choices?: { delta?: { content?: string | null } }[],
+  choices?: {
+    delta?: { content?: string | null, tool_calls?: ToolCallDelta[] },
+    finish_reason?: string | null,
+  }[],
   usage?: LlmUsage,
+};
+
+// The tool calls with a streamed piece of one added to them
+const withToolCallDelta = (calls: ORToolCall[], delta: ToolCallDelta): ORToolCall[] => {
+  const index = delta.index ?? Math.max(0, calls.length - 1);
+  const known = calls[index];
+
+  if (known === undefined) {
+    return [...calls, {
+      id:       delta.id ?? `call_${ index }`,
+      type:     'function',
+      function: { name: delta.function?.name ?? '', arguments: delta.function?.arguments ?? '' },
+    }];
+  }
+  else {
+    return calls.map((c, i) => (i === index
+      ? {
+        ...c,
+        function: {
+          name:      c.function.name + (delta.function?.name ?? ''),
+          arguments: c.function.arguments + (delta.function?.arguments ?? ''),
+        },
+      }
+      : c));
+  }
 };
 
 // The lines of server-sent events' data, as they come
@@ -170,11 +218,12 @@ async function* eventData(body: ReadableStream<Uint8Array>): AsyncGenerator<stri
 
 // Ask for a chat completion streamed, calling onText with each piece of its
 // text as it comes, and onChunk with what the stream says of the request (its
-// generation id, its usage) as it says it; the whole answer once it's done.
-// Throws when the request is refused, or the stream reports an error.
-// extra: more of the request's body (USAGE_ACCOUNTING).
+// generation id, its usage) as it says it; the whole answer once it's done,
+// with the tools it called. Throws when the request is refused, or the stream
+// reports an error. extra: more of the request's body (USAGE_ACCOUNTING;
+// tools and tool_choice).
 export const streamChat = async(
-  msgs: ORMessage[], model: string, onText: (text: string) => void,
+  msgs: ORChatMessage[], model: string, onText: (text: string) => void,
   options: {
     reasoning?: ORReasoning, maxTokens?: number, signal?: AbortSignal, extra?: Record<string, unknown>,
     onChunk?: (about: { generationId?: string, usage?: LlmUsage }) => void,
@@ -197,7 +246,9 @@ export const streamChat = async(
     throw new Error(message ?? `the model's server answered ${ response.status } ${ response.statusText }`);
   }
   else {
-    const answer: StreamedAnswer = { content: '', usage: null, generationId: null };
+    const answer: StreamedAnswer = {
+      content: '', toolCalls: [], usage: null, generationId: null, finishReason: null,
+    };
 
     for await (const data of eventData(response.body)) {
       if (data === '[DONE]') {
@@ -206,6 +257,10 @@ export const streamChat = async(
       else if (data.length > 0) {
         const chunk = JSON.parse(data) as StreamChunk;
         const text  = chunk.choices?.[0]?.delta?.content ?? '';
+        const calls = chunk.choices?.[0]?.delta?.tool_calls ?? [];
+
+        answer.toolCalls    = calls.reduce(withToolCallDelta, answer.toolCalls);
+        answer.finishReason = chunk.choices?.[0]?.finish_reason ?? answer.finishReason;
 
         if (chunk.id !== undefined || chunk.usage !== undefined) {
           answer.generationId = chunk.id ?? answer.generationId;

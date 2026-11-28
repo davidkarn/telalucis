@@ -11,7 +11,8 @@ import { embed } from './embeddings.ts';
 import { rerank } from './reranker.ts';
 
 export type SearchOptions = {
-  // which lists to search: by meaning, by words, and citing the best found
+  // which lists to search: by meaning (unless false), by words, and citing the best found
+  meaning?: boolean,
   words: boolean,
   cites: boolean,
   // score the best found again with the reranker: how many of them (0: none)
@@ -20,6 +21,8 @@ export type SearchOptions = {
   // when the embeddings server can't be reached, search by words alone (saying
   // so in meaningUnavailable) rather than failing
   meaningOptional?: boolean,
+  // only the passages of these books
+  bookIds?: string[],
 };
 
 export const DEFAULT_SEARCH: SearchOptions = { words: true, cites: true, rerank: 60, limits: DEFAULT_LIMITS };
@@ -52,7 +55,10 @@ export const searchPassages = async(
 ): Promise<SearchReport> => {
   const timings: Record<string, number> = {};
 
-  const vector           = await timed(timings, 'embed', () => embed([question]).then(
+  const bookIds          = options.bookIds;
+  const vector           = options.meaning === false
+    ? new Error('not searched by meaning')
+    : await timed(timings, 'embed', () => embed([question]).then(
     ([v]) => v!,
     (e: unknown) => {
       if (options.meaningOptional === true && options.words) {
@@ -64,8 +70,8 @@ export const searchPassages = async(
     },
   ));
   const [meaning, words] = await timed(timings, 'search', () => Promise.all([
-    vector instanceof Error ? Promise.resolve([]) : PassageSearchQueries.findNearest(db, vector, POOL),
-    options.words ? PassageSearchQueries.findWithWords(db, question, POOL) : Promise.resolve([]),
+    vector instanceof Error ? Promise.resolve([]) : PassageSearchQueries.findNearest(db, vector, POOL, bookIds),
+    options.words ? PassageSearchQueries.findWithWords(db, question, POOL, bookIds) : Promise.resolve([]),
   ]));
 
   // the commentators on the pages the best found are on
@@ -73,7 +79,7 @@ export const searchPassages = async(
   const pages  = [...new Map(found.map((c) => [`${ c.bookId }\u0000${ c.pageNumber }`, c])).values()].slice(0, CITED_PAGES);
   const citing = options.cites
     ? await timed(timings, 'cites', async() => (
-      (await Promise.all(pages.map((p) => PassageSearchQueries.findCiting(db, p, CITING_PER_PAGE)))).flat()
+      (await Promise.all(pages.map((p) => PassageSearchQueries.findCiting(db, p, CITING_PER_PAGE, bookIds)))).flat()
     ))
     : [];
 
@@ -98,6 +104,6 @@ export const searchPassages = async(
     results: searchResults(pool, scores, options.limits),
     timings,
     reranked,
-    ...(vector instanceof Error ? { meaningUnavailable: vector.message } : {}),
+    ...(vector instanceof Error && options.meaning !== false ? { meaningUnavailable: vector.message } : {}),
   };
 };

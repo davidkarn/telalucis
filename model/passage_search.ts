@@ -44,23 +44,55 @@ const CANDIDATE_JOINS = sql`
 // How many neighbours the vector index looks through: more finds more of the true nearest
 const EF_SEARCH = 200;
 
-// The `limit` passages nearest the embedding in meaning (cosine distance), the nearest first. The
-// index is scanned on (pgvector's iterative scan) past passages of withheld books, so they don't
-// leave fewer than `limit`.
-const findNearest = (db: Kysely<Database>, embedding: number[], limit: number) => (
+// A search limited to books (bookIds) with at most this many passages is
+// made of them all, not through the vector index: the index, scanning past
+// passages of other books, would find few of so few, and measuring them all
+// takes a few hundred milliseconds at most
+const EXACT_MAX_PASSAGES = 50_000;
+
+// SQL: the passage `p` is of one of the books, when the search is limited to some
+const ofBooks = (bookIds: string[] | undefined) => (
+  bookIds === undefined ? sql`true` : sql`p.book_id = any(${ bookIds }::text[])`
+);
+
+// The `limit` passages nearest the embedding in meaning (cosine distance), the nearest first; of
+// the books only, given bookIds. The index is scanned on (pgvector's iterative scan) past passages
+// of withheld books, and of books not given, so they don't leave fewer than `limit`; a search of
+// few books' passages measures them all (EXACT_MAX_PASSAGES).
+const findNearest = (db: Kysely<Database>, embedding: number[], limit: number, bookIds?: string[]) => (
   db.transaction().execute(async(trx) => {
     await sql`set local hnsw.ef_search = ${ sql.lit(EF_SEARCH) }`.execute(trx);
     await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
 
     const vector = `[${ embedding.join(',') }]`;
+    const exact  = bookIds !== undefined && (await sql<{ count: number }>`
+      select count(*)::int as count from passages p where ${ ofBooks(bookIds) }
+    `.execute(trx)).rows[0]!.count <= EXACT_MAX_PASSAGES;
+    // a materialized CTE the index can't be used through, for measuring every passage
+    const nearest = exact
+      ? sql`
+        with subset as materialized (
+          select p.id, p.embedding from passages p
+          where p.embedding is not null and ${ ofBooks(bookIds) }
+            and ${ CopyrightStatusCheckSql.isShownInSearches('p.book_id') }
+        ),
+        nearest as (
+          select s.id, s.embedding <=> ${ vector }::halfvec as distance
+          from subset s
+          order by distance
+          limit ${ limit }
+        )`
+      : sql`
+        with nearest as materialized (
+          select p.id, p.embedding <=> ${ vector }::halfvec as distance
+          from passages p
+          where p.embedding is not null and ${ ofBooks(bookIds) }
+            and ${ CopyrightStatusCheckSql.isShownInSearches('p.book_id') }
+          order by p.embedding <=> ${ vector }::halfvec
+          limit ${ limit }
+        )`;
     const rows   = await sql<CandidateRow & { distance: number }>`
-      with nearest as materialized (
-        select p.id, p.embedding <=> ${ vector }::halfvec as distance
-        from passages p
-        where p.embedding is not null and ${ CopyrightStatusCheckSql.isShownInSearches('p.book_id') }
-        order by p.embedding <=> ${ vector }::halfvec
-        limit ${ limit }
-      )
+      ${ nearest }
       select ${ CANDIDATE_COLUMNS }, n.distance
       from nearest n join passages p on p.id = n.id ${ CANDIDATE_JOINS }
       order by n.distance
@@ -74,8 +106,12 @@ const findNearest = (db: Kysely<Database>, embedding: number[], limit: number) =
 // most first (ts_rank_cd, which counts how close together they are, scaled for the passage's
 // length): those with all of them, and while they're very few (FEW_FOUND), then those with all
 // but one, then all but two. Never those with any one of them: a word such as "God" is in half the
-// passages, and ranking them takes seconds.
+// passages, and ranking them takes seconds; but in a search limited to some books (bookIds),
+// those too.
 const FEW_FOUND = 20;
+
+// The most books a search may be limited to for passages with any of its words to be ranked
+const ANY_WORD_MAX_BOOKS = 300;
 
 // A text search query of these lexemes, all of them (&), as a tsquery's text
 const allOf = (lexemes: string[]) => lexemes.map((l) => `'${ l.replace(/'/g, "''") }'`).join(' & ');
@@ -93,7 +129,7 @@ const allBut = (lexemes: string[], left: number): string => {
   return sets(0, [], left).map((s) => `(${ allOf(s) })`).join(' | ');
 };
 
-const findWithWords = async(db: Kysely<Database>, question: string, limit: number) => {
+const findWithWords = async(db: Kysely<Database>, question: string, limit: number, bookIds?: string[]) => {
   const lexemes = (await sql<{ lexeme: string }>`
     select unnest(tsvector_to_array(to_tsvector('english', ${ question }))) as lexeme
   `.execute(db)).rows.map((r) => r.lexeme);
@@ -101,7 +137,8 @@ const findWithWords = async(db: Kysely<Database>, question: string, limit: numbe
   const search = async(query: string, excluded: string[]) => (query.length === 0 ? [] : (await sql<CandidateRow>`
     select ${ CANDIDATE_COLUMNS }
     from passages p ${ CANDIDATE_JOINS }
-    where p.search @@ ${ query }::tsquery and ${ CopyrightStatusCheckSql.isShownInSearches('p.book_id') }
+    where p.search @@ ${ query }::tsquery and ${ ofBooks(bookIds) }
+      and ${ CopyrightStatusCheckSql.isShownInSearches('p.book_id') }
       ${ excluded.length > 0 ? sql`and p.id not in (${ sql.join(excluded.map((id) => sql`${ id }::bigint`)) })` : sql`` }
     order by ts_rank_cd(p.search, ${ query }::tsquery, 32) desc, p.id
     limit ${ limit - excluded.length }
@@ -113,19 +150,27 @@ const findWithWords = async(db: Kysely<Database>, question: string, limit: numbe
   for (let left = 0; left <= 2 && found.length < FEW_FOUND && lexemes.length > 0 && (left === 0 || lexemes.length - left >= 2); left++) {
     found = [...found, ...await search(allBut(lexemes, left), found.map((r) => r.id))];
   }
+  // in a search limited to a few books, ranking those with any of the words
+  // is quick, so they're looked for too while few are found
+  if (bookIds !== undefined && bookIds.length <= ANY_WORD_MAX_BOOKS && found.length < FEW_FOUND
+    && lexemes.length > 1) {
+    found = [...found, ...await search(lexemes.map((l) => allOf([l])).join(' | '), found.map((r) => r.id))];
+  }
 
   return found.map(toCandidate);
 };
 
 // The passages of other books citing the page (their footnotes' citations of it; see
-// citationsOfPage), at most `limit`, each with the page it cites
+// citationsOfPage), at most `limit`, each with the page it cites; of the books only, given bookIds
 const findCiting = async(
   db: Kysely<Database>, page: { bookId: string, pageNumber: number, printedPageNumber: string }, limit: number,
+  bookIds?: string[],
 ): Promise<Candidate[]> => {
   const printed   = /^\d+$/.test(page.printedPageNumber) ? Number(page.printedPageNumber) : null;
   const citations = await PageCitationQueries.citationsOfPage(db, page.bookId, { pageNumber: page.pageNumber, printedNumber: printed })
     .select(['citations.source_book_id', 'citations.source_footnote_page'])
     .where('citations.source_book_id', '!=', page.bookId)
+    .$if(bookIds !== undefined, (q) => q.where('citations.source_book_id', 'in', bookIds!.length > 0 ? bookIds! : ['']))
     .execute();
 
   // a citing book's footnotes on one page are one passage

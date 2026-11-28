@@ -1650,8 +1650,10 @@ components:
     ChatEvent:
       description: >-
         an event of a streamed answer: the conversation the message is in (new or not) with the
-        message as saved and the usage after it; the passages found; a piece of the answer's text;
-        the answer as saved (done); or why it failed (error; the message was taken back)
+        message as saved and the usage after it; the passages found (all of the answer's so far,
+        again after each search the model makes); a search the model is making (searching: the
+        text written before it is dropped); a piece of the answer's text; the answer as saved
+        (done); or why it failed (error; the message was taken back)
       oneOf:
         - type: object
           required: [type, conversation, message, usage]
@@ -1678,6 +1680,15 @@ components:
             searchedByMeaning:
               description: false when the embeddings server couldn't be reached
               type: boolean
+        - type: object
+          required: [type, description]
+          properties:
+            type:
+              type: string
+              enum: [searching]
+            description:
+              description: what's being searched for, to show the reader
+              type: string
         - type: object
           required: [type, text]
           properties:

@@ -36,7 +36,8 @@ const EXAMPLES = [
 ];
 
 // A message being answered: the conversation it's in (null until a new one is
-// made), the message as saved, the passages found for it, and the answer so far
+// made), the message as saved, the passages found for it, the answer so far,
+// and the search the model is making, while it makes one
 type Pending = {
   conversationId: string | null,
   content: string,
@@ -44,6 +45,7 @@ type Pending = {
   passages: ChatPassage[] | null,
   searchedByMeaning: boolean,
   text: string,
+  searching: string | null,
 };
 
 // A message that couldn't be sent or answered, and so wasn't kept
@@ -149,7 +151,7 @@ function Chats() {
     setFailure(null);
     setShown(null);
     setDraft('');
-    setPending({conversationId: startedIn, content, userMessage: null, passages: null, searchedByMeaning: true, text: ''});
+    setPending({conversationId: startedIn, content, userMessage: null, passages: null, searchedByMeaning: true, text: '', searching: null});
 
     try {
       await sendChatMessage({conversationId: startedIn, content}, (event) => {
@@ -165,7 +167,9 @@ function Chats() {
             }
           })
           .with({type: 'passages'}, (e) => setPending((p) => p && {...p, passages: e.passages, searchedByMeaning: e.searchedByMeaning}))
-          .with({type: 'text'}, (e) => setPending((p) => p && {...p, text: p.text + e.text}))
+          // what the model wrote before searching isn't the answer
+          .with({type: 'searching'}, (e) => setPending((p) => p && {...p, text: '', searching: e.description}))
+          .with({type: 'text'}, (e) => setPending((p) => p && {...p, text: p.text + e.text, searching: null}))
           .with({type: 'done'}, () => undefined)
           .with({type: 'error'}, (e) => { failed = e.message; })
           .exhaustive();
@@ -361,7 +365,10 @@ function Messages({messages, passages, pending, shownAnswer, onFollow, onExample
         messages.map((m) => (
           m.role === 'user'
             ? __('div', {key: m.id, className: 'chat-message chat-user'}, m.content)
-            : __(AnswerView, {key: m.id, message: m, passages, shown: m.id === shownAnswer, onFollow})
+            : __(AnswerView, {
+              key: m.id, message: m, passages, shown: m.id === shownAnswer, onFollow,
+              searching: m.id === PENDING_ANSWER_ID ? pending?.searching ?? null : null,
+            })
         )),
         pending !== null && pending.passages === null && __('div', {className: 'chat-message chat-answer chat-working muted'},
           'Searching the collection…'
@@ -371,9 +378,11 @@ function Messages({messages, passages, pending, shownAnswer, onFollow, onExample
   }
 }
 
-function AnswerView({message, passages, shown, onFollow}: {
+function AnswerView({message, passages, shown, onFollow, searching}: {
   message: ChatMessage, passages: Map<number, ChatPassage>, shown: boolean,
   onFollow: (answerId: string, n: number) => void,
+  // the search the model is making before it writes, while it makes one
+  searching: string | null,
 }) {
   const writing = message.id === PENDING_ANSWER_ID;
   const blocks  = answerBlocks(message.content);
@@ -381,7 +390,7 @@ function AnswerView({message, passages, shown, onFollow}: {
 
   return (
     __('div', {className: 'chat-message chat-answer' + (shown ? ' shown' : '')},
-      blocks.length === 0 && writing && __('p', {className: 'muted'}, 'Writing…'),
+      blocks.length === 0 && writing && __('p', {className: 'muted'}, searching === null ? 'Writing…' : `${searching}…`),
       blocks.map((b, i) => __(BlockView, {key: i, block: b, passages, cite})),
       message.error !== null && __('p', {className: 'chat-answer-error'}, message.error),
     )
