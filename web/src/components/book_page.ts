@@ -20,12 +20,53 @@ import { LoadingSpinner } from './loading_spinner'
 import { EbookDownloads } from './ebook_downloads'
 import { safeHtml } from '../core/safe_html'
 import { SourceLink } from './source_link'
+import { ParallelPageView, parallelTextLabel } from './parallel_page'
 
 const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 
 
 // a page's citations while they load: one array, so what's worked out from them isn't redone
 const NO_CITATIONS: Citation[] = [];
+
+// The parallel text a reader last chose to see beside a book (its id), kept in their browser;
+// null when none, or when the browser keeps nothing
+const parallelKey = (bookId: string) => `parallel-text:${bookId}`;
+
+const storedParallelText = (bookId: string): string | null => {
+  try {
+    return localStorage.getItem(parallelKey(bookId));
+  }
+  catch {
+    return null;
+  }
+};
+
+const storeParallelText = (bookId: string, id: string | null): void => {
+  try {
+    if (id === null) {
+      localStorage.removeItem(parallelKey(bookId));
+    }
+    else {
+      localStorage.setItem(parallelKey(bookId), id);
+    }
+  }
+  catch {
+    // nothing kept: the choice lasts while the page is open
+  }
+};
+
+// The parallel text shown beside the book (null: none), and choosing another
+const useParallelText = (book: Book) => {
+  const [choice, setChoice] = useState<{bookId: string, id: string | null} | null>(null);
+  const chosen              = choice?.bookId === book.id ? choice.id : storedParallelText(book.id);
+  const text                = book.parallelTexts.find((t) => t.id === chosen) ?? null;
+  const choose              = (id: string | null) => {
+    setChoice({bookId: book.id, id});
+    storeParallelText(book.id, id);
+  };
+
+  return [text, choose] as const;
+};
 
 export const BookPageView = ({
   book, index, pageId, hrefForPage, hrefForCitingBook, hrefForCitedBook, hrefToClose, showCitedBy,
@@ -83,6 +124,8 @@ export const BookPageView = ({
   // the page header
   const [navigationOpen, setNavigationOpen] = useState(true);
   const navigationLabel                     = navigationOpen ? 'Hide navigation' : 'Show navigation';
+
+  const [parallelText, chooseParallelText] = useParallelText(book);
 
   return match<boolean, React.ReactElement>(true)
     .with(!!error, () => __('p', {className: "error"}, "Couldn't load this page: ", error))
@@ -159,7 +202,19 @@ export const BookPageView = ({
                 // the book's first page, the one an archive.org url naming a page is to
                 firstPageId: book.volumes[0]?.firstPageId ?? allPages[0]?.pageId ?? pageId,
               }),
-              __(EbookDownloads, {bookId: book.id})
+              __(EbookDownloads, {bookId: book.id}),
+              book.parallelTexts.length > 0 && !book.isBible && __('label', {className: 'parallel-choice'},
+                'Beside it:',
+                __('select', {
+                  value:    parallelText?.id ?? '',
+                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => (
+                    chooseParallelText(e.target.value === '' ? null : e.target.value)
+                  ),
+                },
+                  __('option', {value: ''}, 'nothing'),
+                  book.parallelTexts.map((t) => __('option', {key: t.id, value: t.id}, parallelTextLabel(t))),
+                ),
+              ),
             ),
             match({isBible: book.isBible, empty: page.blocks.length === 0})
               .with({empty: true}, () => (
@@ -172,6 +227,14 @@ export const BookPageView = ({
                 __(BiblePage, {
                   key: page.pageNumber, book, page, foreignCitations, citingBooks,
                   hrefForCitingBook, showCitedBy,
+                })
+              ))
+              .with({isBible: false}, () => parallelText !== null, () => (
+                __(ParallelPageView, {
+                  bookId:      book.id,
+                  page,
+                  text:        parallelText!,
+                  renderBlock: (block: PageBlock, key: number) => __(Block, {key, block, hrefForCitedBook}),
                 })
               ))
               .otherwise(() => (

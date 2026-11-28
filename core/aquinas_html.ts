@@ -270,10 +270,10 @@ export const englishColumn = (html: string): string => html.replace(
 // by scripRefCitations
 const INLINE = /^(?:i|em|b|strong|sup|sub|br|note|scripref|u)$/i;
 
-const BLOCK_TAGS = /<\/?(?:p|h[1-6]|li|dd|dt|div|tr|td|th|blockquote|center|table|tbody|thead|ul|ol|dl|hr|pre|body|html)\b[^>]*>/gi;
+export const BLOCK_TAGS = /<\/?(?:p|h[1-6]|li|dd|dt|div|tr|td|th|blockquote|center|table|tbody|thead|ul|ol|dl|hr|pre|body|html)\b[^>]*>/gi;
 
 // HTML with only inline markup kept
-const inlineHtml = (html: string) => squash(html
+export const inlineHtml = (html: string) => squash(html
   .replace(/<img\b[^>]*>/gi, '')
   .replace(/<\/?([a-zA-Z][\w-]*)\b[^>]*>/g, (tag, name: string) => {
     if (!INLINE.test(name)) {

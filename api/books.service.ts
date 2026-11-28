@@ -23,6 +23,7 @@ import {
 } from '../model/page_cited_counts_cache';
 import { isBible } from '../core/bible';
 import { BookScopes, BookSelectors } from '../model/books.js';
+import { ParallelTextQueries, type ParallelTextRow } from '../model/parallel_texts.ts';
 import { DbScopes, withScopes } from '../model/model_utils.js';
 
 export type BookSummary = { id: string, title: string, author: string, url?: string, coverPhotoPath?: string, pageCount: number, citedByCount: number };
@@ -49,8 +50,34 @@ export type VolumeSummary = {
 };
 // isBible: a translation of the Bible (alternate id 'bible'), its pages a chapter each, its
 // verses a paragraph each
+// A text shown beside the book's own (the ParallelText schema in api.yaml)
+export type ParallelTextForApi = {
+  id: string, language: string, relation: 'original' | 'translation' | 'version',
+  title: string | null, translator: string | null, source: string, edition: string | null,
+  url: string | null, license: string | null, attribution: string | null,
+};
+
+// GET /books/{bookId}/pages/{pageId}/parallel/{parallelTextId}: a parallel
+// text's blocks on a page, each beside the page's blocks fromPosition to
+// toPosition (their places among the page's blocks, from 0), both null for one
+// matched to the page as a whole
+export type ParallelPageForApi = {
+  parallelText: ParallelTextForApi,
+  pageNumber: number,
+  blocks: { html: string, fromPosition: number | null, toPosition: number | null }[],
+};
+
+const parallelTextOf = (t: ParallelTextRow): ParallelTextForApi => ({
+  id: t.id, language: t.language, relation: t.relation, title: t.title, translator: t.translator,
+  source: t.source, edition: t.edition, url: t.url, license: t.license, attribution: t.attribution,
+});
+
 export type BookForApi = BookSummary & {
   isBible: boolean,
+  // the language of the book's own text ('en', 'la'); null when not known
+  language: string | null,
+  // the texts that can be shown beside it
+  parallelTexts: ParallelTextForApi[],
   // pageOrder lists every page of the book, not only the open volume's
   allPagesListed: boolean,
   volume: number,
@@ -158,11 +185,12 @@ export class BooksService {
       .selectFrom('books')
       .select((eb) => [
         'books.id', 'books.title', 'books.author', 'books.url', 'books.cover_photo_path',
-        BookSelectors.citedByCount(eb),
+        'books.language', BookSelectors.citedByCount(eb),
       ])
       .where('books.id', '=', bookId)
       .executeTakeFirst();
     const layout = book ? await this.layoutOf(bookId, opts) : null;
+    const texts  = book ? await ParallelTextQueries.findParallelTexts(this.db, bookId) : [];
 
     if (!book || layout === null) {
       return null;
@@ -183,6 +211,8 @@ export class BooksService {
         pageCount:    pages.length,
         citedByCount: Number(book.cited_by_count ?? 0),
         isBible:      isBible(await AlternateIdsQueries.findAlternateIds(this.db, bookId)),
+        language:      book.language,
+        parallelTexts: texts.map(parallelTextOf),
         volume,
         volumes:      volumes.map((v): VolumeSummary => {
           const label = labelOf(v);
@@ -203,6 +233,30 @@ export class BooksService {
         contents:     contentsOf(
           citedPages, new Map(pages.map((p) => [p.page_number, p.printed_page_number])), nameOf,
         ),
+      };
+    }
+  }
+
+  // A parallel text's blocks on a page of the book; null when the book has no
+  // such parallel text
+  async getParallelPage(
+    bookId: string, parallelTextId: string, pageNumber: number,
+  ): Promise<ParallelPageForApi | null> {
+    await assertNotWithheld(this.db, bookId);
+
+    const text = await ParallelTextQueries.findParallelText(this.db, bookId, parallelTextId);
+
+    if (text === undefined) {
+      return null;
+    }
+    else {
+      const blocks = await ParallelTextQueries.findParallelBlocks(this.db, text.id, pageNumber);
+      return {
+        parallelText: parallelTextOf(text),
+        pageNumber,
+        blocks:       blocks.map((b) => ({
+          html: b.html, fromPosition: b.from_position, toPosition: b.to_position,
+        })),
       };
     }
   }

@@ -492,6 +492,43 @@ paths:
                 $ref: '#/components/schemas/BookPage'
         '404':
           description: no such book or page
+  /books/{bookId}/pages/{pageId}/parallel/{parallelTextId}:
+    get:
+      tags:
+        - Books
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageId
+          in: path
+          required: true
+          schema:
+            type: number
+            minimum: 1
+        - name: parallelTextId
+          description: one of the book's parallelTexts
+          in: path
+          required: true
+          schema:
+            type: string
+      summary: >-
+        Get the blocks of a text shown beside the book's own (one of its parallelTexts) on one of
+        its pages, each with the page's blocks it stands beside. A page it has nothing for has no
+        blocks.
+      responses:
+        '200':
+          description: the parallel text's blocks on the page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParallelPage'
+        '400':
+          description: parallelTextId isn't an id
+        '404':
+          description: no such book, or no such parallel text of it
   /books/{bookId}/pages/{pageId}/citations:
     get:
       tags:
@@ -1961,6 +1998,67 @@ components:
             the citing page's blocks' HTML, in reading order, one per line, without running headers
             and footers and with only this citation's footnote
           type: string
+    ParallelText:
+      description: >-
+        a text shown beside a book's own, in any language: its original, a translation of it, or
+        another version. license and attribution are what must be shown with it.
+      type: object
+      required: [id, language, relation, title, translator, source, edition, url, license, attribution]
+      properties:
+        id:
+          type: string
+        language:
+          type: string
+        relation:
+          type: string
+          enum: [original, translation, version]
+        title:
+          type: string
+          nullable: true
+        translator:
+          type: string
+          nullable: true
+        source:
+          type: string
+        edition:
+          type: string
+          nullable: true
+        url:
+          type: string
+          nullable: true
+        license:
+          type: string
+          nullable: true
+        attribution:
+          type: string
+          nullable: true
+    ParallelPage:
+      type: object
+      required: [parallelText, pageNumber, blocks]
+      properties:
+        parallelText:
+          $ref: '#/components/schemas/ParallelText'
+        pageNumber:
+          type: number
+        blocks:
+          description: >-
+            the parallel text's blocks on the page, in order, each beside the page's blocks
+            fromPosition to toPosition (their places among the page's blocks, from 0, as GET
+            /books/{bookId}/pages/{pageId} lists them, headers and footnotes among them); both null
+            for a block matched to the page as a whole. Several may stand beside the same blocks.
+          type: array
+          items:
+            type: object
+            required: [html, fromPosition, toPosition]
+            properties:
+              html:
+                type: string
+              fromPosition:
+                type: number
+                nullable: true
+              toPosition:
+                type: number
+                nullable: true
     BookSummary:
       type: object
       required:
@@ -2000,6 +2098,20 @@ components:
             whether the book is a translation of the Bible (it has the alternate id "bible"), its
             pages a chapter each and its verses a block each (GET /books/{bookId} only)
           type: boolean
+        language:
+          description: >-
+            the language of the book's own text, its blocks ("en", "la"); null when not known
+            (GET /books/{bookId} only)
+          type: string
+          nullable: true
+        parallelTexts:
+          description: >-
+            texts that can be shown beside the book's own: its original, translations, other
+            versions (GET /books/{bookId} only; see GET
+            /books/{bookId}/pages/{pageId}/parallel/{parallelTextId})
+          type: array
+          items:
+            $ref: '#/components/schemas/ParallelText'
         volume:
           description: the volume opened (GET /books/{bookId} only)
           type: number

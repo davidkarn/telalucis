@@ -80,6 +80,25 @@ export class BooksController {
     }
   }
 
+  // A text shown beside the book's own: its blocks on the page
+  @Get(':bookId/pages/:pageId/parallel/:parallelTextId')
+  async getParallelPage(
+    @Param('bookId') bookId: string, @Param('pageId') pageId: string,
+    @Param('parallelTextId') parallelTextId: string,
+  ) {
+    const pageNumber = int_param('pageId', pageId, 1, 1, 1000000);
+    const page       = await this.books.getParallelPage(
+      bookId, id_param('parallelTextId', parallelTextId), pageNumber,
+    );
+
+    if (!page) {
+      throw new NotFoundException(`Book ${ bookId } has no parallel text ${ parallelTextId }`);
+    }
+    else {
+      return page;
+    }
+  }
+
   @Get(':bookId/pages/:pageId')
   async getPage(@Param('bookId') bookId: string, @Param('pageId') pageId: string) {
     const pageNumber = int_param('pageId', pageId, 1, 1, 1000000);

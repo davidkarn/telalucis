@@ -74,9 +74,38 @@ export type VolumeSummary = {
 // GET /books/{bookId}: opened to one volume, the pageOrder holding only its pages, and contents
 // the whole book's (a volume's entries at its top level). volumes is empty for a book without
 // volumes, which is always opened to volume 1.
+// A text that can be shown beside a book's own, in any language: its original,
+// a translation of it, or another version. license and attribution: what must
+// be shown with it.
+export type ParallelText = {
+  id: string,
+  language: string,
+  relation: 'original' | 'translation' | 'version',
+  title: string | null,
+  translator: string | null,
+  source: string,
+  edition: string | null,
+  url: string | null,
+  license: string | null,
+  attribution: string | null,
+};
+
+// GET /books/{bookId}/pages/{pageId}/parallel/{parallelTextId}: the parallel text's blocks on
+// the page, each beside the page's blocks fromPosition to toPosition (their places in the page's
+// blocks, from 0); both null for one matched to the page as a whole
+export type ParallelPage = {
+  parallelText: ParallelText,
+  pageNumber: number,
+  blocks: { html: string, fromPosition: number | null, toPosition: number | null }[],
+};
+
 export type Book = BookSummary & {
   // a translation of the Bible: its pages a chapter each, its verses a block each
   isBible: boolean,
+  // the language of the book's own text ("en", "la"); null when not known
+  language: string | null,
+  // the texts that can be shown beside it
+  parallelTexts: ParallelText[],
   // pageOrder lists every page of the book, not only the open volume's
   allPagesListed: boolean,
   volume: number,
@@ -224,6 +253,12 @@ export const fetchPageOrder = (bookId: string, volume: number): Promise<CountedP
 
 export const fetchPageCitations = (bookId: string, pageId: number): Promise<PageCitations> => (
   getJson(`/books/${encodeURIComponent(bookId)}/pages/${pageId}/citations`)
+);
+
+export const fetchParallelPage = (
+  bookId: string, parallelTextId: string, pageId: number,
+): Promise<ParallelPage> => getJson(
+  `/books/${encodeURIComponent(bookId)}/pages/${pageId}/parallel/${encodeURIComponent(parallelTextId)}`
 );
 
 export const fetchPage = (bookId: string, pageId: number): Promise<BookPage> =>

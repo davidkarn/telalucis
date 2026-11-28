@@ -1,0 +1,95 @@
+// A page with a parallel text beside it (ParallelPageView): wider than a page alone, its rows
+// laid out by its own width (below)
+.page.parallel-page {
+    max-width: 90rem;
+    container: parallel-page / inline-size;
+
+    .parallel-row {
+        display: flex;
+        flex-direction: row;
+        gap: 1.5rem;
+        padding-top: 0.5rem;
+        border-top: 1px solid var(--light-accent);
+
+        &:first-child {
+            border-top: none;
+        }
+
+        .parallel-primary,
+        .parallel-text {
+            flex: 1 1 0;
+            min-width: 0;
+        }
+
+        // the parallel text in a face of its own, so the two are told apart at a glance
+        .parallel-text {
+            color: var(--text-muted);
+            font-style: italic;
+
+            i, em {
+                font-style: normal;
+            }
+        }
+
+        // blocks with no parallel text beside them keep to the left column
+        &.alone::after {
+            content: '';
+            flex: 1 1 0;
+        }
+    }
+
+    .parallel-unaligned {
+        margin-top: 1rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--light-accent);
+        color: var(--text-muted);
+        font-style: italic;
+    }
+}
+
+.parallel-credit {
+    margin-top: 1.5rem;
+    font-size: 0.75rem;
+}
+
+.parallel-loading,
+.parallel-none {
+    font-size: 0.875rem;
+}
+
+// a narrow page (a phone, or several books open): each row's parallel text below its blocks
+@container parallel-page (max-width: 40rem) {
+    // as specific as the rules above, to override them
+    .page.parallel-page .parallel-row {
+        flex-direction: column;
+        gap: 0.25rem;
+
+        &.alone::after {
+            display: none;
+        }
+
+        .parallel-text {
+            padding-left: 0.75rem;
+            border-left: 2px solid var(--light-accent);
+            margin-bottom: 0.5rem;
+        }
+    }
+}
+
+.parallel-choice {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+
+    select {
+        font: inherit;
+        color: var(--text);
+        padding: 0.125rem 0.25rem;
+        border: 1px solid var(--light-accent);
+        border-radius: 0.25rem;
+        background: white;
+    }
+}

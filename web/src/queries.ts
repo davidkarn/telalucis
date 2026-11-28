@@ -3,7 +3,7 @@ import {
   fetchAdminBooks, fetchAdminCitationInsights, fetchAdminCitations, fetchAdminDashboard,
   fetchAdminBookCopyrights, fetchAdminQueuedBooks, fetchAdminSession, fetchCurrentUser, fetchSearch,
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
-  fetchBook, fetchBooks, fetchCitationSourcePage, fetchPage, fetchPageCitations,
+  fetchBook, fetchBooks, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
   fetchConversations, fetchConversation,
 } from './api'
@@ -93,6 +93,12 @@ export const pageOrderQuery = (bookId: string, volume: number) => queryOptions({
 export const pageCitationsQuery = (bookId: string, pageId: number) => queryOptions({
   queryKey: ['book', bookId, 'page', pageId, 'citations'],
   queryFn:  () => fetchPageCitations(bookId, pageId),
+});
+
+// A parallel text's blocks on a page, fetched only while it's shown
+export const parallelPageQuery = (bookId: string, parallelTextId: string, pageId: number) => queryOptions({
+  queryKey: ['book', bookId, 'page', pageId, 'parallel', parallelTextId],
+  queryFn:  () => fetchParallelPage(bookId, parallelTextId, pageId),
 });
 
 export const pageQuery = (bookId: string, pageId: number) => queryOptions({

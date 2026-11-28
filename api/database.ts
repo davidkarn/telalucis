@@ -10,6 +10,8 @@ export interface BooksTable {
   cover_photo_path: string | null,
   translator: string | null,      // who translated it, for a book read in translation
   journal_issue_id: string | null, // the journal issue it's an article in; null for a book
+  // its text's ('en', 'la'); null when not known
+  language: ColumnType<string | null, string | null | undefined, string | null>,
 }
 
 // How a book's pages are cited (migrations/0007_create_book_pages_to_citations.ts)
@@ -384,6 +386,36 @@ export interface AnalyticsSaltsTable {
   salt: string,
 }
 
+// Texts shown beside a book's own (its original, a translation, another
+// version), in blocks on its pages, each beside a range of the book's blocks
+// (see migrations/0040_create_parallel_texts.ts)
+export type ParallelRelation = 'original' | 'translation' | 'version';
+
+export interface ParallelTextsTable {
+  id: Generated<string>,          // bigserial
+  book_id: string,
+  language: string,
+  relation: ParallelRelation,
+  title: string | null,
+  translator: string | null,
+  source: string,
+  edition: string | null,
+  url: string | null,
+  license: string | null,
+  attribution: string | null,
+  created_at: Generated<Date>,
+}
+
+export interface ParallelBlocksTable {
+  id: Generated<string>,          // bigserial
+  parallel_text_id: string,
+  page_number: number,
+  position: number,
+  html: string,
+  from_position: number | null,   // the book's blocks (page_blocks.position) it stands beside
+  to_position: number | null,
+}
+
 export interface Database {
   llm_requests: LlmRequestsTable,
   conversations: ConversationsTable,
@@ -415,6 +447,8 @@ export interface Database {
   category_classifications: CategoryClassificationsTable,
   page_views: PageViewsTable,
   analytics_salts: AnalyticsSaltsTable,
+  parallel_texts: ParallelTextsTable,
+  parallel_blocks: ParallelBlocksTable,
   passages: PassagesTable,
   users: UsersTable,
 }

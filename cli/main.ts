@@ -7,6 +7,7 @@
 //   check-copyright                judge whether the books not checked yet are in the public domain
 //   fill-source-snippets           cache every citation's source snippet for the "Cited by" lists
 //   import-aquinas                 import Aquinas's English works (../AquinasOperaOmnia), with their citations
+//   import-aquinas-latin           import the Latin beside the English works of Aquinas (after import-aquinas)
 //   import-journal-issues          import the OCR'd journal issues (../thomist ...), with their citations
 //   relink-citations [bookIds...]  link the citations of books in the collection not linked to them
 //   index-passages [bookIds...]    cut the books' text into passages and embed them, for searching

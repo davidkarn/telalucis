@@ -6,7 +6,8 @@
 // them; its answers are kept in output/aquinas_llm/<book id>.json, so a page is
 // only sent once. Then each book's citations are pointed at the books in the
 // collection they cite, and the citations of it made before at it (see
-// lib/citation_relinking.ts). Re-running replaces each work's pages.
+// lib/citation_relinking.ts). Re-running replaces each work's pages (run
+// import-aquinas-latin after it, for their Latin).
 //   npm run cli -- import-aquinas [--only <ids>] [--dir <folder>]
 //     [--no-llm] [--dry-run]
 // Needs OPENROUTER_KEY for the LLM pass (without it the pass is skipped, with a
