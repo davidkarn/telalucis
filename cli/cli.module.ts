@@ -22,6 +22,7 @@ import { ApplyRelabelledCitationsCommand } from './commands/apply_relabelled_cit
 import { SeedCategoriesCommand } from './commands/seed_categories.command.ts';
 import { ClassifyCategoriesCommand } from './commands/classify_categories.command.ts';
 import { PageViewsCommand } from './commands/page_views.command.ts';
+import { CorrectOcrCommand } from './commands/correct_ocr.command.ts';
 import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.command.ts';
 
 // The commands of cli/main.ts, sharing the API's database connection
@@ -49,6 +50,7 @@ import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.comma
     SeedCategoriesCommand,
     ClassifyCategoriesCommand,
     PageViewsCommand,
+    CorrectOcrCommand,
     ImportAquinasLatinCommand,
     ReplCommand,
   ],

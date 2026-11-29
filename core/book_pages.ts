@@ -164,8 +164,23 @@ const printed_page_numbers = (pages: SuryaPage[]): string[] => {
   return out.map((v, i) => (v && seen.get(v)! > 1 && !anchored[i] ? blank[i] : v));
 };
 
+// A header or footer that's only the page's number (as header_texts reads it), read otherwise than
+// the number found for the page ("343" on page 345): with that number. Others as they are.
+export const with_page_number = (block: PageBlock, printed: string): PageBlock => {
+  const read = (block.label === 'PageHeader' || block.label === 'PageFooter')
+    ? squash(strip_tags(block.html).replace(/[[\](){}\u2014\u2013]|^\s*-+|-+\s*$/g, ' '))
+    : '';
+
+  if (/^\d{1,4}$/.test(read) && /^\d+$/.test(printed) && read !== printed) {
+    return { ...block, html: block.html.replace(read, printed) };
+  }
+  else {
+    return block;
+  }
+};
+
 // A book's pages from its surya results: blocks in reading order (see the conventions in build_book.ts)
-// and printed page numbers.
+// and printed page numbers, which headers and footers that are only a number are given.
 export const build_pages = (suryaPages: SuryaPage[]): { pages: Page[], stats: BuildStats } => {
   const stats: BuildStats = { blocks: 0, relabelled: {}, dropped: {} };
   const printedNumbers    = printed_page_numbers(suryaPages);
@@ -176,7 +191,8 @@ export const build_pages = (suryaPages: SuryaPage[]): { pages: Page[], stats: Bu
     blocks:            [...p.blocks]
       .sort((a, b) => a.reading_order - b.reading_order)
       .map((b) => to_block(b, stats))
-      .filter((b): b is PageBlock => b !== null),
+      .filter((b): b is PageBlock => b !== null)
+      .map((b) => with_page_number(b, printedNumbers[i]!)),
   }));
   return { pages, stats };
 };

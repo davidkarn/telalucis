@@ -1,5 +1,6 @@
 // The command line tools (from src/):  npm run cli -- <command> [args]
 //   ocr-queued-books               OCR each queued book's PDF with surya
+//   correct-ocr <results...>       correct words OCR misread in surya results (Latin), before importing
 //   process-ocred-books            import the next OCR'd book and its footnotes' citations
 //   find-and-queue-cited-books     link the next imported books' citations (--count, 1); queue what they cite
 //   consolidate-footnote-insights  merge the footnote extraction insights
