@@ -1,7 +1,7 @@
 import { createElement as __, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './book_page.scss';
 import { keepPreviousData, useQuery, type DefinedUseQueryResult, type UseQueryResult } from '@tanstack/react-query';
-import { type Book, type BookPage, type Citation, type CitingBook, type PageBlock } from '../api';
+import { type Book, type BookPage, type ParallelText, type Citation, type CitingBook, type PageBlock } from '../api';
 import { citationSourcePageQuery, pageCitationsQuery } from '../queries';
 import { match, P } from 'ts-pattern';
 import { assertCond } from '../lib';
@@ -9,7 +9,7 @@ import BookPager from './book_pager';
 import { Link } from 'react-router';
 import {
   ArrowLeftToLine, ArrowRightToLine, ChevronDown, ChevronLeft, ChevronRight,
-  TableOfContents as ContentsIcon, X,
+  SquareSplitHorizontal, TableOfContents as ContentsIcon, X,
 } from 'lucide-react';
 import { formatLocations } from '../core/page_rendering';
 import { highlightFootnote, stripUnhighlightedBlocks } from '../core/citations';
@@ -20,7 +20,7 @@ import { LoadingSpinner } from './loading_spinner'
 import { EbookDownloads } from './ebook_downloads'
 import { safeHtml } from '../core/safe_html'
 import { SourceLink } from './source_link'
-import { ParallelPageView, parallelTextLabel } from './parallel_page'
+import { languageName, ParallelPageView, parallelTextLabel } from './parallel_page'
 
 const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 
@@ -28,11 +28,18 @@ const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 // a page's citations while they load: one array, so what's worked out from them isn't redone
 const NO_CITATIONS: Citation[] = [];
 
-// The parallel text a reader last chose to see beside a book (its id), kept in their browser;
-// null when none, or when the browser keeps nothing
+// What a reader chose to see of a book with parallel texts: its own text alone, a parallel
+// text alone, or the two side by side
+type ParallelView =
+  | {show: 'own'}
+  | {show: 'parallel' | 'split', text: ParallelText};
+
+// The view a reader last chose of a book ("split:<id>", "parallel:<id>"; a bare id, kept
+// before a text could be shown alone, is "split"), kept in their browser; null when none, or
+// when the browser keeps nothing
 const parallelKey = (bookId: string) => `parallel-text:${bookId}`;
 
-const storedParallelText = (bookId: string): string | null => {
+const storedParallelView = (bookId: string): string | null => {
   try {
     return localStorage.getItem(parallelKey(bookId));
   }
@@ -41,13 +48,13 @@ const storedParallelText = (bookId: string): string | null => {
   }
 };
 
-const storeParallelText = (bookId: string, id: string | null): void => {
+const storeParallelView = (bookId: string, view: ParallelView): void => {
   try {
-    if (id === null) {
+    if (view.show === 'own') {
       localStorage.removeItem(parallelKey(bookId));
     }
     else {
-      localStorage.setItem(parallelKey(bookId), id);
+      localStorage.setItem(parallelKey(bookId), `${view.show}:${view.text.id}`);
     }
   }
   catch {
@@ -55,18 +62,83 @@ const storeParallelText = (bookId: string, id: string | null): void => {
   }
 };
 
-// The parallel text shown beside the book (null: none), and choosing another
-const useParallelText = (book: Book) => {
-  const [choice, setChoice] = useState<{bookId: string, id: string | null} | null>(null);
-  const chosen              = choice?.bookId === book.id ? choice.id : storedParallelText(book.id);
-  const text                = book.parallelTexts.find((t) => t.id === chosen) ?? null;
-  const choose              = (id: string | null) => {
-    setChoice({bookId: book.id, id});
-    storeParallelText(book.id, id);
+// The view a stored choice names, of the book's parallel texts; its own text when it names
+// none of them
+const parallelViewOf = (stored: string | null, texts: ParallelText[]): ParallelView => {
+  const [show, id] = match(stored?.split(':') ?? [])
+    .with([P.union('parallel', 'split'), P.string], ([show, id]) => [show, id] as const)
+    .with([P.string], ([id]) => ['split', id] as const)
+    .otherwise(() => ['own', null] as const);
+  const text       = texts.find((t) => t.id === id);
+
+  if (show === 'own' || text === undefined) {
+    return {show: 'own'};
+  }
+  else {
+    return {show, text};
+  }
+};
+
+// The view of the book shown, and choosing another
+const useParallelView = (book: Book) => {
+  const [choice, setChoice] = useState<{bookId: string, view: ParallelView} | null>(null);
+  const view                = choice?.bookId === book.id
+    ? choice.view
+    : parallelViewOf(storedParallelView(book.id), book.parallelTexts);
+  const choose              = (view: ParallelView) => {
+    setChoice({bookId: book.id, view});
+    storeParallelView(book.id, view);
   };
 
-  return [text, choose] as const;
+  return [view, choose] as const;
 };
+
+// A language's code as a button shows it ("LA"); "?" when it isn't known
+const languageCode = (code: string | null): string => (code ?? '?').toUpperCase();
+
+// The choice of the book's own text, each parallel text, or the book's and a parallel text side
+// by side (the first, or the one shown alone). Only two languages fit for now: one split button
+// would need to become a choice of the text beside the book's for more.
+function ParallelChoice({book, view, choose}: {
+  book: Book,
+  view: ParallelView,
+  choose: (view: ParallelView) => void,
+}) {
+  const splitText = view.show === 'own' ? book.parallelTexts[0]! : view.text;
+  const isShown   = (text: ParallelText) => view.show === 'parallel' && view.text.id === text.id;
+
+  return (
+    __('div', {className: 'parallel-choice', role: 'group', 'aria-label': 'Languages shown'},
+      __('button', {
+        type:           'button',
+        className:      view.show === 'own' ? 'chosen' : '',
+        'aria-pressed': view.show === 'own',
+        title:          book.language === null ? "The book's text" : languageName(book.language),
+        'data-label':   languageCode(book.language),
+        onClick:        () => choose({show: 'own'}),
+      }, languageCode(book.language)),
+      book.parallelTexts.map((text) => (
+        __('button', {
+          key:            text.id,
+          type:           'button',
+          className:      isShown(text) ? 'chosen' : '',
+          'aria-pressed': isShown(text),
+          title:          parallelTextLabel(text),
+          'data-label':   languageCode(text.language),
+          onClick:        () => choose({show: 'parallel', text}),
+        }, languageCode(text.language))
+      )),
+      __('button', {
+        type:           'button',
+        className:      'split' + (view.show === 'split' ? ' chosen' : ''),
+        'aria-pressed': view.show === 'split',
+        'aria-label':   `Side by side with the ${parallelTextLabel(splitText)}`,
+        title:          `Side by side with the ${parallelTextLabel(splitText)}`,
+        onClick:        () => choose({show: 'split', text: splitText}),
+      }, __(SquareSplitHorizontal, {size: 14})),
+    )
+  );
+}
 
 export const BookPageView = ({
   book, index, pageId, hrefForPage, hrefForCitingBook, hrefForCitedBook, hrefToClose, showCitedBy,
@@ -125,7 +197,23 @@ export const BookPageView = ({
   const [navigationOpen, setNavigationOpen] = useState(true);
   const navigationLabel                     = navigationOpen ? 'Hide navigation' : 'Show navigation';
 
-  const [parallelText, chooseParallelText] = useParallelText(book);
+  const [parallelView, chooseParallelView] = useParallelView(book);
+  // the "Cited by" aside beside the page; a Bible's citations are beside their verses instead
+  // (BiblePage)
+  const sideColumn = showCitedBy && !book.isBible;
+  // where the book came from and its e-book downloads: atop the side column, else under the
+  // author
+  const bookLinks  = __('div', {className: 'book-links'},
+    __(SourceLink, {
+      url:         book.url,
+      pageId,
+      // the book's first page, the one an archive.org url naming a page is to
+      firstPageId: book.volumes[0]?.firstPageId ?? allPages[0]?.pageId ?? pageId,
+    }),
+    __(EbookDownloads, {bookId: book.id}),
+  );
+  // a parallel text shown, alone or beside the book's; null when the book's is shown alone
+  const parallelShown                      = parallelView.show === 'own' ? null : parallelView;
 
   return match<boolean, React.ReactElement>(true)
     .with(!!error, () => __('p', {className: "error"}, "Couldn't load this page: ", error))
@@ -193,28 +281,13 @@ export const BookPageView = ({
               ),
             __('header', {className: 'book-header'},
               __('div', {className: 'book-title-row'},
-                __('h1', {className: 'book-title'}, book.title),                
+                __('h1', {className: 'book-title'}, book.title),
+                book.parallelTexts.length > 0 && !book.isBible && __(ParallelChoice, {
+                  book, view: parallelView, choose: chooseParallelView,
+                }),
               ),
               __('div', {className: 'book-author'}, book.author),
-              __(SourceLink, {
-                url:         book.url,
-                pageId,
-                // the book's first page, the one an archive.org url naming a page is to
-                firstPageId: book.volumes[0]?.firstPageId ?? allPages[0]?.pageId ?? pageId,
-              }),
-              __(EbookDownloads, {bookId: book.id}),
-              book.parallelTexts.length > 0 && !book.isBible && __('label', {className: 'parallel-choice'},
-                'Beside it:',
-                __('select', {
-                  value:    parallelText?.id ?? '',
-                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => (
-                    chooseParallelText(e.target.value === '' ? null : e.target.value)
-                  ),
-                },
-                  __('option', {value: ''}, 'nothing'),
-                  book.parallelTexts.map((t) => __('option', {key: t.id, value: t.id}, parallelTextLabel(t))),
-                ),
-              ),
+              !sideColumn && bookLinks,
             ),
             match({isBible: book.isBible, empty: page.blocks.length === 0})
               .with({empty: true}, () => (
@@ -229,11 +302,12 @@ export const BookPageView = ({
                   hrefForCitingBook, showCitedBy,
                 })
               ))
-              .with({isBible: false}, () => parallelText !== null, () => (
+              .with({isBible: false}, () => parallelShown !== null, () => (
                 __(ParallelPageView, {
                   bookId:      book.id,
                   page,
-                  text:        parallelText!,
+                  text:        parallelShown!.text,
+                  alone:       parallelShown!.show === 'parallel',
                   renderBlock: (block: PageBlock, key: number) => __(Block, {key, block, hrefForCitedBook}),
                 })
               ))
@@ -243,8 +317,8 @@ export const BookPageView = ({
                 )
               ))
           ),
-          // a Bible's citations are beside their verses instead (BiblePage)
-          showCitedBy && !book.isBible && __('aside', {className: 'cited-by'},
+          sideColumn && __('aside', {className: 'cited-by'},
+            bookLinks,
             __('h2', {}, 'Cited by'),
 
             match({citations, error: citationsError})

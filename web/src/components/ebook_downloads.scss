@@ -1,4 +1,7 @@
-// a book's e-book downloads, under its author
+@use 'book_links' as *;
+
+// a book's e-book downloads, under its author or atop the side column, beside its source
+// (source_link.scss), shown as it is (_book_links.scss)
 .ebook-downloads {
     display: flex;
     flex-wrap: wrap;
@@ -8,23 +11,14 @@
     color: var(--text-muted);
 
     svg {
-        width: 0.875rem;
-        height: 0.875rem;
+        @include book-link-icon;
+        // as near the first link as the source's icon is to it
+        margin-right: $book-link-icon-gap - 0.5rem;
     }
 
     a,
     button {
-        padding: 0;
-        border: none;
-        background: none;
-        color: inherit;
-        font: inherit;
-        text-decoration: underline;
-        cursor: pointer;
-
-        &:hover {
-            color: var(--text);
-        }
+        @include book-link;
 
         &:disabled {
             cursor: default;

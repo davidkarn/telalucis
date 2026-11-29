@@ -3,6 +3,7 @@
 // core/parallel_rows.ts), the two side by side, or one above the other in a narrow column;
 // then the parallel blocks matched only to the page as a whole, and the credit the text needs.
 // The parallel text's blocks are fetched for the page; while they load, the page is shown alone.
+// alone: the parallel text's blocks shown in place of the page's, in their order.
 import { createElement as __, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query';
 import { match, P } from 'ts-pattern';
@@ -36,10 +37,12 @@ export const parallelTextLabel = (text: ParallelText): string => {
   return `${languageName(text.language)} (${how})`;
 };
 
-export function ParallelPageView({bookId, page, text, renderBlock}: {
+export function ParallelPageView({bookId, page, text, alone, renderBlock}: {
   bookId: string,
   page: BookPage,
   text: ParallelText,
+  // the parallel text shown in place of the page, not beside it
+  alone: boolean,
   // a block of the page, as the page shows it alone (with its footnotes' citations)
   renderBlock: (block: PageBlock, key: number) => ReactNode,
 }) {
@@ -51,8 +54,19 @@ export function ParallelPageView({bookId, page, text, renderBlock}: {
   const byPlace  = new Map(shown.map(({block, position}) => [position, block]));
   const lang     = text.language;
 
-  return match(parallel)
-    .with({data: P.nonNullable}, ({data}) => {
+  return match({parallel, alone})
+    .with({parallel: {data: P.nonNullable}, alone: true}, ({parallel: {data}}) => (
+      __('article', {className: 'page parallel-alone', lang},
+        data.blocks.map(({html}, j) => (
+          __('div', {key: j, className: 'block', dangerouslySetInnerHTML: {__html: safeHtml(html)}})
+        )),
+        data.blocks.length === 0 && __('p', {className: 'muted parallel-none'},
+          `No ${languageName(lang)} for this page.`
+        ),
+        __(ParallelCredit, {text}),
+      )
+    ))
+    .with({parallel: {data: P.nonNullable}}, ({parallel: {data}}) => {
       const {rows, unaligned} = parallelRows(shown.map((s) => s.position), data.blocks);
 
       return __('article', {className: 'page parallel-page'},
@@ -79,7 +93,7 @@ export function ParallelPageView({bookId, page, text, renderBlock}: {
         __(ParallelCredit, {text}),
       );
     })
-    .otherwise(({error}) => (
+    .otherwise(({parallel: {error}}) => (
       __('article', {className: 'page'},
         error !== null
           ? __('p', {className: 'error'}, `Couldn't load the ${languageName(lang)}: `, error.message)

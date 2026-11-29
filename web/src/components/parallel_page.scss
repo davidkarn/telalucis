@@ -80,16 +80,45 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.25rem;
     font-size: 0.75rem;
-    color: var(--text-muted);
 
-    select {
-        font: inherit;
-        color: var(--text);
+    // shown as the page header's previous and next links are (book_page.scss): small, uppercase,
+    // in their color (pages/home.scss) and faded, bold on hover; the one chosen as plain text
+    button {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
         padding: 0.125rem 0.25rem;
-        border: 1px solid var(--light-accent);
-        border-radius: 0.25rem;
-        background: white;
+        font: inherit;
+        text-transform: uppercase;
+        color: var(--deep-blue);
+        opacity: 0.75;
+        background: none;
+        border: none;
+        cursor: pointer;
+
+        &:hover {
+            font-weight: bold;
+        }
+
+        // the label in bold, unseen, so it's as wide as it will be bold and the buttons beside
+        // it don't move on hover
+        &[data-label]::after {
+            content: attr(data-label);
+            height: 0;
+            overflow: hidden;
+            visibility: hidden;
+            font-weight: bold;
+        }
+
+        &.chosen {
+            color: #222423cc;
+            cursor: default;
+
+            &:hover {
+                font-weight: inherit;
+            }
+        }
     }
 }

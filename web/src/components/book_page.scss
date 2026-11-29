@@ -185,12 +185,18 @@
 
 
             
+            // the title on the left, the choice of languages (parallel_page.scss) on the right
             .book-title-row {
                 position: relative;
                 display: flex;
                 flex-direction: row;
-                align-items: center;
+                align-items: flex-start;
+                justify-content: space-between;
                 gap: 0.5rem;
+
+                .parallel-choice {
+                    flex-shrink: 0;
+                }
             }
 
             .book-title {
@@ -553,5 +559,20 @@
                 padding-left:1.5rem;
             }
         }
+    }
+}
+
+// where the book came from and its e-book downloads, atop the side column (or under the author
+// when there's none): side by side, wrapping onto a new line when there isn't room
+.book-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.75rem;
+    row-gap: 0.25rem;
+    opacity: 0.85;
+
+    .cited-by & {
+        margin-bottom: 1rem;
     }
 }

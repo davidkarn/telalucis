@@ -1,19 +1,14 @@
-// a book's source, under its author, beside its e-book downloads (ebook_downloads.scss)
+@use 'book_links' as *;
+
+// a book's source, under its author or atop the side column, beside its e-book downloads
+// (ebook_downloads.scss), shown as they are (_book_links.scss)
 a.source-link {
+    @include book-link;
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
-    align-self: flex-start;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    text-decoration: underline;
-
-    &:hover {
-        color: var(--text);
-    }
+    gap: $book-link-icon-gap;
 
     svg {
-        width: 0.875rem;
-        height: 0.875rem;
+        @include book-link-icon;
     }
 }
