@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   citedFatherWork, divisionTypes, isOnSomePage, locationText, parseFatherLocation, placeOnPage,
+  scholasticLocation,
 } from './fathers_citations.ts';
 
 const work         = (author: string, title: string, location = '') => (
@@ -56,7 +57,7 @@ describe('citedFatherWork', () => {
   it('leaves other authors, and works not in the volumes, alone', () => {
     expect(work('Augustinis', 'De Re Sacramentaria')).toBeUndefined();
     expect(work('Pseudo-Augustine', 'De Trin.')).toBeUndefined();
-    expect(work('Hilary', 'De Trin.')).toBeUndefined();
+    expect(work('Hilary', 'De Trin.')).toBe('npnf209-de-trinitate-or-on-the-trinity');
     expect(work('Augustine', 'Gen. ad lit.')).toBeUndefined();
   });
 });
@@ -152,5 +153,30 @@ describe('locationText', () => {
       { location: '', raw: 'Contra Gent. Lib. III. c. lxix.', title: 'Summa Contra Gentiles' },
       /^(?:summa\s*)?(?:contra|cont\.?|c\.)\s*gent/i,
     )).toBe('. Lib. III. c. lxix.');
+  });
+});
+
+describe('scholasticLocation', () => {
+  it('reads the book before the title and the chapter after Aristotle\'s "text."', () => {
+    expect(scholasticLocation('text. 38. (c. 8)', 'Aristot., III. de Anima, text. 38. (c. 8)')).toBe('lib. III, c. 8');
+    expect(scholasticLocation('c. 6. n. 11', 'Libr. VII. de Trin. c. 6. n. 11.')).toBe('lib. VII, c. 6. n. 11');
+  });
+
+  it('keeps a location that gives its book', () => {
+    expect(scholasticLocation('Libr. VII. c. 6. n. 11', 'Libr. VII. de Trin. c. 6. n. 11.')).toBe('Libr. VII. c. 6. n. 11');
+    expect(scholasticLocation('XV. c. 3. n. 5', 'Libr. XV. de Trin. c. 3. a. n. 5')).toBe('XV. c. 3. n. 5');
+  });
+});
+
+describe('citedFatherWork, the scholastics\' Latin', () => {
+  it('knows "August" and Hilary', () => {
+    expect(citedFatherWork('August', 'De Trinitate', '')?.bookId).toBe('npnf103-on-the-holy-trinity');
+    expect(citedFatherWork('Hilary of Poitiers', 'De Trinitate', '')?.bookId).toBe('npnf209-de-trinitate-or-on-the-trinity');
+  });
+
+  it('reads book labels written "Libr."', () => {
+    expect(parseFatherLocation('Libr. III. c. 5', ['book', 'chapter'])).toEqual([[
+      { type: 'book', value: 3 }, { type: 'chapter', value: 5 },
+    ]]);
   });
 });

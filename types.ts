@@ -66,6 +66,8 @@ export type CitationLocation = {
      | 'prose' | 'metre'
      // a work's prologue and epilogue, and a manual of theology's theses
      | 'prologue' | 'thesis' | 'epilogue'
+     // St. Bonaventure's doubts on the Master's text, collations and sermons
+     | 'dubium' | 'collation' | 'sermon'
   ),
   values: number[]
 };

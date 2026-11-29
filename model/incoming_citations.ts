@@ -1,7 +1,8 @@
 // Citations in other books of a book: reading them, and pointing them at the book with new locations.
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
-import type { PlaceGroup } from '../core/citation_groups.ts';
+import { MAX_GROUP_PARTS, type PlaceGroup } from '../core/citation_groups.ts';
+import type { CitationPart } from '../core/summa_thml.ts';
 import { groupRow } from './citation_groups.ts';
 import { PageCitedCountsCacheActions } from './page_cited_counts_cache.ts';
 
@@ -39,6 +40,31 @@ export const findAllCitations = (db: Kysely<Database>) => (
     .orderBy('citations.id')
     .execute()
 );
+
+// The places (citation_groups rows) of the unlinked citations whose author
+// matches a Postgres regular expression (case-insensitive), by citation id
+export const findUnlinkedCitationPlaces = async(
+  db: Kysely<Database>, authorPattern: string,
+): Promise<Map<string, CitationPart[][]>> => {
+  const rows   = await db.selectFrom('citation_groups')
+    .innerJoin('citations', 'citations.id', 'citation_groups.citation_id')
+    .selectAll('citation_groups')
+    .where('citations.author', '~*', authorPattern)
+    .where('citations.reference_book_id', 'is', null)
+    .orderBy('citation_groups.id')
+    .execute();
+  const places = new Map<string, CitationPart[][]>();
+
+  for (const row of rows) {
+    const r     = row as unknown as Record<string, string | number | null>;
+    const parts = Array.from({ length: MAX_GROUP_PARTS }, (_, i) => i + 1)
+      .filter((i) => r[`part${ i }_type`] !== null && r[`part${ i }_type`] !== undefined)
+      .map((i) => ({ type: String(r[`part${ i }_type`]), value: Number(r[`part${ i }_value`]) }));
+    const id    = String(row.citation_id);
+    places.set(id, [...(places.get(id) ?? []), parts]);
+  }
+  return places;
+};
 
 // Set citations' authors and titles (see fillCitationAuthors), in one
 // statement per chunk; how many were updated

@@ -98,3 +98,27 @@ describe('relinkPlan', () => {
     expect(plan.links).toEqual([]);
   });
 });
+
+describe('relinkPlan, citations of the Bible', () => {
+  const books = [...BOOKS, { id: 'douay-rheims', title: 'The Holy Bible: Douay-Rheims', author: 'Bible' }];
+  const pages: WorkPages = new Map([...PAGES, ['douay-rheims', [
+    { pageId: 1, parts: [{ type: 'book', value: 47 }, { type: 'chapter', value: 5 }] },
+  ]]]);
+
+  it('points them at the Bible held, by its alternate id, with Douay places', () => {
+    const placed   = cite('a', 'Bible', 'Matthew', 'Matth. 5, 48', { location: '5, 48' });
+    const unplaced = cite('a', 'Bible', 'Psalms', 'Ps. 32, 6', { location: '32, 6' });
+    const plan     = relinkPlan([placed, unplaced], books, pages);
+
+    expect(plan.located).toEqual([{ bookId: 'bible', citations: [{ id: placed.id, groups: [{ raw: '5, 48', parts: [
+      { type: 'book', value: 47 }, { type: 'chapter', value: 5 }, { type: 'verse', value: 48 },
+    ] }] }] }]);
+    expect(plan.links).toEqual([{ citationId: unplaced.id, bookId: 'bible' }]);
+  });
+
+  it('leaves them when no Bible is held', () => {
+    const plan = relinkPlan([cite('a', 'Bible', 'Matthew', 'Matth. 5, 48', { location: '5, 48' })], BOOKS, pages);
+    expect(plan.located).toEqual([]);
+    expect(plan.links).toEqual([]);
+  });
+});

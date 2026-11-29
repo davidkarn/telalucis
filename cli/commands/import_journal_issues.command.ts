@@ -178,7 +178,7 @@ export class ImportJournalIssuesCommand extends CommandRunner {
 
     for (const journal of journals) {
       const folder  = path.join(dir, journal.folder);
-      const names   = (await pdfsIn(folder)).map((pdf) => path.basename(pdf, '.pdf'));
+      const names   = await issuesIn(folder);
       const periods = issuePeriods(names.map((n) => periodOf(issueName(n).date ?? '')));
       const results = (name: string) => path.join(folder, 'results', 'surya', name, 'results.json');
       const ocred   = new Set<string>();
@@ -397,14 +397,18 @@ const isImported = (imported: Set<string>, name: string): boolean => (
   [...imported].some((id) => isArticleOf(id, name))
 );
 
-// The PDFs in a journal's folder and the folders in it, in name order; not
-// those in its OCR results
-const pdfsIn = async(folder: string): Promise<string[]> => {
+// The issues in a journal's folder, in name order: its PDFs (in it and the
+// folders in it, not those in its OCR results) and the issues OCR'd, whose
+// PDFs may have been removed since
+const issuesIn = async(folder: string): Promise<string[]> => {
   const entries = await fs.readdir(folder, { withFileTypes: true, recursive: true });
-
-  return entries
+  const pdfs    = entries
     .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
     .map((e) => path.join(e.parentPath, e.name))
     .filter((p) => !path.relative(folder, p).split(path.sep).includes('results'))
-    .sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
+    .map((p) => path.basename(p, path.extname(p)));
+  const ocred   = await fs.readdir(path.join(folder, 'results', 'surya'), { withFileTypes: true })
+    .then((es) => es.filter((e) => e.isDirectory()).map((e) => e.name), () => []);
+
+  return [...new Set([...pdfs, ...ocred])].sort((a, b) => a.localeCompare(b));
 };

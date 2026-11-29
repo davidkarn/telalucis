@@ -25,3 +25,31 @@ const findPartNames = async(db: Kysely<Database>, bookId: string): Promise<PartN
 };
 
 export const BookPartNameQueries = { findPartNames };
+
+// Replace a book's part names with these (at most PARTS parts each). How many
+// were saved.
+const replacePartNames = (
+  db: Kysely<Database>, bookId: string, names: PartName[],
+): Promise<number> => db.transaction().execute(async(trx) => {
+  await trx.deleteFrom('book_part_names').where('book_id', '=', bookId).execute();
+
+  if (names.length > 0) {
+    await trx.insertInto('book_part_names')
+      .values(names.map((n) => {
+        if (n.parts.length === 0 || n.parts.length > PARTS.length) {
+          throw new Error(`${ bookId }: a part name has 1 to ${ PARTS.length } parts, not ${ n.parts.length }`);
+        }
+        const row: Record<string, string | number | null> = { book_id: bookId, name: n.name };
+        for (const k of PARTS) {
+          row[`part${ k }_type`]  = n.parts[k - 1]?.type ?? null;
+          row[`part${ k }_value`] = n.parts[k - 1]?.value ?? null;
+        }
+        return row as { book_id: string, name: string, part1_type: string, part1_value: number };
+      }))
+      .execute();
+  }
+
+  return names.length;
+});
+
+export const BookPartNameActions = { replacePartNames };

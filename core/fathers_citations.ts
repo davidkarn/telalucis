@@ -28,7 +28,8 @@ export type FatherWork = {
 };
 
 // Augustine ("Aug." too), not "Pseudo-Augustine" or Aemilius de Augustinis
-const AUGUSTINE = /^(?:st\.?\s+|saint\s+)?(?:augustin(?:e|us)?|aug)\.?(?:\s+of\s+hippo)?$/i;
+const AUGUSTINE = /^(?:st\.?\s+|saint\s+|s\.\s+)?(?:augustin(?:e|us)?|august|aug)\.?(?:\s+of\s+hippo)?$/i;
+const HILARY    = /^(?:st\.?\s+|saint\s+|s\.\s+)?hilar(?:y|ius)?\.?(?:\s+of\s+poitiers)?$/i;
 const DAMASCENE = /^(?:st\.?\s+|saint\s+)?(?:john\s+)?(?:damascene|of\s+damascus)\.?$/i;
 
 // Each alias's title pattern is tried in this order, so a longer title comes before one it starts
@@ -119,6 +120,7 @@ export const FATHER_WORKS: FatherWork[] = [
   // the psalm, by the Vulgate's numbering, as the CCEL volume numbers it
   { bookId: 'npnf108-expositions-on-the-book-of-psalms', author: AUGUSTINE, title: /^(?:enarr|in ps)/i },
   { bookId: 'npnf209-an-exact-exposition-of-the-orthodox-faith', author: DAMASCENE, title: /^de fide orth/i },
+  { bookId: 'npnf209-de-trinitate-or-on-the-trinity', author: HILARY, title: /^(?:de trin|on the trinity)/i },
 ];
 
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -159,10 +161,29 @@ export const locationText = (
   }
 };
 
+// A location as the scholastics' editors write it, in the form
+// parseFatherLocation reads: Aristotle's "text." (the Commentator's
+// numbering) left for the chapter after it ("text. 38. (c. 8)" -> "c. 8"),
+// and the book printed before the title in the raw text ("III. de Anima",
+// "Libr. VII. de Trin.") put first when the location has none
+export const scholasticLocation = (location: string, raw: string): string => {
+  const chapter = location.replace(/^\s*text\.?\s*\d+\.?,?\s*\(\s*(c(?:ap)?\.?\s*\d+)\.?\s*\).*$/i, '$1');
+  const before  = raw.match(/(?:^|[\s,;])(?:libr?o?\.?\s*)?([IVXL]{1,5})\.?,?\s+(?:de|in|contra)\s+[A-Za-z]/);
+  const hasBook = /^\s*(?:(?:libr?o?|liber|l|book)\.?\s*)?(?:[ivxl]+|\d+)\b\.?\s*(?:,|c\b|cap\b|\d|$)/i
+    .test(chapter);
+
+  if (before === null || hasBook) {
+    return chapter;
+  }
+  else {
+    return `lib. ${ before[1] }, ${ chapter }`;
+  }
+};
+
 // Labels in a location: of a book ("lib. xv", "l. 2", "Book III"), of a chapter ("c. 9", "cap. 16",
 // "chap. 9"), and those after which the numbers aren't the work's divisions ("n. 32", "sect. 4",
 // "qu. 21", "col. 1247")
-const BOOK_LABEL    = /^(?:lib|l|liber|book|bk)$/;
+const BOOK_LABEL    = /^(?:lib|libr|libro|l|liber|book|bk)$/;
 const CHAPTER_LABEL = /^(?:c|cap|caput|chap|chapter|ch)$/;
 
 // Most places one range ("4-6") is read as

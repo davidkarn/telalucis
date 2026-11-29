@@ -1,0 +1,205 @@
+// Import St. Bonaventure's works from the Quaracchi edition, OCR'd with surya
+// (../latin_pdfs/221_Bonaventura; correct the OCR first: correct-ocr), each
+// work a book of its own (core/quaracchi_works.ts): its pages numbered as the
+// edition numbers them, how they're cited (for the Commentary on the
+// Sentences, by distinction, part, article, question and doubt: see
+// core/quaracchi_sentences.ts), and the citations in its footnotes, extracted
+// by an LLM as process-ocred-books extracts a book's (one request at a time,
+// or with --batch all the works' at once through OpenRouter's Batch API).
+// Then the work's citations are linked to the books they cite, and other
+// books' citations of it to it (see lib/citation_relinking.ts).
+//   npm run cli -- import-quaracchi [workIds...] [--dir <folder>] [--dry-run] [--keep-citations]
+//     [--model <model>] [--examples] [--batch [--batch-size <n>]]
+// workIds: the works (all when none are given). --dry-run: number the pages
+// and read their places, reporting the running heads that disagree with
+// them, without extracting or saving. --keep-citations: save the pages and
+// places again, keeping the citations extracted before. Needs OPENROUTER_KEY
+// to extract.
+import { Inject } from '@nestjs/common';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { Kysely } from 'kysely';
+import { Command, CommandRunner, Option } from 'nest-commander';
+import { executeActions } from '../../actions/app_actions.ts';
+import { DB } from '../../api/database.module.ts';
+import type { Database } from '../../api/database.ts';
+import { build_pages } from '../../core/book_pages.ts';
+import { matchCitedBooks } from '../../core/cited_books.ts';
+import type { ExtractedCitations } from '../../core/ocred_book_import.ts';
+import { importQuaracchiWorkActions } from '../../core/quaracchi_import.ts';
+import { sentencesPlaces, type SentencesPlaces } from '../../core/quaracchi_sentences.ts';
+import { QUARACCHI_WORKS, withFootnotes, workPages, type QuaracchiWork } from '../../core/quaracchi_works.ts';
+import { linkUnlinkedCitations, relinkSummary } from '../../lib/citation_relinking.ts';
+import { DEFAULT_BATCH_SIZE, extractInBatches } from '../../lib/footnote_batch_extraction.ts';
+import {
+  DEFAULT_FOOTNOTES_MODEL, extractFootnoteCitations, type ExtractionOptions,
+} from '../../lib/footnote_citations.ts';
+import { suryaBook } from '../../lib/ocr_correction.ts';
+import { BookQueries } from '../../model/books.ts';
+import { CitationExampleQueries } from '../../model/citation_examples.ts';
+import { findCitationsInBook, linkCitations } from '../../model/incoming_citations.ts';
+import { JournalQueries } from '../../model/journals.ts';
+import { QueuedBookImportsQueries } from '../../model/queued_book_imports.ts';
+import type { Page, SuryaPage } from '../../types.ts';
+
+const DEFAULT_DIR = '../latin_pdfs/221_Bonaventura';
+
+// Where the works' batches of footnotes are kept while the Batch API answers
+const BATCH_DIR = 'output/footnote_batches/quaracchi';
+
+type Options = {
+  dir?: string, dryRun?: boolean, keepCitations?: boolean, model?: string, examples?: boolean,
+  batch?: boolean, batchSize?: number,
+};
+
+// A work ready to save: its pages, places, and its scans as surya read them,
+// numbered as its pages are (for extracting its footnotes' citations)
+type Prepared = {
+  work: QuaracchiWork,
+  pages: Page[],
+  places: SentencesPlaces,
+  scans: SuryaPage[],
+};
+
+@Command({
+  name:        'import-quaracchi',
+  arguments:   '[workIds...]',
+  description: 'Import St. Bonaventure\'s works from the Quaracchi edition, each a book, with their footnotes\' citations',
+})
+export class ImportQuaracchiCommand extends CommandRunner {
+  constructor(@Inject(DB) private readonly db: Kysely<Database>) {
+    super();
+  }
+
+  @Option({ flags: '--dir <folder>', description: `the volumes' folder (${ DEFAULT_DIR })` })
+  parseDir(value: string): string {
+    return value;
+  }
+
+  @Option({ flags: '--dry-run', description: 'number the pages and read their places, without saving' })
+  parseDryRun(): boolean {
+    return true;
+  }
+
+  @Option({ flags: '--keep-citations', description: 'save the pages and places, keeping the citations saved before' })
+  parseKeepCitations(): boolean {
+    return true;
+  }
+
+  @Option({ flags: '--model <model>', description: `the model extracting citations (${ DEFAULT_FOOTNOTES_MODEL })` })
+  parseModel(value: string): string {
+    return value;
+  }
+
+  @Option({ flags: '--examples', description: 'show the model citations in the collection like each batch\'s' })
+  parseExamples(): boolean {
+    return true;
+  }
+
+  @Option({ flags: '--batch', description: 'extract through OpenRouter\'s Batch API, for about half the price' })
+  parseBatch(): boolean {
+    return true;
+  }
+
+  @Option({ flags: '--batch-size <n>', description: `pages' footnotes per request with --batch (${ DEFAULT_BATCH_SIZE })` })
+  parseBatchSize(value: string): number {
+    return Number(value);
+  }
+
+  async run(workIds: string[], options: Options = {}): Promise<void> {
+    const unknown = workIds.filter((id) => !QUARACCHI_WORKS.some((w) => w.id === id));
+    if (unknown.length > 0) {
+      throw new Error(`No such work: ${ unknown.join(', ') } (see core/quaracchi_works.ts)`);
+    }
+
+    const works    = QUARACCHI_WORKS.filter((w) => workIds.length === 0 || workIds.includes(w.id));
+    const prepared = await this.prepare(works, options.dir ?? DEFAULT_DIR);
+
+    for (const p of prepared) {
+      const disagreements = p.places.disagreements;
+      console.log(`${ p.work.id }: ${ p.pages.length } pages (${ p.pages[0]!.printedPageNumber }-`
+        + `${ p.pages.at(-1)!.printedPageNumber }), ${ p.places.rows.length } places, `
+        + `${ disagreements.length } running heads disagreeing`);
+      disagreements.forEach((d) => console.log(`  p. ${ d.pageNumber }: "${ d.head }", read as ${ d.places }`));
+    }
+
+    if (options.dryRun === true) {
+      return;
+    }
+
+    const how: ExtractionOptions = options.model === undefined ? {} : { model: options.model };
+    if (options.examples === true) {
+      how.examples = await CitationExampleQueries.findExampleIndex(this.db);
+    }
+
+    if (options.keepCitations === true) {
+      for (const p of prepared) {
+        await this.save(p, null);
+      }
+    }
+    else if (options.batch === true) {
+      const extraction = await extractInBatches(
+        prepared.map((p) => ({ bookId: p.work.id, pages: p.scans })),
+        { ...how, dir: BATCH_DIR, ...(options.batchSize === undefined ? {} : { batchSize: options.batchSize }) },
+      );
+      for (const p of prepared) {
+        await this.save(p, await extraction.citationsOf(p.work.id));
+      }
+    }
+    else {
+      for (const p of prepared) {
+        console.log(`${ p.work.id }: extracting its footnotes' citations...`);
+        await this.save(p, await extractFootnoteCitations(p.work.id, p.scans, how));
+      }
+    }
+  }
+
+  // The works' pages, places and scans, from their volumes' results
+  private async prepare(works: QuaracchiWork[], dir: string): Promise<Prepared[]> {
+    const volumes = new Map<string, { pages: Page[], scans: SuryaPage[] }>();
+
+    for (const results of new Set(works.flatMap((w) => w.scans.map((s) => s.results)))) {
+      const file  = path.join(dir, 'results', 'surya', results, 'results.json');
+      const scans = suryaBook(await fs.readFile(file, 'utf8')).pages.map((p) => withFootnotes(p as SuryaPage));
+      volumes.set(results, { pages: build_pages(scans).pages, scans });
+    }
+
+    const pagesOf = new Map([...volumes].map(([results, v]) => [results, v.pages]));
+    return works.map((work) => {
+      const { pages, scanOf } = workPages(work, pagesOf);
+      const scans             = pages.map((p) => {
+        const { results, scan } = scanOf.get(p.pageNumber)!;
+        const read              = volumes.get(results)!.scans.find((s) => s.page === scan)!;
+        return { ...read, page: p.pageNumber };
+      });
+      const places = work.places.kind === 'sentences'
+        ? sentencesPlaces(work.places.book, pages)
+        : { rows: [], names: [], disagreements: [] };
+
+      return { work, pages, places, scans };
+    });
+  }
+
+  private async save(p: Prepared, extracted: ExtractedCitations | null): Promise<void> {
+    const results = await executeActions(this.db, importQuaracchiWorkActions(
+      p.work, p.pages, p.places.rows, p.places.names, extracted,
+    ));
+
+    if (results['saveBook']?.success === true) {
+      console.log(`  ${ p.work.id }: linked ${ await this.linkCitations(p.work.id) } of its citations; `
+        + relinkSummary(await linkUnlinkedCitations(this.db, { bookIds: [p.work.id] })));
+    }
+  }
+
+  // Point the work's citations at the books in the collection they cite
+  private async linkCitations(bookId: string): Promise<number> {
+    const { referencing } = matchCitedBooks(
+      await findCitationsInBook(this.db, bookId),
+      await BookQueries.findOtherBookNames(this.db, bookId),
+      await QueuedBookImportsQueries.findQueuedBookNames(this.db),
+      (await JournalQueries.findArticleRefs(this.db)).filter((a) => a.id !== bookId),
+    );
+
+    return linkCitations(this.db, referencing);
+  }
+}

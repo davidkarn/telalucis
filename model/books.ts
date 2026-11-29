@@ -124,7 +124,7 @@ const saveBook = (
   db: Kysely<Database>,
   book: {
     id: string, title: string, author: string, url: string | null, translator?: string | null,
-    journal_issue_id?: string | null,
+    journal_issue_id?: string | null, language?: string | null,
   },
   pages: Page[],
 ) => db.transaction().execute(async(trx) => {
@@ -138,6 +138,7 @@ const saveBook = (
       url:       eb.ref('excluded.url'),
       ...(book.translator === undefined ? {} : { translator: eb.ref('excluded.translator') }),
       ...(book.journal_issue_id === undefined ? {} : { journal_issue_id: eb.ref('excluded.journal_issue_id') }),
+      ...(book.language === undefined ? {} : { language: eb.ref('excluded.language') }),
     })))
     .execute();
 

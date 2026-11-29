@@ -6,10 +6,13 @@ import type { Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import { ALIAS_WORKS, relinkPlan, type RelinkPlan, type WorkPages } from '../core/citation_relinking.ts';
 import { SUMMA_BOOK_ID } from '../core/summa_thml.ts';
+import { QUARACCHI_WORKS } from '../core/quaracchi_works.ts';
+import { DOUAY_BOOK_ID } from '../core/douay_thml.ts';
+import { BIBLE_AUTHOR } from '../core/extracted_bible_citations.ts';
 import { findCitedPages } from '../model/book_pages_to_citations.ts';
 import { BookQueries } from '../model/books.ts';
 import {
-  findAllCitations, linkCitations, relinkCitations, saveCitationNames,
+  findAllCitations, findUnlinkedCitationPlaces, linkCitations, relinkCitations, saveCitationNames,
 } from '../model/incoming_citations.ts';
 
 export type RelinkReport = {
@@ -31,11 +34,17 @@ export const linkUnlinkedCitations = async(
 ): Promise<RelinkReport> => {
   const books   = await BookQueries.findBookNames(db, bookIds);
   const held    = new Set(books.map((b) => b.id));
-  const workIds = [SUMMA_BOOK_ID, ...new Set(ALIAS_WORKS.map((w) => w.bookId))].filter((id) => held.has(id));
+  const workIds = [
+    SUMMA_BOOK_ID, ...new Set(ALIAS_WORKS.map((w) => w.bookId)), ...QUARACCHI_WORKS.map((w) => w.id),
+    DOUAY_BOOK_ID,
+  ].filter((id) => held.has(id));
   const pages   = new Map(await Promise.all(workIds.map(async(id) => (
     [id, await findCitedPages(db, id)] as const
   )))) as WorkPages;
-  const plan    = relinkPlan(await findAllCitations(db), books, pages);
+  const bible   = held.has(DOUAY_BOOK_ID)
+    ? await findUnlinkedCitationPlaces(db, BIBLE_AUTHOR.source)
+    : new Map();
+  const plan    = relinkPlan(await findAllCitations(db), books, pages, bible);
 
   if (!dryRun) {
     await save(db, plan);

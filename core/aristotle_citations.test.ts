@@ -34,3 +34,14 @@ describe('ARISTOTLE_WORKS', () => {
     expect(show('iv, text 52,57')).toEqual(['book 4']);
   });
 });
+
+describe('ARISTOTLE_WORKS, the Quaracchi editors\' titles', () => {
+  it('knows De Praedicamentis, Topica and De Generatione et Corruptione', () => {
+    const id = (title: string) => citedFatherWork('Aristot.', title, '', ARISTOTLE_WORKS)?.bookId;
+    expect(id('De Praedicamentis')).toBe('aristotle-categories');
+    expect(id('Topica')).toBe('aristotle-topics');
+    expect(id('De Generatione et Corruptione')).toBe('aristotle-on-generation-and-corruption');
+    expect(id('De Generatione Animalium')).toBe('aristotle-on-the-generation-of-animals');
+    expect(id('De Praedicabilibus')).toBeUndefined();
+  });
+});

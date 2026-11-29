@@ -12,7 +12,15 @@
 //    fathers_update_incoming_citations.ts do (a Summa citation's from its
 //    location when its raw text gives none); one whose places can't be read,
 //    or are on no page of the work, is left unlinked;
-// 3. else is matched by author and title (matchCitedBooks), keeping its
+// 3. if it cites the Bible, is pointed at the Bible the collection holds
+//    (the Douay-Rheims, by its alternate id) with its places read as Douay
+//    places, as core/extracted_bible_citations.ts reads them; one whose
+//    places are on no page of it is pointed at it all the same when its
+//    title names the Bible or a book of it;
+// 4. if it cites St. Bonaventure in the Quaracchi edition, by its volume and
+//    page or a place in the Commentary on the Sentences, is pointed at the
+//    work there (see core/bonaventure_citations.ts);
+// 5. else is matched by author and title (matchCitedBooks), keeping its
 //    locations.
 //
 // A citation is never pointed at its own book. Pure functions;
@@ -24,6 +32,7 @@ import { ARISTOTLE_WORKS } from './aristotle_citations.ts';
 import { DIONYSIUS_WORKS } from './dionysius_citations.ts';
 import {
   citedFatherWork, divisionTypes, FATHER_WORKS, locationText, parseFatherLocation, placeOnPage,
+  scholasticLocation,
   type FatherWork,
 } from './fathers_citations.ts';
 import {
@@ -31,6 +40,11 @@ import {
 } from './medieval_citations.ts';
 import { isIbid, isSummaCitation, lastPlace, parseSummaCitation, type SummaPlace } from './summa_citations.ts';
 import { SUMMA_BOOK_ID, type CitationPart } from './summa_thml.ts';
+import { bonaventurePlace } from './bonaventure_citations.ts';
+import { QUARACCHI_WORKS } from './quaracchi_works.ts';
+import { BIBLE_BOOK_ID } from './bible.ts';
+import { DOUAY_BOOK_ID } from './douay_thml.ts';
+import { extractedBiblePlaces, isBibleCitation, namesBible } from './extracted_bible_citations.ts';
 
 // The works cited by aliases, tried in this order
 export const ALIAS_WORKS: FatherWork[] = [
@@ -86,7 +100,7 @@ const aliasPlaces = (c: RelinkCitation, work: FatherWork, pages: WorkPages): Pla
   const types  = (work.types ?? divisionTypes(rows)).slice(prefix.length);
   const raw    = c.location || c.raw;
 
-  return parseFatherLocation(locationText(c, work.title), types)
+  return parseFatherLocation(scholasticLocation(locationText(c, work.title), c.raw), types)
     .map((parts) => placeOnPage([...prefix, ...parts], rows))
     .flatMap((parts) => (parts === undefined ? [] : [{ raw, parts }]));
 };
@@ -104,17 +118,30 @@ const isSummaQuestion = (place: CitationPart[], pages: WorkPages): boolean => {
 // What to link of the citations (every citation, linked or not, in reading
 // order: by source book, footnote page, then id, as an "Ibid." needs), to
 // these books. pages: the pages of the Summa and the alias works among the
-// books, those imported with their divisions.
+// books, those imported with their divisions (and the Douay-Rheims's).
+// bibleGroups: the places the unlinked citations of the Bible were saved
+// with, by citation id.
 export const relinkPlan = (
   citations: RelinkCitation[], books: Book[], pages: WorkPages,
+  bibleGroups: Map<string, CitationPart[][]> = new Map(),
 ): RelinkPlan => {
   const filled  = withAuthors(citations);
   const linking = new Set(books.map((b) => b.id));
   const summa   = linking.has(SUMMA_BOOK_ID);
   const aliases = ALIAS_WORKS.filter((w) => linking.has(w.bookId) && (pages.get(w.bookId) ?? []).length > 0);
+  const works   = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
+  const bible   = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
+
+  // a citation of St. Bonaventure's works in the Quaracchi edition, by its
+  // volume and page or place (see core/bonaventure_citations.ts)
+  const bonaventure = (c: RelinkCitation) => {
+    const found = works.length === 0 ? undefined : bonaventurePlace(c, works, (id) => pages.get(id) ?? []);
+    return found?.bookId === c.source_book_id ? undefined : found;
+  };
 
   const located                   = new Map<string, { id: string, groups: PlaceGroup[] }[]>();
   const byTitle: RelinkCitation[] = [];
+  const bibleLinks: RelinkPlan['links'] = [];
   let unplaced                    = 0;
   // the last place in the Summa cited in each book, for "Ibid." to refer back to
   let previous: { bookId: string, place: SummaPlace | undefined } | undefined;
@@ -151,6 +178,28 @@ export const relinkPlan = (
     else if (c.reference_book_id !== null) {
       // linked already
     }
+    else if (bible !== undefined && isBibleCitation(c.author) && c.source_book_id !== DOUAY_BOOK_ID) {
+      const groups = extractedBiblePlaces({ ...c, groups: bibleGroups.get(c.id) ?? [] }, bible);
+
+      if (groups.length > 0) {
+        located.set(BIBLE_BOOK_ID, [...(located.get(BIBLE_BOOK_ID) ?? []), { id: c.id, groups }]);
+      }
+      else if (namesBible(c.title)) {
+        // the Bible, though not a place in it: its places as saved
+        bibleLinks.push({ citationId: c.id, bookId: BIBLE_BOOK_ID });
+      }
+      else {
+        // another work the extraction named as the Bible's
+        byTitle.push(c);
+      }
+    }
+    else if (bonaventure(c) !== undefined) {
+      const { bookId, places } = bonaventure(c)!;
+      const raw                = c.location || c.raw;
+      located.set(bookId, [
+        ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
+      ]);
+    }
     else if (work !== undefined && work.bookId !== c.source_book_id) {
       const groups = aliasPlaces(c, work, pages);
 
@@ -177,7 +226,7 @@ export const relinkPlan = (
       .filter((c) => before.get(c.id)!.author !== c.author || before.get(c.id)!.title !== c.title)
       .map(({ id, author, title }) => ({ id, author, title })),
     located: [...located].map(([bookId, cs]) => ({ bookId, citations: cs })),
-    links,
+    links: [...bibleLinks, ...links],
     unplaced,
   };
 };
