@@ -51,6 +51,7 @@ export class RelinkCitationsCommand extends CommandRunner {
       console.log(`  ${ String(citations).padStart(6) }  ${ bookId }`);
     }
     console.log(`left unlinked, their places not read or on no page: ${ report.unplaced }`);
+    console.log(`places read again, of the Sentences (none held): ${ report.regrouped }`);
     console.log(options.dryRun ? 'dry run: nothing saved' : 'saved');
   }
 }

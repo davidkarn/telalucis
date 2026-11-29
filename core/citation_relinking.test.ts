@@ -100,7 +100,7 @@ describe('relinkPlan', () => {
 });
 
 describe('relinkPlan, citations of the Bible', () => {
-  const books = [...BOOKS, { id: 'douay-rheims', title: 'The Holy Bible: Douay-Rheims', author: 'Bible' }];
+  const books            = [...BOOKS, { id: 'douay-rheims', title: 'The Holy Bible: Douay-Rheims', author: 'Bible' }];
   const pages: WorkPages = new Map([...PAGES, ['douay-rheims', [
     { pageId: 1, parts: [{ type: 'book', value: 47 }, { type: 'chapter', value: 5 }] },
   ]]]);
@@ -110,15 +110,40 @@ describe('relinkPlan, citations of the Bible', () => {
     const unplaced = cite('a', 'Bible', 'Psalms', 'Ps. 32, 6', { location: '32, 6' });
     const plan     = relinkPlan([placed, unplaced], books, pages);
 
-    expect(plan.located).toEqual([{ bookId: 'bible', citations: [{ id: placed.id, groups: [{ raw: '5, 48', parts: [
-      { type: 'book', value: 47 }, { type: 'chapter', value: 5 }, { type: 'verse', value: 48 },
-    ] }] }] }]);
+    expect(plan.located).toEqual([{ bookId:    'bible',
+                                    citations: [{ id:     placed.id,
+                                                  groups: [{ raw:   '5, 48',
+                                                             parts: [
+                                                               { type: 'book', value: 47 }, { type: 'chapter', value: 5 }, { type: 'verse', value: 48 },
+                                                             ] }] }] }]);
     expect(plan.links).toEqual([{ citationId: unplaced.id, bookId: 'bible' }]);
   });
 
   it('leaves them when no Bible is held', () => {
     const plan = relinkPlan([cite('a', 'Bible', 'Matthew', 'Matth. 5, 48', { location: '5, 48' })], BOOKS, pages);
     expect(plan.located).toEqual([]);
+    expect(plan.links).toEqual([]);
+  });
+});
+
+describe('relinkPlan, citations of the Sentences', () => {
+  it('reads their places, in a commentary from the distinction it comments on', () => {
+    const pages: WorkPages = new Map([['bonaventure-in-i-sententiarum', [{ pageId: 26,
+                                                                           parts:  [
+                                                                             { type: 'book', value: 1 }, { type: 'distinction', value: 1 }, { type: 'article', value: 1 },
+                                                                           ] }]]]);
+    const books            = [...BOOKS, { id: 'bonaventure-in-i-sententiarum', title: 'In Primum Librum Sententiarum', author: 'Bonaventure' }];
+    const c                = cite('bonaventure-in-i-sententiarum', 'Magistri', '', 'Vide hic lit. Magistri, c. 2.', {
+      location: 'c. 2', source_footnote_page: 26,
+    });
+    const plan             = relinkPlan([c], books, pages);
+
+    expect(plan.names).toEqual([{ id: c.id, author: 'Peter Lombard', title: 'Sentences' }]);
+    expect(plan.regrouped).toEqual([{ id:     c.id,
+                                      groups: [{ raw:   'c. 2',
+                                                 parts: [
+                                                   { type: 'book', value: 1 }, { type: 'distinction', value: 1 }, { type: 'chapter', value: 2 },
+                                                 ] }] }]);
     expect(plan.links).toEqual([]);
   });
 });

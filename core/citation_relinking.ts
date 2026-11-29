@@ -20,7 +20,13 @@
 // 4. if it cites St. Bonaventure in the Quaracchi edition, by its volume and
 //    page or a place in the Commentary on the Sentences, is pointed at the
 //    work there (see core/bonaventure_citations.ts);
-// 5. else is matched by author and title (matchCitedBooks), keeping its
+// 5. if it cites the Sentences (Peter Lombard, "the Master": see
+//    core/scholastic_epithets.ts), has its place read again, in a
+//    commentary on them from the distinction it comments on where the place
+//    is left out (see core/lombard_citations.ts), and is matched as the
+//    others are, below (none may be held: the place is kept for when one
+//    is);
+// 6. else (and then) is matched by author and title (matchCitedBooks), keeping its
 //    locations.
 //
 // A citation is never pointed at its own book. Pure functions;
@@ -45,6 +51,9 @@ import { QUARACCHI_WORKS } from './quaracchi_works.ts';
 import { BIBLE_BOOK_ID } from './bible.ts';
 import { DOUAY_BOOK_ID } from './douay_thml.ts';
 import { extractedBiblePlaces, isBibleCitation, namesBible } from './extracted_bible_citations.ts';
+import {
+  commentedPlace, isSentencesCitation, SENTENCES_COMMENTARIES, sentencesCitationPlace,
+} from './lombard_citations.ts';
 
 // The works cited by aliases, tried in this order
 export const ALIAS_WORKS: FatherWork[] = [
@@ -60,6 +69,8 @@ export type RelinkCitation = {
   location: string,
   raw: string,
   reference_book_id: string | null,
+  // the page of the source book its footnote is on
+  source_footnote_page?: number,
 };
 
 export type Book = { id: string, title: string, author: string };
@@ -74,6 +85,9 @@ export type RelinkPlan = {
   located: { bookId: string, citations: { id: string, groups: PlaceGroup[] }[] }[],
   // citations pointed at a book matched by author and title
   links: { citationId: string, bookId: string }[],
+  // citations left unlinked whose places are read again (of the Sentences,
+  // none held), with them
+  regrouped: { id: string, groups: PlaceGroup[] }[],
   // citations of the Summa or an alias work whose places couldn't be read, or
   // are on no page of it: left unlinked
   unplaced: number,
@@ -131,6 +145,16 @@ export const relinkPlan = (
   const aliases = ALIAS_WORKS.filter((w) => linking.has(w.bookId) && (pages.get(w.bookId) ?? []).length > 0);
   const works   = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
   const bible   = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
+  // the commentaries on the Sentences, whose pages say what they comment on
+  const commentaries = new Set([
+    ...SENTENCES_COMMENTARIES, ...QUARACCHI_WORKS.filter((w) => w.places.kind === 'sentences').map((w) => w.id),
+  ]);
+  const sentences    = (c: RelinkCitation) => {
+    const commented = commentaries.has(c.source_book_id) && c.source_footnote_page !== undefined
+      ? commentedPlace(pages.get(c.source_book_id) ?? [], c.source_footnote_page)
+      : undefined;
+    return sentencesCitationPlace(c, commented);
+  };
 
   // a citation of St. Bonaventure's works in the Quaracchi edition, by its
   // volume and page or place (see core/bonaventure_citations.ts)
@@ -139,10 +163,11 @@ export const relinkPlan = (
     return found?.bookId === c.source_book_id ? undefined : found;
   };
 
-  const located                         = new Map<string, { id: string, groups: PlaceGroup[] }[]>();
-  const byTitle: RelinkCitation[]       = [];
-  const bibleLinks: RelinkPlan['links'] = [];
-  let unplaced                          = 0;
+  const located                            = new Map<string, { id: string, groups: PlaceGroup[] }[]>();
+  const byTitle: RelinkCitation[]          = [];
+  const bibleLinks: RelinkPlan['links']    = [];
+  const regrouped: RelinkPlan['regrouped'] = [];
+  let unplaced                             = 0;
   // the last place in the Summa cited in each book, for "Ibid." to refer back to
   let previous: { bookId: string, place: SummaPlace | undefined } | undefined;
 
@@ -210,6 +235,10 @@ export const relinkPlan = (
         unplaced++;
       }
     }
+    else if (isSentencesCitation(c) && sentences(c).length > 0) {
+      regrouped.push({ id: c.id, groups: [{ raw: c.location || c.raw, parts: sentences(c) }] });
+      byTitle.push(c);
+    }
     else {
       byTitle.push(c);
     }
@@ -227,6 +256,7 @@ export const relinkPlan = (
       .map(({ id, author, title }) => ({ id, author, title })),
     located: [...located].map(([bookId, cs]) => ({ bookId, citations: cs })),
     links:   [...bibleLinks, ...links],
+    regrouped,
     unplaced,
   };
 };

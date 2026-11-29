@@ -9,10 +9,11 @@ import { SUMMA_BOOK_ID } from '../core/summa_thml.ts';
 import { QUARACCHI_WORKS } from '../core/quaracchi_works.ts';
 import { DOUAY_BOOK_ID } from '../core/douay_thml.ts';
 import { BIBLE_AUTHOR } from '../core/extracted_bible_citations.ts';
+import { SENTENCES_COMMENTARIES } from '../core/lombard_citations.ts';
 import { findCitedPages } from '../model/book_pages_to_citations.ts';
 import { BookQueries } from '../model/books.ts';
 import {
-  findAllCitations, findUnlinkedCitationPlaces, linkCitations, relinkCitations, saveCitationNames,
+  findAllCitations, findUnlinkedCitationPlaces, linkCitations, replaceCitationGroups, relinkCitations, saveCitationNames,
 } from '../model/incoming_citations.ts';
 
 export type RelinkReport = {
@@ -20,6 +21,8 @@ export type RelinkReport = {
   located: { bookId: string, citations: number }[],
   linked: { bookId: string, citations: number }[],
   unplaced: number,
+  // unlinked citations whose places were read again (the Sentences')
+  regrouped: number,
 };
 
 const countByBook = (bookIds: string[]) => [...bookIds.reduce(
@@ -38,7 +41,7 @@ export const linkUnlinkedCitations = async(
   const held    = new Set(books.map((b) => b.id));
   const workIds = [
     SUMMA_BOOK_ID, ...new Set(ALIAS_WORKS.map((w) => w.bookId)), ...QUARACCHI_WORKS.map((w) => w.id),
-    DOUAY_BOOK_ID,
+    DOUAY_BOOK_ID, ...SENTENCES_COMMENTARIES,
   ].filter((id) => held.has(id));
   const pages   = new Map(await Promise.all(workIds.map(async(id) => (
     [id, await findCitedPages(db, id)] as const
@@ -60,13 +63,17 @@ export const linkUnlinkedCitations = async(
     names:    plan.names.length,
     located:  plan.located.map((l) => ({ bookId: l.bookId, citations: l.citations.length }))
       .sort((a, b) => b.citations - a.citations),
-    linked:   countByBook(plan.links.map((l) => l.bookId)),
-    unplaced: plan.unplaced,
+    linked:    countByBook(plan.links.map((l) => l.bookId)),
+    unplaced:  plan.unplaced,
+    regrouped: plan.regrouped.length,
   };
 };
 
 const save = async(db: Kysely<Database>, plan: RelinkPlan) => {
   await saveCitationNames(db, plan.names);
+  if (plan.regrouped.length > 0) {
+    await replaceCitationGroups(db, plan.regrouped);
+  }
   for (const { bookId, citations } of plan.located) {
     await relinkCitations(db, bookId, citations);
   }

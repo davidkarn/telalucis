@@ -1,11 +1,14 @@
 // Filling in the author of citations the LLM left without one, from their
 // titles: a footnote citing "CG, III, 69" or "Quaest. de An., a. 1" names no
 // author, and the model, unless told by insights, gives none, a placeholder
-// ("unknown"), or the title again. Only Aquinas's works for now, cited that
-// way all through the Thomist journals. Pure functions;
+// ("unknown"), or the title again: Aquinas's works, cited that way all
+// through the Thomist journals. And the authors the scholastics name by an
+// epithet ("Magister", "Philosophus") are given their names (see
+// core/scholastic_epithets.ts). Pure functions;
 // lib/footnote_citations.ts applies them to the citations it extracts.
 import type { Citation } from '../types.ts';
 import { AQUINAS } from './medieval_citations.ts';
+import { epithetAuthor } from './scholastic_epithets.ts';
 
 // The author given citations of Aquinas's works
 export const AQUINAS_AUTHOR = 'St. Thomas Aquinas';
@@ -77,8 +80,8 @@ export const isAquinasTitle = (title: string, aquinasCited: boolean, location = 
 };
 
 // The citations with the authors missing filled in where the title says whose
-// work it is, and placeholder authors and titles ("unknown") blanked; the
-// others as they are. An author that only repeats a title not known is left:
+// work it is, those named by an epithet given their names, and placeholder
+// authors and titles ("unknown") blanked; the others as they are. An author that only repeats a title not known is left:
 // it is as often the author's name ("Mansi", "Baron.") as the title's.
 export const fillCitationAuthors = <C extends Pick<Citation, 'author' | 'title' | 'location'>>(citations: C[]): C[] => {
   const aquinasCited = citations.some((c) => AQUINAS.test(c.author.trim()));
@@ -86,8 +89,12 @@ export const fillCitationAuthors = <C extends Pick<Citation, 'author' | 'title' 
   return citations.map((c) => {
     const title  = PLACEHOLDER.test(c.title.trim()) ? '' : c.title;
     const author = PLACEHOLDER.test(c.author.trim()) ? '' : c.author;
+    const named  = epithetAuthor({ author, title });
 
-    if (hasNoAuthor(c) && isAquinasTitle(title, aquinasCited, c.location)) {
+    if (named !== undefined) {
+      return { ...c, ...named };
+    }
+    else if (hasNoAuthor(c) && isAquinasTitle(title, aquinasCited, c.location)) {
       return { ...c, title, author: AQUINAS_AUTHOR };
     }
     else {

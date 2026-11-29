@@ -32,8 +32,8 @@ export const findCitationsFromOtherBooks = (db: Kysely<Database>, bookId: string
 export const findAllCitations = (db: Kysely<Database>) => (
   db.selectFrom('citations')
     .select([
-      'citations.id', 'citations.source_book_id', 'citations.author', 'citations.title',
-      'citations.location', 'citations.raw', 'citations.reference_book_id',
+      'citations.id', 'citations.source_book_id', 'citations.source_footnote_page', 'citations.author',
+      'citations.title', 'citations.location', 'citations.raw', 'citations.reference_book_id',
     ])
     .orderBy('citations.source_book_id')
     .orderBy('citations.source_footnote_page')
@@ -101,6 +101,22 @@ export const findCitationsByAuthor = (db: Kysely<Database>, authorPattern: strin
     .orderBy('citations.id')
     .execute()
 );
+
+// Replace citations' citation_groups rows with the given places, leaving
+// what they point at; then clear the cached counts of pages' citations
+export const replaceCitationGroups = (
+  db: Kysely<Database>, citations: { id: string, groups: PlaceGroup[] }[],
+) => db.transaction().execute(async(trx) => {
+  for (const chunk of chunks(citations)) {
+    await trx.deleteFrom('citation_groups').where('citation_id', 'in', chunk.map((c) => c.id)).execute();
+
+    const groupRows = chunk.flatMap((c) => c.groups.map((place) => groupRow(c.id, place)));
+    for (const groupChunk of chunks(groupRows)) {
+      await trx.insertInto('citation_groups').values(groupChunk).execute();
+    }
+  }
+  await PageCitedCountsCacheActions.clearCachedCounts(trx);
+});
 
 // Point citations at a book, replacing their citation_groups rows with the given places, in one
 // transaction; then clear the cached counts of pages' citations. Returns the counts saved.
