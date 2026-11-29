@@ -1,10 +1,14 @@
 import { Controller, Get, Inject, NotFoundException, Param, Query } from '@nestjs/common';
 import { BooksService } from './books.service';
+import { LatinService } from './latin.service';
 import { id_param, int_param, optional_int_param, paging_params, string_param } from './params';
 
 @Controller('books')
 export class BooksController {
-  constructor(@Inject(BooksService) private readonly books: BooksService) {}
+  constructor(
+    @Inject(BooksService) private readonly books: BooksService,
+    @Inject(LatinService) private readonly latin: LatinService,
+  ) {}
 
   @Get()
   async list(
@@ -81,6 +85,31 @@ export class BooksController {
   }
 
   // A text shown beside the book's own: its blocks on the page
+  // the words of a Latin parallel text on the page, read by the Latin dictionaries
+  @Get(':bookId/pages/:pageId/parallel/:parallelTextId/words')
+  async getParallelPageWords(
+    @Param('bookId') bookId: string, @Param('pageId') pageId: string,
+    @Param('parallelTextId') parallelTextId: string,
+  ) {
+    const pageNumber = int_param('pageId', pageId, 1, 1, 1000000);
+    const words      = await this.latin.getParallelPageWords(
+      bookId, id_param('parallelTextId', parallelTextId), pageNumber,
+    );
+
+    if (!words) {
+      throw new NotFoundException(`Book ${ bookId } has no parallel text ${ parallelTextId }`);
+    }
+    else {
+      return words;
+    }
+  }
+
+  // the words of the page's own text, when it's Latin, read by the Latin dictionaries
+  @Get(':bookId/pages/:pageId/words')
+  getPageWords(@Param('bookId') bookId: string, @Param('pageId') pageId: string) {
+    return this.latin.getPageWords(bookId, int_param('pageId', pageId, 1, 1, 1000000));
+  }
+
   @Get(':bookId/pages/:pageId/parallel/:parallelTextId')
   async getParallelPage(
     @Param('bookId') bookId: string, @Param('pageId') pageId: string,

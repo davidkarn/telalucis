@@ -1,0 +1,84 @@
+// A word's paradigm tables, in the word popup (word_popup.scss)
+.inflections {
+    details {
+        margin: 0.2rem 0 0.5rem;
+    }
+
+    summary {
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 0.8125rem;
+        padding: 0.2rem 0;
+    }
+
+    .table-scroll {
+        overflow-x: auto;
+    }
+
+    .paradigm {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 0.3rem 0;
+        font-size: 0.8125rem;
+
+        th, td {
+            padding: 0.2rem 0.4rem;
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+            vertical-align: top;
+        }
+
+        thead th {
+            font-size: 0.6875rem;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+
+        tbody th {
+            font-weight: 500;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        td {
+            white-space: nowrap;
+
+            .variant {
+                display: block;
+                font-size: 0.8125rem;
+                color: var(--text-muted);
+            }
+        }
+    }
+
+    // the form being read
+    .current-form {
+        background: var(--pale-oak);
+        border-radius: 3px;
+    }
+
+    .periphrastic {
+        list-style: none;
+        padding: 0;
+        margin: 0.2rem 0;
+        font-size: 0.8125rem;
+    }
+
+    .comparison {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem 1rem;
+    }
+
+    .label {
+        margin-right: 0.5rem;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+    }
+}

@@ -1,3 +1,4 @@
+import type { DictionaryWord, PageWords } from '../../core/latin_words';
 // The BookSummary schema in ../api.yaml
 export type BookSummary = {
   id: string,
@@ -98,6 +99,12 @@ export type ParallelPage = {
   pageNumber: number,
   blocks: { html: string, fromPosition: number | null, toPosition: number | null }[],
 };
+
+// GET .../words and GET /latin/words/{key}: shared with the API (see core/latin_words.ts)
+export type {
+  DictionaryWord, InflectedForm, LewisShortEntry, LexiconEntry, LsSense, PageWords, TokenReading,
+  WiktionaryEntry, WordReading, WordSummary,
+} from '../../core/latin_words';
 
 export type Book = BookSummary & {
   // a translation of the Bible: its pages a chapter each, its verses a block each
@@ -263,6 +270,21 @@ export const fetchParallelPage = (
 
 export const fetchPage = (bookId: string, pageId: number): Promise<BookPage> =>
   getJson(`/books/${encodeURIComponent(bookId)}/pages/${pageId}`);
+
+// A page's Latin words, read by the Latin dictionaries (see core/latin_words.ts): the page's
+// own text's, or a Latin parallel text's on it. Asked for beside the page, not after it.
+export const fetchPageWords = (bookId: string, pageId: number): Promise<PageWords> =>
+  getJson(`/books/${encodeURIComponent(bookId)}/pages/${pageId}/words`);
+
+export const fetchParallelPageWords = (
+  bookId: string, parallelTextId: string, pageId: number,
+): Promise<PageWords> => getJson(
+  `/books/${encodeURIComponent(bookId)}/pages/${pageId}/parallel/${encodeURIComponent(parallelTextId)}/words`
+);
+
+// Every Latin dictionary's entries for a word's lookup key
+export const fetchLatinWord = (key: string): Promise<DictionaryWord> =>
+  getJson(`/latin/words/${encodeURIComponent(key)}`);
 
 export const fetchCitationSourcePage = (citationId: string): Promise<CitationSourcePage> =>
   getJson(`/citations/${encodeURIComponent(citationId)}/sourcePage`);

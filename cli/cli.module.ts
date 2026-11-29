@@ -25,6 +25,7 @@ import { PageViewsCommand } from './commands/page_views.command.ts';
 import { CorrectOcrCommand } from './commands/correct_ocr.command.ts';
 import { ImportQuaracchiCommand } from './commands/import_quaracchi.command.ts';
 import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.command.ts';
+import { ImportLatinDictionaryCommand } from './commands/import_latin_dictionary.command.ts';
 
 // The commands of cli/main.ts, sharing the API's database connection
 @Module({
@@ -54,6 +55,7 @@ import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.comma
     CorrectOcrCommand,
     ImportQuaracchiCommand,
     ImportAquinasLatinCommand,
+    ImportLatinDictionaryCommand,
     ReplCommand,
   ],
 })

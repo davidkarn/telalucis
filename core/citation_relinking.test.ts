@@ -147,3 +147,31 @@ describe('relinkPlan, citations of the Sentences', () => {
     expect(plan.links).toEqual([]);
   });
 });
+
+describe('relinkPlan, citations of Aquinas\'s commentary on the Sentences', () => {
+  const books = [...BOOKS, { id: 'aquinas-commentary-on-the-sentences', title: 'Commentary on the Sentences', author: 'Thomas Aquinas' }];
+
+  it('points them at it with their places, those it has no page of too', () => {
+    const placed = cite('a', 'St. Thomas', 'In I Sent.', 'In I Sent., d. 3, q. 2, a. 3 ad 3.', { location: 'd. 3, q. 2, a. 3 ad 3' });
+    const before = cite('a', 'St. Thomas', 'Commentary on the Sentences', '2 d. 26 q. 1 a 5', {
+      location: '2 d. 26 q. 1 a 5', reference_book_id: 'aquinas-commentary-on-the-sentences',
+    });
+    const bare   = cite('a', 'St. Thomas', 'In III Sent.', 'Op. cit., p. 389.', { location: 'p. 389' });
+    const plan   = relinkPlan([placed, before, bare], books, PAGES);
+
+    expect(plan.located).toEqual([{ bookId:    'aquinas-commentary-on-the-sentences',
+                                    citations: [
+                                      { id:     placed.id,
+                                        groups: [{ raw:   'd. 3, q. 2, a. 3 ad 3',
+                                                   parts: [
+                                                     { type: 'book', value: 1 }, { type: 'distinction', value: 3 }, { type: 'question', value: 2 }, { type: 'article', value: 3 },
+                                                   ] }] },
+                                      { id:     before.id,
+                                        groups: [{ raw:   '2 d. 26 q. 1 a 5',
+                                                   parts: [
+                                                     { type: 'book', value: 2 }, { type: 'distinction', value: 26 }, { type: 'question', value: 1 }, { type: 'article', value: 5 },
+                                                   ] }] },
+                                    ] }]);
+    expect(plan.links).toEqual([{ citationId: bare.id, bookId: 'aquinas-commentary-on-the-sentences' }]);
+  });
+});

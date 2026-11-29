@@ -1,0 +1,17 @@
+// Latin words that can be clicked to look them up (latin_words.ts): no different until
+// pointed at, then underlined; the one whose popup is open highlighted
+.latin-words {
+    [data-latin-source] .latin-word {
+        cursor: pointer;
+        border-radius: 2px;
+
+        &:hover {
+            text-decoration: underline dotted;
+            text-underline-offset: 0.2em;
+        }
+
+        &.open {
+            background: var(--pale-oak);
+        }
+    }
+}

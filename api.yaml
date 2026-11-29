@@ -529,6 +529,78 @@ paths:
           description: parallelTextId isn't an id
         '404':
           description: no such book, or no such parallel text of it
+  /books/{bookId}/pages/{pageId}/words:
+    get:
+      tags:
+        - Books
+        - Latin
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageId
+          in: path
+          required: true
+          schema:
+            type: number
+            minimum: 1
+      summary: >-
+        The words of the page's own text (of a book whose language is Latin), each read by the Latin
+        dictionaries as the words it may be, the likeliest first. Its words are those
+        core/latin_words.ts wordsOfHtml finds in its blocks' HTML (not in links, sup or notes),
+        keyed by their lookup keys whole. A page with no blocks, or none in the dictionaries, has
+        none.
+      responses:
+        '200':
+          description: the page's words
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageWords'
+        '451':
+          description: the book is withheld, likely still under copyright
+  /books/{bookId}/pages/{pageId}/parallel/{parallelTextId}/words:
+    get:
+      tags:
+        - Books
+        - Latin
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageId
+          in: path
+          required: true
+          schema:
+            type: number
+            minimum: 1
+        - name: parallelTextId
+          description: one of the book's parallelTexts, a Latin one
+          in: path
+          required: true
+          schema:
+            type: string
+      summary: >-
+        The words of a Latin parallel text's blocks on the page, read as GET
+        /books/{bookId}/pages/{pageId}/words reads a page's own. Requested beside the parallel
+        page itself, not after it: the server reads the blocks.
+      responses:
+        '200':
+          description: the parallel text's words on the page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageWords'
+        '400':
+          description: parallelTextId isn't an id
+        '404':
+          description: no such book, or no such parallel text of it
+        '451':
+          description: the book is withheld, likely still under copyright
   /books/{bookId}/pages/{pageId}/citations:
     get:
       tags:
@@ -1317,6 +1389,29 @@ paths:
           description: not signed in
         '404':
           description: no such book
+  /latin/words/{key}:
+    get:
+      tags:
+        - Latin
+      parameters:
+        - name: key
+          description: >-
+            a word's lookup key (a WordSummary's key, or any Latin word: it's normalized as
+            core/latin_words.ts lookupKey normalizes them)
+          in: path
+          required: true
+          schema:
+            type: string
+      summary: >-
+        Every Latin dictionary's entries for a lookup key: Wiktionary's (with all their inflected
+        forms), Lewis & Short's, and the Lexicon of St. Thomas's. None for a key none has.
+      responses:
+        '200':
+          description: the dictionaries' entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DictionaryWord'
   /admin/citation-insights:
     get:
       tags:
@@ -2059,6 +2154,269 @@ components:
               toPosition:
                 type: number
                 nullable: true
+    InflectedForm:
+      type: object
+      required: [form, tags]
+      properties:
+        form:
+          type: string
+        tags:
+          description: Wiktionary's tags of its cell of the paradigm (["ablative", "singular"])
+          type: array
+          items:
+            type: string
+    WordReading:
+      description: a dictionary word a form may be, and the cells of its paradigm the form fills
+      type: object
+      required: [wordId, analyses]
+      properties:
+        wordId:
+          description: a key of PageWords.words
+          type: string
+        analyses:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+    TokenReading:
+      description: >-
+        a word of a text, as read: its lookup key (an enclitic split off, "dixit" for
+        "dixitque"), the enclitic, and the words it may be, the likeliest first (none when no
+        dictionary has it)
+      type: object
+      required: [form, readings]
+      properties:
+        form:
+          type: string
+        enclitic:
+          type: string
+        readings:
+          type: array
+          items:
+            $ref: '#/components/schemas/WordReading'
+    WordSummary:
+      description: >-
+        a Wiktionary word in brief: its headword, part of speech, principal parts, the Lewis &
+        Short entry that's it and its meaning in brief, else Wiktionary's first gloss
+      type: object
+      required: [id, key, lemma, pos, principalParts]
+      properties:
+        id:
+          type: string
+        key:
+          description: its lookup key, for GET /latin/words/{key}
+          type: string
+        lemma:
+          type: string
+        pos:
+          type: string
+        head:
+          type: string
+        inflectionClass:
+          type: string
+        gender:
+          type: array
+          items:
+            type: string
+        principalParts:
+          type: array
+          items:
+            $ref: '#/components/schemas/InflectedForm'
+        lewisShort:
+          type: object
+          required: [key]
+          properties:
+            key:
+              type: string
+            definition:
+              type: string
+        gloss:
+          type: string
+        altOf:
+          description: the headwords it's a spelling of
+          type: array
+          items:
+            type: object
+            required: [lemma]
+            properties:
+              lemma:
+                type: string
+    PageWords:
+      type: object
+      required: [tokens, words]
+      properties:
+        tokens:
+          description: >-
+            the page's words, by their lookup keys whole (core/latin_words.ts tokenKey, the
+            data-word of markWords' spans)
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/TokenReading'
+        words:
+          description: the dictionary words the page's words may be, by id
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/WordSummary'
+    LsSense:
+      type: object
+      required: [level, definition]
+      properties:
+        label:
+          type: string
+        level:
+          type: number
+        definition:
+          type: string
+        glosses:
+          type: array
+          items:
+            type: string
+        examples:
+          type: array
+          items:
+            type: object
+            required: [latin]
+            properties:
+              latin:
+                type: string
+              ref:
+                type: string
+              urn:
+                type: string
+        senses:
+          type: array
+          items:
+            $ref: '#/components/schemas/LsSense'
+    WiktionaryEntry:
+      type: object
+      required: [id, canonical, pos, principalParts, forms, senses]
+      properties:
+        id:
+          type: string
+        canonical:
+          type: string
+        pos:
+          type: string
+        head:
+          type: string
+        etymologyNumber:
+          type: string
+        etymology:
+          type: string
+        principalParts:
+          type: array
+          items:
+            $ref: '#/components/schemas/InflectedForm'
+        forms:
+          type: array
+          items:
+            $ref: '#/components/schemas/InflectedForm'
+        senses:
+          type: array
+          items:
+            type: object
+            required: [glosses]
+            properties:
+              glosses:
+                type: array
+                items:
+                  type: string
+              tags:
+                type: array
+                items:
+                  type: string
+        ipa:
+          type: array
+          items:
+            type: string
+        altOf:
+          type: array
+          items:
+            type: string
+    LewisShortEntry:
+      type: object
+      required: [key, headword, senses]
+      properties:
+        key:
+          type: string
+        headword:
+          type: string
+        homograph:
+          oneOf:
+            - type: number
+            - type: string
+        itype:
+          type: string
+        gender:
+          type: array
+          items:
+            type: string
+        partOfSpeech:
+          type: string
+        conjugation:
+          type: number
+        etymology:
+          type: string
+        senses:
+          type: array
+          items:
+            $ref: '#/components/schemas/LsSense'
+    LexiconEntry:
+      description: an entry of the Lexicon of St. Thomas, OCR'd; its fields vary
+      type: object
+      required: [headword]
+      additionalProperties: true
+      properties:
+        headword:
+          type: string
+        grammar:
+          type: string
+        partOfSpeech:
+          type: array
+          items:
+            type: string
+        gender:
+          type: array
+          items:
+            type: string
+        conjugation:
+          type: number
+        definition:
+          type: string
+        senses:
+          type: array
+          items: {}
+        examples:
+          type: array
+          items:
+            type: object
+            required: [latin]
+            properties:
+              latin:
+                type: string
+              ref:
+                type: string
+              work:
+                type: string
+    DictionaryWord:
+      type: object
+      required: [key, wiktionary, lewisShort, lexicon]
+      properties:
+        key:
+          type: string
+        wiktionary:
+          type: array
+          items:
+            $ref: '#/components/schemas/WiktionaryEntry'
+        lewisShort:
+          type: array
+          items:
+            $ref: '#/components/schemas/LewisShortEntry'
+        lexicon:
+          type: array
+          items:
+            $ref: '#/components/schemas/LexiconEntry'
     BookSummary:
       type: object
       required:

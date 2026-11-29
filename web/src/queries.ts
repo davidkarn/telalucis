@@ -5,7 +5,7 @@ import {
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
   fetchBook, fetchBooks, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
-  fetchConversations, fetchConversation,
+  fetchConversations, fetchConversation, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
 } from './api'
 
 // The app's one QueryClient (see main.tsx). Books and pages don't change while they're open, so
@@ -99,6 +99,27 @@ export const pageCitationsQuery = (bookId: string, pageId: number) => queryOptio
 export const parallelPageQuery = (bookId: string, parallelTextId: string, pageId: number) => queryOptions({
   queryKey: ['book', bookId, 'page', pageId, 'parallel', parallelTextId],
   queryFn:  () => fetchParallelPage(bookId, parallelTextId, pageId),
+});
+
+// A page's Latin words (its own text's, or a Latin parallel text's): they don't change while
+// the page is open
+export const pageWordsQuery = (bookId: string, pageId: number) => queryOptions({
+  queryKey:  ['book', bookId, 'page', pageId, 'words'],
+  queryFn:   () => fetchPageWords(bookId, pageId),
+  staleTime: Infinity,
+});
+
+export const parallelWordsQuery = (bookId: string, parallelTextId: string, pageId: number) => queryOptions({
+  queryKey:  ['book', bookId, 'page', pageId, 'parallel', parallelTextId, 'words'],
+  queryFn:   () => fetchParallelPageWords(bookId, parallelTextId, pageId),
+  staleTime: Infinity,
+});
+
+// A Latin word's dictionary entries, by its lookup key
+export const latinWordQuery = (key: string) => queryOptions({
+  queryKey:  ['latin', 'word', key],
+  queryFn:   () => fetchLatinWord(key),
+  staleTime: Infinity,
 });
 
 export const pageQuery = (bookId: string, pageId: number) => queryOptions({

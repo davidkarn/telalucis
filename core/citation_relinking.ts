@@ -12,21 +12,26 @@
 //    fathers_update_incoming_citations.ts do (a Summa citation's from its
 //    location when its raw text gives none); one whose places can't be read,
 //    or are on no page of the work, is left unlinked;
-// 3. if it cites the Bible, is pointed at the Bible the collection holds
+// 3. if it cites Aquinas's commentary on the Sentences, is pointed at it
+//    with its places read (book, distinction, question, article: see
+//    core/aquinas_sentences_citations.ts), whether a page of the
+//    translation held has them or not (it has only some of the work); those
+//    pointed at it by title before have their places read too;
+// 4. if it cites the Bible, is pointed at the Bible the collection holds
 //    (the Douay-Rheims, by its alternate id) with its places read as Douay
 //    places, as core/extracted_bible_citations.ts reads them; one whose
 //    places are on no page of it is pointed at it all the same when its
 //    title names the Bible or a book of it;
-// 4. if it cites St. Bonaventure in the Quaracchi edition, by its volume and
+// 5. if it cites St. Bonaventure in the Quaracchi edition, by its volume and
 //    page or a place in the Commentary on the Sentences, is pointed at the
 //    work there (see core/bonaventure_citations.ts);
-// 5. if it cites the Sentences (Peter Lombard, "the Master": see
+// 6. if it cites the Sentences (Peter Lombard, "the Master": see
 //    core/scholastic_epithets.ts), has its place read again, in a
 //    commentary on them from the distinction it comments on where the place
 //    is left out (see core/lombard_citations.ts), and is matched as the
 //    others are, below (none may be held: the place is kept for when one
 //    is);
-// 6. else (and then) is matched by author and title (matchCitedBooks), keeping its
+// 7. else (and then) is matched by author and title (matchCitedBooks), keeping its
 //    locations.
 //
 // A citation is never pointed at its own book. Pure functions;
@@ -47,6 +52,9 @@ import {
 import { isIbid, isSummaCitation, lastPlace, parseSummaCitation, type SummaPlace } from './summa_citations.ts';
 import { SUMMA_BOOK_ID, type CitationPart } from './summa_thml.ts';
 import { bonaventurePlace } from './bonaventure_citations.ts';
+import {
+  AQUINAS_SENTENCES_ID, aquinasSentencesPlaces, isAquinasSentencesCitation,
+} from './aquinas_sentences_citations.ts';
 import { QUARACCHI_WORKS } from './quaracchi_works.ts';
 import { BIBLE_BOOK_ID } from './bible.ts';
 import { DOUAY_BOOK_ID } from './douay_thml.ts';
@@ -139,12 +147,13 @@ export const relinkPlan = (
   citations: RelinkCitation[], books: Book[], pages: WorkPages,
   bibleGroups: Map<string, CitationPart[][]> = new Map(),
 ): RelinkPlan => {
-  const filled  = withAuthors(citations);
-  const linking = new Set(books.map((b) => b.id));
-  const summa   = linking.has(SUMMA_BOOK_ID);
-  const aliases = ALIAS_WORKS.filter((w) => linking.has(w.bookId) && (pages.get(w.bookId) ?? []).length > 0);
-  const works   = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
-  const bible   = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
+  const filled           = withAuthors(citations);
+  const linking          = new Set(books.map((b) => b.id));
+  const summa            = linking.has(SUMMA_BOOK_ID);
+  const aliases          = ALIAS_WORKS.filter((w) => linking.has(w.bookId) && (pages.get(w.bookId) ?? []).length > 0);
+  const works            = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
+  const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
+  const aquinasSentences = linking.has(AQUINAS_SENTENCES_ID);
   // the commentaries on the Sentences, whose pages say what they comment on
   const commentaries = new Set([
     ...SENTENCES_COMMENTARIES, ...QUARACCHI_WORKS.filter((w) => w.places.kind === 'sentences').map((w) => w.id),
@@ -163,9 +172,11 @@ export const relinkPlan = (
     return found?.bookId === c.source_book_id ? undefined : found;
   };
 
-  const located                            = new Map<string, { id: string, groups: PlaceGroup[] }[]>();
-  const byTitle: RelinkCitation[]          = [];
-  const bibleLinks: RelinkPlan['links']    = [];
+  const located                   = new Map<string, { id: string, groups: PlaceGroup[] }[]>();
+  const byTitle: RelinkCitation[] = [];
+  // citations linked with no place read (the Bible's, the Sentences
+  // commentary's)
+  const unread: RelinkPlan['links']        = [];
   const regrouped: RelinkPlan['regrouped'] = [];
   let unplaced                             = 0;
   // the last place in the Summa cited in each book, for "Ibid." to refer back to
@@ -200,6 +211,23 @@ export const relinkPlan = (
         unplaced++;
       }
     }
+    else if (aquinasSentences && isAquinasSentencesCitation(c) && c.source_book_id !== AQUINAS_SENTENCES_ID
+      && (c.reference_book_id === null || c.reference_book_id === AQUINAS_SENTENCES_ID)) {
+      // those linked to it by title before get their places read too
+      const raw    = c.location || c.raw;
+      const places = aquinasSentencesPlaces(c);
+
+      if (places.length > 0) {
+        located.set(AQUINAS_SENTENCES_ID, [
+          ...(located.get(AQUINAS_SENTENCES_ID) ?? []),
+          { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
+        ]);
+      }
+      else if (c.reference_book_id === null) {
+        // the commentary, though no place in it read
+        unread.push({ citationId: c.id, bookId: AQUINAS_SENTENCES_ID });
+      }
+    }
     else if (c.reference_book_id !== null) {
       // linked already
     }
@@ -211,7 +239,7 @@ export const relinkPlan = (
       }
       else if (namesBible(c.title)) {
         // the Bible, though not a place in it: its places as saved
-        bibleLinks.push({ citationId: c.id, bookId: BIBLE_BOOK_ID });
+        unread.push({ citationId: c.id, bookId: BIBLE_BOOK_ID });
       }
       else {
         // another work the extraction named as the Bible's
@@ -255,7 +283,7 @@ export const relinkPlan = (
       .filter((c) => before.get(c.id)!.author !== c.author || before.get(c.id)!.title !== c.title)
       .map(({ id, author, title }) => ({ id, author, title })),
     located: [...located].map(([bookId, cs]) => ({ bookId, citations: cs })),
-    links:   [...bibleLinks, ...links],
+    links:   [...unread, ...links],
     regrouped,
     unplaced,
   };

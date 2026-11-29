@@ -71,4 +71,14 @@ const findBookSource = async(db: Kysely<Database>, bookId: string): Promise<Book
   }
 };
 
-export const BookTextQueries = { findBookSource };
+// The HTML of a page's blocks, in order: its words, to look them up (see
+// api/latin.service.ts)
+const findPageHtml = async(db: Kysely<Database>, bookId: string, pageNumber: number): Promise<string[]> => (
+  (await db.selectFrom('page_blocks').select('page_blocks.html')
+    .where('page_blocks.book_id', '=', bookId)
+    .where('page_blocks.page_number', '=', pageNumber)
+    .orderBy('page_blocks.position')
+    .execute()).map((b) => b.html)
+);
+
+export const BookTextQueries = { findBookSource, findPageHtml };

@@ -1,6 +1,7 @@
 // Kysely table types. They mirror migrations/0001_create_book_tables.ts and the shapes in ../types.ts.
 import type { ColumnType, Generated } from 'kysely';
 import type { CitationLocation, PageBlock } from '../types';
+import type { WordSummary } from '../core/latin_words.ts';
 
 export interface BooksTable {
   id: string,
@@ -416,6 +417,37 @@ export interface ParallelBlocksTable {
   to_position: number | null,
 }
 
+// The Latin dictionaries (see migrations/0042_create_latin_dictionary.ts)
+export interface LatinWordsTable {
+  id: string,                     // Wiktionary's: "amo:verb:1"
+  key: string,
+  summary: ColumnType<WordSummary, string, string>,   // JSON, written as text
+  weight: Generated<number>,
+}
+
+export interface LatinFormsTable {
+  form: string,
+  word_id: string,
+  analyses: ColumnType<string[][], string, string>,
+}
+
+export type LatinEntrySource = 'wiktionary' | 'lewis_short' | 'lexicon';
+
+export interface LatinEntriesTable {
+  id: Generated<string>,          // bigserial
+  key: string,
+  source: LatinEntrySource,
+  entry: ColumnType<unknown, string, string>,
+}
+
+export interface LatinFormCellsTable {
+  form: string,
+  word_id: string | null,         // null: a form-of page's, its word by word_key and pos
+  word_key: string,
+  pos: string,
+  tags: ColumnType<string[] | null, string | null, string | null>,
+}
+
 export interface Database {
   llm_requests: LlmRequestsTable,
   conversations: ConversationsTable,
@@ -449,6 +481,10 @@ export interface Database {
   analytics_salts: AnalyticsSaltsTable,
   parallel_texts: ParallelTextsTable,
   parallel_blocks: ParallelBlocksTable,
+  latin_words: LatinWordsTable,
+  latin_forms: LatinFormsTable,
+  latin_entries: LatinEntriesTable,
+  latin_form_cells: LatinFormCellsTable,
   passages: PassagesTable,
   users: UsersTable,
 }

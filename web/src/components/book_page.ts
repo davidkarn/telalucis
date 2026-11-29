@@ -2,7 +2,7 @@ import { createElement as __, useCallback, useEffect, useMemo, useRef, useState 
 import './book_page.scss';
 import { keepPreviousData, useQuery, type DefinedUseQueryResult, type UseQueryResult } from '@tanstack/react-query';
 import { type Book, type BookPage, type ParallelText, type Citation, type CitingBook, type PageBlock } from '../api';
-import { citationSourcePageQuery, pageCitationsQuery } from '../queries';
+import { citationSourcePageQuery, pageCitationsQuery, pageWordsQuery, parallelWordsQuery } from '../queries';
 import { match, P } from 'ts-pattern';
 import { assertCond } from '../lib';
 import BookPager from './book_pager';
@@ -21,6 +21,8 @@ import { EbookDownloads } from './ebook_downloads'
 import { safeHtml } from '../core/safe_html'
 import { SourceLink } from './source_link'
 import { languageName, ParallelPageView, parallelTextLabel } from './parallel_page'
+import { LatinWords } from './latin_words'
+import { markWords } from '../../../core/latin_words'
 
 const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 
@@ -214,6 +216,14 @@ export const BookPageView = ({
   );
   // a parallel text shown, alone or beside the book's; null when the book's is shown alone
   const parallelShown                      = parallelView.show === 'own' ? null : parallelView;
+  // Latin to look up, its words asked for beside the page and the parallel text themselves: the
+  // book's own text, and a parallel text shown, when they're Latin (see latin_words.ts)
+  const latinPage      = book.language === 'la' && !book.isBible;
+  const latinParallel  = parallelShown !== null && parallelShown.text.language === 'la' && !book.isBible;
+  const pageWords      = useQuery({...pageWordsQuery(book.id, pageId), enabled: latinPage});
+  const parallelWords  = useQuery({
+    ...parallelWordsQuery(book.id, parallelShown?.text.id ?? '', pageId), enabled: latinParallel,
+  });
 
   return match<boolean, React.ReactElement>(true)
     .with(!!error, () => __('p', {className: "error"}, "Couldn't load this page: ", error))
@@ -303,17 +313,23 @@ export const BookPageView = ({
                 })
               ))
               .with({isBible: false}, () => parallelShown !== null, () => (
-                __(ParallelPageView, {
-                  bookId:      book.id,
-                  page,
-                  text:        parallelShown!.text,
-                  alone:       parallelShown!.show === 'parallel',
-                  renderBlock: (block: PageBlock, key: number) => __(Block, {key, block, hrefForCitedBook}),
-                })
+                __(LatinWords, {sources: {page: latinPage ? pageWords : null, parallel: latinParallel ? parallelWords : null}},
+                  __(ParallelPageView, {
+                    bookId:      book.id,
+                    page,
+                    text:        parallelShown!.text,
+                    alone:       parallelShown!.show === 'parallel',
+                    renderBlock: (block: PageBlock, key: number) => (
+                      __(Block, {key, block, hrefForCitedBook, latin: latinPage})
+                    ),
+                  })
+                )
               ))
               .otherwise(() => (
-                __('article', {className: 'page'},
-                  bodyBlocks.map((block, i) => __(Block, {key: i, block, hrefForCitedBook}))
+                __(LatinWords, {sources: {page: latinPage ? pageWords : null, parallel: null}},
+                  __('article', {className: 'page'},
+                    bodyBlocks.map((block, i) => __(Block, {key: i, block, hrefForCitedBook, latin: latinPage}))
+                  )
                 )
               ))
           ),
@@ -497,13 +513,15 @@ const citingAuthorsSummaryForAFew = (
 
 // A block, its footnotes' citations listed under it: each citing a book in the collection a
 // link to it (hrefForCitedBook)
-function Block({block, hrefForCitedBook}: {
+function Block({block, hrefForCitedBook, latin = false}: {
   block: PageBlock,
   hrefForCitedBook?: (bookId: string, pageId: number | null) => string,
+  // a Latin book's: its words marked to look them up (see latin_words.ts)
+  latin?: boolean,
 }) {
   return (
-    __('div', {className: 'block block-' + block.label},
-      __('div', {dangerouslySetInnerHTML: {__html: safeHtml(block.html)}}),
+    __('div', {className: 'block block-' + block.label, ...(latin ? {'data-latin-source': 'page'} : {})},
+      __('div', {dangerouslySetInnerHTML: {__html: latin ? markWords(safeHtml(block.html)) : safeHtml(block.html)}}),
       block.citations.length > 0 && __('ul', {className: 'citations'},
         block.citations.map(c => {
           const text = [

@@ -17,6 +17,8 @@ import { EbooksController } from './ebooks.controller';
 import { EbooksService } from './ebooks.service';
 import { GoogleStrategy } from './google.strategy';
 import { JournalsController } from './journals.controller';
+import { LatinController } from './latin.controller';
+import { LatinService } from './latin.service';
 import { JournalsService } from './journals.service';
 import { PageViewsController, PageViewsService } from './page_views.controller.ts';
 import { SearchController } from './search.controller';
@@ -29,11 +31,11 @@ import { googleAuthConfig } from '../core/user_auth';
   imports:     [DatabaseModule, PassportModule.register({ session: true })],
   controllers: [
     AdminController, AuthController, AuthorsController, BooksController, ChatsController, CitationsController, CitationSourcePagesController,
-    EbooksController, JournalsController, PageViewsController, SearchController, SeoController,
+    EbooksController, JournalsController, LatinController, PageViewsController, SearchController, SeoController,
   ],
   providers:   [
     AdminGuard, AdminService, AuthorsService, BooksService, ChatsService, CitationsService, EbooksService,
-    JournalsService, PageViewsService, SeoService, SessionSerializer,
+    JournalsService, LatinService, PageViewsService, SeoService, SessionSerializer,
     // signing in with Google, when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set
     ...(googleAuthConfig(process.env) === undefined ? [] : [GoogleStrategy]),
   ],
