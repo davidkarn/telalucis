@@ -29,6 +29,7 @@ import { build_pages } from '../../core/book_pages.ts';
 import { matchCitedBooks } from '../../core/cited_books.ts';
 import type { ExtractedCitations } from '../../core/ocred_book_import.ts';
 import { importQuaracchiWorkActions } from '../../core/quaracchi_import.ts';
+import { divisionPlaces } from '../../core/quaracchi_divisions.ts';
 import { sentencesPlaces, type SentencesPlaces } from '../../core/quaracchi_sentences.ts';
 import { QUARACCHI_WORKS, withFootnotes, workPages, type QuaracchiWork } from '../../core/quaracchi_works.ts';
 import { linkUnlinkedCitations, relinkSummary } from '../../lib/citation_relinking.ts';
@@ -45,6 +46,9 @@ import { QueuedBookImportsQueries } from '../../model/queued_book_imports.ts';
 import type { Page, SuryaPage } from '../../types.ts';
 
 const DEFAULT_DIR = '../latin_pdfs/221_Bonaventura';
+
+// The name of a shorter work's prologue, in its contents
+const PROLOGUE = [{ parts: [{ type: 'prologue', value: 1 }], name: 'Prologus' }];
 
 // Where the works' batches of footnotes are kept while the Batch API answers
 const BATCH_DIR = 'output/footnote_batches/quaracchi';
@@ -176,7 +180,9 @@ export class ImportQuaracchiCommand extends CommandRunner {
       });
       const places = work.places.kind === 'sentences'
         ? sentencesPlaces(work.places.book, pages)
-        : { rows: [], names: [], disagreements: [] };
+        : work.places.kind === 'divisions'
+          ? { rows: divisionPlaces(work.places.levels, pages), names: PROLOGUE, disagreements: [] }
+          : { rows: [], names: [], disagreements: [] };
 
       return { work, pages, places, scans };
     });

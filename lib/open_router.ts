@@ -109,14 +109,40 @@ export const chatRequestBody = (
   ...(responseFormat && !isLocalModel(model) ? { provider: { require_parameters: true } } : {}),
 });
 
-// extra: more of the request's body (USAGE_ACCOUNTING)
+// How many times a request whose connection fails (the server closing it, a
+// dropped network) is tried again, and how long before each try, longer each
+// time
+const NETWORK_RETRIES = 3;
+const RETRY_DELAY_MS  = 5000;
+
+// A fetch tried again when its connection fails: fetch rejects with a
+// TypeError ("fetch failed") then, and answers any reply the server makes
+const fetchRetrying = async(url: string, init: RequestInit, attempt = 1): Promise<Response> => {
+  try {
+    return await fetch(url, init);
+  }
+  catch (e) {
+    if (!(e instanceof TypeError) || attempt > NETWORK_RETRIES) {
+      throw e;
+    }
+    else {
+      const cause = (e.cause as Error | undefined)?.message ?? e.message;
+      console.warn(`request to ${ url } failed (${ cause }); trying again (${ attempt }/${ NETWORK_RETRIES })`);
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
+      return fetchRetrying(url, init, attempt + 1);
+    }
+  }
+};
+
+// extra: more of the request's body (USAGE_ACCOUNTING). A request whose
+// connection fails is tried again (see fetchRetrying).
 export const makeOpenRouterRequest = (
   msgs: ORMessage[], responseFormat?: ORResponseFormat, model: string = 'openai/gpt-4o',
   reasoning?: ORReasoning, maxTokens?: number, extra: Record<string, unknown> = {},
 ) => {
   const to = endpoint(model);
 
-  return fetch(to.url, {
+  return fetchRetrying(to.url, {
     method:  'POST',
     headers: { ...to.headers, 'Content-Type': 'application/json' },
     body:    JSON.stringify({ ...chatRequestBody(msgs, responseFormat, model, reasoning, maxTokens), ...extra }),

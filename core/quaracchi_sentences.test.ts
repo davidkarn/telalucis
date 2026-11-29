@@ -99,3 +99,38 @@ describe('headPlace and romanValue', () => {
     expect(romanValue('XLVII')).toBe(47);
   });
 });
+
+describe('sentencesPlaces, the list of the Master\'s chapters', () => {
+  const page = (pageNumber: number, ...headings: string[]): Page => ({
+    pageNumber,
+    printedPageNumber: String(pageNumber),
+    blocks:            headings.flatMap((h) => [
+      { label: 'SectionHeader', html: h, bbox: [0, 0, 500, 10] },
+      { label: 'Text', html: 'Lorem ipsum dolor sit amet.', bbox: [0, 10, 500, 20] },
+    ]),
+  } as unknown as Page);
+
+  it('reads the text after "EXPLICIUNT CAPITULA", or the first distinction again', () => {
+    const ended   = sentencesPlaces(2, [
+      page(1, 'INCIPIUNT CAPITULA SECUNDI LIBRI.', 'DISTINCTIO I.', 'DISTINCTIO II.'),
+      page(2, 'EXPLICIUNT CAPITULA SECUNDI LIBRI.', 'DISTINCTIO I.'),
+    ]);
+    const unended = sentencesPlaces(4, [
+      page(1, 'INCIPIUNT CAPITULA QUARTI LIBRI.', 'DISTINCTIO I.', 'DISTINCTIO II.'),
+      page(2, 'DISTINCTIO I.', 'CAP. I.'),
+    ]);
+
+    expect(ended.rows.map((r) => r.parts)).toContainEqual([{ type: 'book', value: 2 }, { type: 'distinction', value: 1 }]);
+    expect(ended.rows.filter((r) => r.pageNumber === 1)).toEqual([]);
+    expect(unended.rows.map((r) => r.parts)).toContainEqual([
+      { type: 'book', value: 4 }, { type: 'distinction', value: 1 }, { type: 'chapter', value: 1 },
+    ]);
+    expect(unended.rows.filter((r) => r.pageNumber === 1)).toEqual([]);
+  });
+});
+
+describe('headingOf, run together', () => {
+  it('reads a proem\'s heading run into what follows', () => {
+    expect(headingOf({ label: 'SectionHeader', html: 'PROOEMIUMIN QUARTUM LIBRUM SENTENTIARUM.' })).toEqual({ kind: 'proem' });
+  });
+});

@@ -51,7 +51,7 @@ const START: State = {
 // A heading of the Commentary; for a division, whether it's the only one
 // ("UNICUS") and the numeral read (perhaps misread)
 type Heading =
-  | { kind: 'proem' | 'prologue' | 'capitula' | 'book' | 'commentary' | 'divisio' | 'dubia' | 'index' }
+  | { kind: 'proem' | 'prologue' | 'capitula' | 'explicit' | 'book' | 'commentary' | 'divisio' | 'dubia' | 'index' }
   | {
     kind: 'distinction' | 'part' | 'chapter' | 'article' | 'question' | 'dubium',
     only: boolean, read: number | null,
@@ -61,9 +61,11 @@ type Heading =
 // "DISTINCTO", "DCB. III."
 const HEADINGS: [RegExp, Heading['kind']][] = [
   [/^INDEX\b/, 'index'],
-  [/^PRO[OCEŒÆ]{1,3}M[IL]?UM\b/, 'proem'],
+  // run together with what follows ("PROOEMIUMIN QUARTUM LIBRUM")
+  [/^PRO[OCEŒÆ]{1,3}M[IL]?UM(?:IN)?\b/, 'proem'],
   [/^(?:PROLOGUS MAGISTRI|COMMENTARIUS IN PROLOGUM)/, 'prologue'],
   [/^(?:INCIPIUNT )?CAPITULA\b/, 'capitula'],
+  [/^EXPLICIUNT CAPITULA\b/, 'explicit'],
   [/^LIBER (?:PRIMUS|SECUNDUS|TERTIUS|QUARTUS) SENTENTIARUM/, 'book'],
   [/^COMMENTARIUS IN DIST/, 'commentary'],
   [/^DIVISIO TEXTUS/, 'divisio'],
@@ -113,8 +115,18 @@ const inCommentary = (state: State): State => (
 );
 
 // The state after a heading: the same past the end, in the list of the
-// Master's chapters until what follows it, and for a heading repeated
+// Master's chapters until what follows it (its end, "EXPLICIUNT CAPITULA",
+// or a book, proem or prologue heading; or else the first distinction again,
+// after the list has gone past it: the distinction the list was at is kept,
+// as distinction, to tell), and for a heading repeated
 const after = (state: State, heading: Heading): State => {
+  if (state.section === 'capitula' && heading.kind === 'distinction') {
+    const listed = state.distinction ?? 0;
+    return heading.read === 1 && listed > 1
+      ? { ...START, section: 'text', distinction: 1 }
+      : { ...state, distinction: Math.max(listed, heading.read ?? listed) };
+  }
+
   // the next number, or the numeral read when it's a little past it (a
   // heading between them missed)
   const numbered = (n: number | null) => {
@@ -130,7 +142,7 @@ const after = (state: State, heading: Heading): State => {
     }
   };
   const passed = state.section === 'end'
-    || state.section === 'capitula' && !['proem', 'prologue', 'book', 'index'].includes(heading.kind);
+    || state.section === 'capitula' && !['proem', 'prologue', 'book', 'index', 'explicit'].includes(heading.kind);
 
   // a heading printed again (the Master's text's and the Commentary's
   // "DISTINCTIO VI."), its numeral read as the division's being read
@@ -151,6 +163,7 @@ const after = (state: State, heading: Heading): State => {
   case 'capitula':
     return { ...START, section: 'capitula' };
   case 'book':
+  case 'explicit':
     return { ...START, section: 'none' };
   case 'commentary':
     return { ...state, section: 'commentary', part: null, chapter: null, article: null, question: null, dubium: null };
