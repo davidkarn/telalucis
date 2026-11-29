@@ -11,7 +11,9 @@
         padding-top: 0.5rem;
         border-top: 1px solid var(--light-accent);
 
-        &:first-child {
+        // the first row, and a footnote's, which has a line of its own
+        &:first-child,
+        &:has(.block-Footnote) {
             border-top: none;
         }
 
