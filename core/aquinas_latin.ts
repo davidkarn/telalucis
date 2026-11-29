@@ -5,7 +5,10 @@
 // core/parallel_alignment.ts). A work read from its English files
 // (english/Physics3.htm) has the Latin in the file of the same name in the
 // folder's root (Physics3.htm), its English the same translation, though
-// paragraphed otherwise. Pure functions;
+// paragraphed otherwise. The Summa Theologiae, imported in English from
+// CCEL (see core/summa_thml.ts), not the mirror, has its Latin beside the
+// same translation in the mirror's summa/ folder (see summaLatinFiles). Pure
+// functions;
 // cli/commands/import_aquinas_latin.command.ts reads the files and saves the
 // texts.
 import type { ParallelRow } from './parallel_alignment.ts';
@@ -25,6 +28,46 @@ export const MIRROR_LATIN = {
 // that way, else the file of its name in the folder's root
 export const latinFilePath = (file: AquinasFile): string => (
   file.bilingual === true ? file.path : file.path.replace(/^english\//, '')
+);
+
+// The Summa's parts in the mirror's summa/ folder, a folder each, in the
+// order of the English book's pages (see core/summa_thml.ts): the First
+// Part, the First and Second Parts of the Second, the Third, the Supplement
+// and its two appendices
+export const SUMMA_FOLDERS = ['FP', 'FS', 'SS', 'TP', 'XP', 'X1', 'X2'] as const;
+
+// A Summa file's place in its part: its introduction (FS-PROLOGUE.html,
+// XP-NOTE.html, X1OUT.html) first, then its questions by number
+// (FP001.html); null for its contents page (index.html). Its files numbered
+// past its questions (FP141.html), and its list of mistyped characters
+// (FP000.html), have no rows of Latin and English, and so add nothing.
+const summaFileOrder = (folder: string, name: string): number | null => {
+  const numbered = name.match(new RegExp(`^${ folder }(\\d+)\\.html$`));
+
+  if (numbered !== null) {
+    return Number(numbered[1]);
+  }
+  else if (name.toLowerCase() === 'index.html' || !name.endsWith('.html')) {
+    return null;
+  }
+  else {
+    return -1;
+  }
+};
+
+// The Summa's files with its Latin beside its English, relative to the
+// Opera Omnia folder, in the English book's order: each part's (see
+// SUMMA_FOLDERS), given the names of the files in its folder
+export const summaLatinFiles = (namesIn: (folder: string) => string[]): string[] => (
+  SUMMA_FOLDERS.flatMap((folder) => (
+    namesIn(folder)
+      .flatMap((name) => {
+        const order = summaFileOrder(folder, name);
+        return order === null ? [] : [{ name, order }];
+      })
+      .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+      .map(({ name }) => `summa/${ folder }/${ name }`)
+  ))
 );
 
 // A cell's paragraphs, as inline HTML, those with text

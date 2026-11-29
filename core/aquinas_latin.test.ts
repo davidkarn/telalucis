@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { latinFilePath, latinRows } from './aquinas_latin.ts';
+import { latinFilePath, latinRows, summaLatinFiles } from './aquinas_latin.ts';
 
 describe('latinRows', () => {
   it('pairs the Latin cell with the English, leaving out Greek and contents rows', () => {
@@ -24,5 +24,23 @@ describe('latinFilePath', () => {
   it('is the file itself when two-column, else its namesake in the root', () => {
     expect(latinFilePath({ path: 'SSMatthew.htm', bilingual: true })).toBe('SSMatthew.htm');
     expect(latinFilePath({ path: 'english/Physics3.htm' })).toBe('Physics3.htm');
+  });
+});
+
+describe('summaLatinFiles', () => {
+  it('lists each part\'s introduction, then its questions by number, in the book\'s order', () => {
+    const folders: Record<string, string[]> = {
+      FP: ['index.html', 'FP010.html', 'FP002.html', 'FP001.html', 'FP000.html'],
+      FS: ['FS001.html', 'FS-PROLOGUE.html', 'index.html'],
+      XP: ['XP001.html', 'XP-NOTE.html'],
+      X1: ['X1OUT.html', 'X1001.html', 'X1002.html', 'index.html'],
+    };
+
+    expect(summaLatinFiles((folder) => folders[folder] ?? [])).toEqual([
+      'summa/FP/FP000.html', 'summa/FP/FP001.html', 'summa/FP/FP002.html', 'summa/FP/FP010.html',
+      'summa/FS/FS-PROLOGUE.html', 'summa/FS/FS001.html',
+      'summa/XP/XP-NOTE.html', 'summa/XP/XP001.html',
+      'summa/X1/X1OUT.html', 'summa/X1/X1001.html', 'summa/X1/X1002.html',
+    ]);
   });
 });
