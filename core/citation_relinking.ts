@@ -139,10 +139,10 @@ export const relinkPlan = (
     return found?.bookId === c.source_book_id ? undefined : found;
   };
 
-  const located                   = new Map<string, { id: string, groups: PlaceGroup[] }[]>();
-  const byTitle: RelinkCitation[] = [];
+  const located                         = new Map<string, { id: string, groups: PlaceGroup[] }[]>();
+  const byTitle: RelinkCitation[]       = [];
   const bibleLinks: RelinkPlan['links'] = [];
-  let unplaced                    = 0;
+  let unplaced                          = 0;
   // the last place in the Summa cited in each book, for "Ibid." to refer back to
   let previous: { bookId: string, place: SummaPlace | undefined } | undefined;
 
@@ -226,7 +226,7 @@ export const relinkPlan = (
       .filter((c) => before.get(c.id)!.author !== c.author || before.get(c.id)!.title !== c.title)
       .map(({ id, author, title }) => ({ id, author, title })),
     located: [...located].map(([bookId, cs]) => ({ bookId, citations: cs })),
-    links: [...bibleLinks, ...links],
+    links:   [...bibleLinks, ...links],
     unplaced,
   };
 };

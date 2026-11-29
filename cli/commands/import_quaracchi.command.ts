@@ -6,8 +6,10 @@
 // core/quaracchi_sentences.ts), and the citations in its footnotes, extracted
 // by an LLM as process-ocred-books extracts a book's (one request at a time,
 // or with --batch all the works' at once through OpenRouter's Batch API).
-// Then the work's citations are linked to the books they cite, and other
-// books' citations of it to it (see lib/citation_relinking.ts).
+// Then the work's citations are linked to the books they cite (by title, by
+// the Latin names of the Fathers' and Aristotle's works, the Bible's with
+// their places), and other books' citations of it to it (see
+// lib/citation_relinking.ts).
 //   npm run cli -- import-quaracchi [workIds...] [--dir <folder>] [--dry-run] [--keep-citations]
 //     [--model <model>] [--examples] [--batch [--batch-size <n>]]
 // workIds: the works (all when none are given). --dry-run: number the pages
@@ -186,7 +188,12 @@ export class ImportQuaracchiCommand extends CommandRunner {
     ));
 
     if (results['saveBook']?.success === true) {
-      console.log(`  ${ p.work.id }: linked ${ await this.linkCitations(p.work.id) } of its citations; `
+      const byTitle = await this.linkCitations(p.work.id);
+      // its citations of works cited by their Latin names, and the Bible's
+      const located = await linkUnlinkedCitations(this.db, { fromBookIds: [p.work.id] });
+      console.log(`  ${ p.work.id }: linked ${ byTitle } of its citations by title, and `
+        + `${ [...located.located, ...located.linked].reduce((n, l) => n + l.citations, 0) } more `
+        + `with their places (${ located.unplaced } left, their places not read); `
         + relinkSummary(await linkUnlinkedCitations(this.db, { bookIds: [p.work.id] })));
     }
   }

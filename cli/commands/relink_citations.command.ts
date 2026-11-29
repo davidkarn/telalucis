@@ -2,7 +2,8 @@
 // it: those made before the book was imported, and those whose author the
 // extraction left out (filled in from the title where it can be). Citations of
 // the Summa and of works cited by Latin aliases (the Fathers, Aristotle,
-// Boethius, the Contra Gentiles) get their places read again; the others are
+// Boethius, the Contra Gentiles) and of the Bible (pointed at the Douay-Rheims)
+// get their places read again; the others are
 // matched by author and title. See core/citation_relinking.ts. The importers
 // do this for the books they import; this does it for every book.
 //   npm run cli -- relink-citations [bookIds...] [--dry-run]

@@ -27,10 +27,12 @@ const countByBook = (bookIds: string[]) => [...bookIds.reduce(
 )].map(([bookId, citations]) => ({ bookId, citations })).sort((a, b) => b.citations - a.citations);
 
 // Link the unlinked citations of these books (every book when none are
+// given), of those in the books fromBookIds (every book's when none are
 // given), and save the authors filled in; with dryRun, only plan it. The
 // counts, by book.
 export const linkUnlinkedCitations = async(
-  db: Kysely<Database>, { bookIds, dryRun = false }: { bookIds?: string[], dryRun?: boolean } = {},
+  db: Kysely<Database>,
+  { bookIds, fromBookIds, dryRun = false }: { bookIds?: string[], fromBookIds?: string[], dryRun?: boolean } = {},
 ): Promise<RelinkReport> => {
   const books   = await BookQueries.findBookNames(db, bookIds);
   const held    = new Set(books.map((b) => b.id));
@@ -44,7 +46,11 @@ export const linkUnlinkedCitations = async(
   const bible   = held.has(DOUAY_BOOK_ID)
     ? await findUnlinkedCitationPlaces(db, BIBLE_AUTHOR.source)
     : new Map();
-  const plan    = relinkPlan(await findAllCitations(db), books, pages, bible);
+  const from    = fromBookIds === undefined ? undefined : new Set(fromBookIds);
+  const plan    = relinkPlan(
+    (await findAllCitations(db)).filter((c) => from === undefined || from.has(c.source_book_id)),
+    books, pages, bible,
+  );
 
   if (!dryRun) {
     await save(db, plan);
