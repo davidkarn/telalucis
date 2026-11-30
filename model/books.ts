@@ -3,6 +3,7 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import type { Page } from '../types.ts';
 import { placesOf } from '../core/citation_groups.ts';
+import { languageOfBlocks } from '../core/text_language.ts';
 import { groupRow } from './citation_groups.ts';
 import { AlternateIdsSql } from './alternate_ids.ts';
 import { AuthorActions } from './authors.ts';
@@ -120,6 +121,8 @@ const pageCount = (eb: DbExprBuilder<'books'>, name: string = 'page_count') => (
 // journal_issue_id: the journal issue it's in (an article, or an issue saved whole); likewise.
 // Its authors (book_authors) are those its author names ("X and Y" two), each added when no
 // author goes by that name yet (see model/authors.ts).
+// language: its text's; when not given or null, Latin when its text is (see
+// core/text_language.ts), else left as it was.
 const saveBook = (
   db: Kysely<Database>,
   book: {
@@ -129,16 +132,17 @@ const saveBook = (
   pages: Page[],
 ) => db.transaction().execute(async(trx) => {
   const authorIds = await AuthorActions.findOrCreateAuthors(trx, book.author);
+  const language  = book.language ?? languageOfBlocks(pages.flatMap((p) => p.blocks)) ?? book.language;
 
   await trx.insertInto('books')
-    .values(book)
+    .values({ ...book, language })
     .onConflict((oc) => oc.column('id').doUpdateSet((eb) => ({
       title:     eb.ref('excluded.title'),
       author:    eb.ref('excluded.author'),
       url:       eb.ref('excluded.url'),
       ...(book.translator === undefined ? {} : { translator: eb.ref('excluded.translator') }),
       ...(book.journal_issue_id === undefined ? {} : { journal_issue_id: eb.ref('excluded.journal_issue_id') }),
-      ...(book.language === undefined ? {} : { language: eb.ref('excluded.language') }),
+      ...(language === undefined ? {} : { language: eb.ref('excluded.language') }),
     })))
     .execute();
 
@@ -237,6 +241,21 @@ const findBookIds = async(db: Kysely<Database>): Promise<Set<string>> => (
   new Set((await db.selectFrom('books').select('id').execute()).map((b) => b.id))
 );
 
+// The books whose language isn't known
+const findIdsWithoutLanguage = async(db: Kysely<Database>): Promise<string[]> => (
+  (await db.selectFrom('books').select('id').where('language', 'is', null).orderBy('id').execute())
+    .map((b) => b.id)
+);
+
+// A book's blocks, their labels and HTML, for telling its language (see
+// core/text_language.ts)
+const findBlocksText = (db: Kysely<Database>, bookId: string) => (
+  db.selectFrom('page_blocks')
+    .select(['label', 'html'])
+    .where('book_id', '=', bookId)
+    .execute()
+);
+
 // Delete a book, and with it its pages, blocks and citations, its row in the
 // queue of books to import (queued_book_imports.imported_book_id), and the
 // links to it of other books' citations (set to null)
@@ -252,9 +271,17 @@ const setCoverPhotoPath = (db: Kysely<Database>, bookId: string, coverPhotoPath:
     .execute()
 );
 
+const setLanguage = async(db: Kysely<Database>, bookIds: string[], language: string): Promise<void> => {
+  if (bookIds.length > 0) {
+    await db.updateTable('books').set({ language }).where('id', 'in', bookIds).execute();
+  }
+};
+
 export const BookScopes = {
   sortedForDisplay, scopedToQuery, sortedBy, byAuthor, inJournalIssue, sortedByJournalPage,
 };
-export const BookActions = { saveBook, setCoverPhotoPath, deleteBook };
+export const BookActions = { saveBook, setCoverPhotoPath, setLanguage, deleteBook };
 export const BookSelectors = { citedByCount, citationsFromCount, unmatchedFromCount, pageCount };
-export const BookQueries = { findOtherBookNames, findBookNames, findBookIds };
+export const BookQueries = {
+  findOtherBookNames, findBookNames, findBookIds, findIdsWithoutLanguage, findBlocksText,
+};
