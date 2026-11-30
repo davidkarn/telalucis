@@ -114,6 +114,19 @@ const findJournalIssue = async(
   `.execute(db)).rows[0]
 );
 
+// The issue a book is an article in; undefined for a book in none
+const findIssueOfBook = async(
+  db: Kysely<Database>, bookId: string,
+): Promise<JournalIssueRow | undefined> => (
+  (await sql<JournalIssueRow>`
+    select ${ issueColumns }
+    from books b
+    join journal_issues i on i.id = b.journal_issue_id
+    join journals j on j.id = i.journal_id
+    where b.id = ${ bookId }
+  `.execute(db)).rows[0]
+);
+
 // Every journal article in the collection, for linking the citations of journals to them (see
 // citedArticle): its journal, its issue's volume (from the issue's file name, see issueName) and
 // year, and its first and last pages
@@ -144,4 +157,6 @@ const findArticleRefs = async(db: Kysely<Database>): Promise<JournalArticleRef[]
   });
 };
 
-export const JournalQueries = { findJournals, findJournalIssues, findJournalIssue, findArticleRefs };
+export const JournalQueries = {
+  findJournals, findJournalIssues, findJournalIssue, findIssueOfBook, findArticleRefs,
+};

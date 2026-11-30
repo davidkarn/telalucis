@@ -113,6 +113,8 @@ export type Book = BookSummary & {
   language: string | null,
   // the texts that can be shown beside it
   parallelTexts: ParallelText[],
+  // the journal issue it's an article in; null for a book
+  journalIssue: JournalIssueSummary | null,
   // pageOrder lists every page of the book, not only the open volume's
   allPagesListed: boolean,
   volume: number,

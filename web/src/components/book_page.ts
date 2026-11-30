@@ -1,7 +1,7 @@
 import { createElement as __, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './book_page.scss';
 import { keepPreviousData, useQuery, type DefinedUseQueryResult, type UseQueryResult } from '@tanstack/react-query';
-import { type Book, type BookPage, type ParallelText, type Citation, type CitingBook, type PageBlock } from '../api';
+import { type Book, type BookPage, type ParallelText, type Citation, type CitingBook, type PageBlock, type JournalIssueSummary } from '../api';
 import { citationSourcePageQuery, pageCitationsQuery, pageWordsQuery, parallelWordsQuery } from '../queries';
 import { match, P } from 'ts-pattern';
 import { assertCond } from '../lib';
@@ -23,6 +23,7 @@ import { SourceLink } from './source_link'
 import { languageName, ParallelPageView, parallelTextLabel } from './parallel_page'
 import { LatinWords } from './latin_words'
 import { markWords } from '../../../core/latin_words'
+import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
 
 const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 
@@ -296,6 +297,7 @@ export const BookPageView = ({
                   book, view: parallelView, choose: chooseParallelView,
                 }),
               ),
+              book.journalIssue !== null && __(JournalIssueLine, {issue: book.journalIssue}),
               __('div', {className: 'book-author'}, book.author),
               !sideColumn && bookLinks,
             ),
@@ -513,6 +515,17 @@ const citingAuthorsSummaryForAFew = (
 
 // A block, its footnotes' citations listed under it: each citing a book in the collection a
 // link to it (hrefForCitedBook)
+// An article's journal and issue, each linked to its page: "The Thomist · Vol. 7, No. 3 · July 1944"
+function JournalIssueLine({issue}: {issue: JournalIssueSummary}) {
+  return (
+    __('div', {className: 'book-journal'},
+      __(Link, {to: journalPath(issue.journalId)}, issue.journalName),
+      ' · ',
+      __(Link, {to: journalIssuePath(issue.journalId, issue.id)}, issueTitle(issue)),
+    )
+  );
+}
+
 function Block({block, hrefForCitedBook, latin = false}: {
   block: PageBlock,
   hrefForCitedBook?: (bookId: string, pageId: number | null) => string,

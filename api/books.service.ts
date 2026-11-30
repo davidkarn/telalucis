@@ -24,6 +24,8 @@ import {
 import { isBible } from '../core/bible';
 import { BookScopes, BookSelectors } from '../model/books.js';
 import { ParallelTextQueries, type ParallelTextRow } from '../model/parallel_texts.ts';
+import { JournalQueries } from '../model/journals.ts';
+import { toIssue, type JournalIssueSummary } from './journals.service';
 import { DbScopes, withScopes } from '../model/model_utils.js';
 
 export type BookSummary = { id: string, title: string, author: string, url?: string, coverPhotoPath?: string, pageCount: number, citedByCount: number };
@@ -78,6 +80,8 @@ export type BookForApi = BookSummary & {
   language: string | null,
   // the texts that can be shown beside it
   parallelTexts: ParallelTextForApi[],
+  // the journal issue it's an article in; null for a book
+  journalIssue: JournalIssueSummary | null,
   // pageOrder lists every page of the book, not only the open volume's
   allPagesListed: boolean,
   volume: number,
@@ -191,6 +195,7 @@ export class BooksService {
       .executeTakeFirst();
     const layout = book ? await this.layoutOf(bookId, opts) : null;
     const texts  = book ? await ParallelTextQueries.findParallelTexts(this.db, bookId) : [];
+    const issue  = book ? await JournalQueries.findIssueOfBook(this.db, bookId) : undefined;
 
     if (!book || layout === null) {
       return null;
@@ -213,6 +218,7 @@ export class BooksService {
         isBible:      isBible(await AlternateIdsQueries.findAlternateIds(this.db, bookId)),
         language:      book.language,
         parallelTexts: texts.map(parallelTextOf),
+        journalIssue:  issue === undefined ? null : toIssue(issue),
         volume,
         volumes:      volumes.map((v): VolumeSummary => {
           const label = labelOf(v);

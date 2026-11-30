@@ -2470,6 +2470,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ParallelText'
+        journalIssue:
+          description: >-
+            the journal issue the book is an article in; null for a book (GET /books/{bookId}
+            only)
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/JournalIssueSummary'
         volume:
           description: the volume opened (GET /books/{bookId} only)
           type: number

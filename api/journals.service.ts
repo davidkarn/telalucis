@@ -31,7 +31,7 @@ const toJournal = (r: JournalRow): JournalSummary => ({
   lastYear:     r.last_year,
 });
 
-const toIssue = (r: JournalIssueRow): JournalIssueSummary => {
+export const toIssue = (r: JournalIssueRow): JournalIssueSummary => {
   const name = r.issue_name === null ? null : issueName(r.issue_name);
   return {
     id:           r.id,
