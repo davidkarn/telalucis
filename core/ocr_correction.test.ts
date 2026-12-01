@@ -17,6 +17,9 @@ const reference = counted(
   100,
 );
 counted('es tu', 1, reference);
+// a word used often, though far less than one a letter from it
+counted('oblata est ei ab illo', 25, reference);
+counted('est et ab', 2000, reference);
 counted('lapsus manus', 50, reference);
 
 // the OCR'd text: its abbreviations, read often, and a misread once
@@ -57,6 +60,10 @@ describe('correctedHtml', () => {
   it('corrects a word to a far more frequent one only when the words both sides favour it', () => {
     expect(fixed('hoc es mss')).toBe('hoc ex mss');
     expect(fixed('es tu')).toBe('es tu');
+  });
+
+  it('keeps a word the reference has often, though the words beside it favour another', () => {
+    expect(fixed('est ei ab')).toBe('est ei ab');
   });
 
   it('keeps a variant reading near the reading it is to', () => {

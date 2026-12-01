@@ -1,5 +1,9 @@
 // Import St. Bonaventure's works from the Quaracchi edition, OCR'd with surya
-// (../latin_pdfs/221_Bonaventura; correct the OCR first: correct-ocr), each
+// (../latin_pdfs/221_Bonaventura; correct the OCR first: correct-ocr), or,
+// with --edition borgnet, St. Albert's from Borgnet's (core/albert_works.ts:
+// ../latin_pdfs/225_Albertus_Magnus, the notes in its margins dropped but the
+// quaestiunculae's, see core/margin_notes.ts; read the notes surya missed
+// first with ../ocr_margin_notes.py), each
 // work a book of its own (core/quaracchi_works.ts): its pages numbered as the
 // edition numbers them, how they're cited (for the Commentary on the
 // Sentences, by distinction, part, article, question and doubt: see
@@ -10,8 +14,8 @@
 // the Latin names of the Fathers' and Aristotle's works, the Bible's with
 // their places), and other books' citations of it to it (see
 // lib/citation_relinking.ts).
-//   npm run cli -- import-quaracchi [workIds...] [--dir <folder>] [--dry-run] [--keep-citations]
-//     [--model <model>] [--examples] [--batch [--batch-size <n>]]
+//   npm run cli -- import-quaracchi [workIds...] [--edition quaracchi|borgnet] [--dir <folder>]
+//     [--dry-run] [--keep-citations] [--model <model>] [--examples] [--batch [--batch-size <n>]]
 // workIds: the works (all when none are given). --dry-run: number the pages
 // and read their places, reporting the running heads that disagree with
 // them, without extracting or saving. --keep-citations: save the pages and
@@ -25,10 +29,15 @@ import { Command, CommandRunner, Option } from 'nest-commander';
 import { executeActions } from '../../actions/app_actions.ts';
 import { DB } from '../../api/database.module.ts';
 import type { Database } from '../../api/database.ts';
+import { ALBERT_DIR, ALBERT_WORKS } from '../../core/albert_works.ts';
 import { build_pages } from '../../core/book_pages.ts';
+import { borgnetSentencesPlaces } from '../../core/borgnet_sentences.ts';
 import { matchCitedBooks } from '../../core/cited_books.ts';
 import type { ExtractedCitations } from '../../core/ocred_book_import.ts';
 import { importQuaracchiWorkActions } from '../../core/quaracchi_import.ts';
+import {
+  numberQuaestiunculae, withNotesRead, withoutMarginNotes, type NoteRead,
+} from '../../core/margin_notes.ts';
 import { divisionPlaces } from '../../core/quaracchi_divisions.ts';
 import { sentencesPlaces, type SentencesPlaces } from '../../core/quaracchi_sentences.ts';
 import { QUARACCHI_WORKS, withFootnotes, workPages, type QuaracchiWork } from '../../core/quaracchi_works.ts';
@@ -47,6 +56,31 @@ import type { Page, SuryaPage } from '../../types.ts';
 
 const DEFAULT_DIR = '../latin_pdfs/221_Bonaventura';
 
+// The editions' works and folders, and their pages as surya read them, made
+// ready: Quaracchi's footnotes labelled (see withFootnotes); Borgnet's
+// without the notes in their margins (with those surya missed, read with
+// tesseract, in margin_notes.json beside results.json), the quaestiunculae's
+// kept as headings (its footnotes as surya labels them: the paragraphs it
+// read beginning with a footnote's number are of the text)
+type Edition = {
+  works: QuaracchiWork[],
+  dir: string,
+  scans: (scans: SuryaPage[], folder: string) => Promise<SuryaPage[]>,
+};
+
+const EDITIONS: Record<string, Edition> = {
+  quaracchi: { works: QUARACCHI_WORKS, dir: DEFAULT_DIR, scans: async(scans) => scans.map(withFootnotes) },
+  borgnet:   {
+    works: ALBERT_WORKS,
+    dir:   ALBERT_DIR,
+    scans: async(scans, folder) => {
+      const read  = await fs.readFile(path.join(folder, 'margin_notes.json'), 'utf8').catch(() => '[]');
+      const notes = JSON.parse(read) as NoteRead[];
+      return numberQuaestiunculae(scans.map((s) => withoutMarginNotes(withNotesRead(s, notes))));
+    },
+  },
+};
+
 // The name of a shorter work's prologue, in its contents
 const PROLOGUE = [{ parts: [{ type: 'prologue', value: 1 }], name: 'Prologus' }];
 
@@ -54,7 +88,7 @@ const PROLOGUE = [{ parts: [{ type: 'prologue', value: 1 }], name: 'Prologus' }]
 const BATCH_DIR = 'output/footnote_batches/quaracchi';
 
 type Options = {
-  dir?: string, dryRun?: boolean, keepCitations?: boolean, model?: string, examples?: boolean,
+  edition?: string, dir?: string, dryRun?: boolean, keepCitations?: boolean, model?: string, examples?: boolean,
   batch?: boolean, batchSize?: number,
 };
 
@@ -70,14 +104,19 @@ type Prepared = {
 @Command({
   name:        'import-quaracchi',
   arguments:   '[workIds...]',
-  description: 'Import St. Bonaventure\'s works from the Quaracchi edition, each a book, with their footnotes\' citations',
+  description: 'Import St. Bonaventure\'s works from the Quaracchi edition (or St. Albert\'s from Borgnet\'s), each a book, with their footnotes\' citations',
 })
 export class ImportQuaracchiCommand extends CommandRunner {
   constructor(@Inject(DB) private readonly db: Kysely<Database>) {
     super();
   }
 
-  @Option({ flags: '--dir <folder>', description: `the volumes' folder (${ DEFAULT_DIR })` })
+  @Option({ flags: '--edition <edition>', description: 'quaracchi (Bonaventure\'s, the default) or borgnet (Albert\'s)' })
+  parseEdition(value: string): string {
+    return value;
+  }
+
+  @Option({ flags: '--dir <folder>', description: `the volumes' folder (${ DEFAULT_DIR }, or ${ ALBERT_DIR })` })
   parseDir(value: string): string {
     return value;
   }
@@ -113,13 +152,17 @@ export class ImportQuaracchiCommand extends CommandRunner {
   }
 
   async run(workIds: string[], options: Options = {}): Promise<void> {
-    const unknown = workIds.filter((id) => !QUARACCHI_WORKS.some((w) => w.id === id));
+    const edition = EDITIONS[options.edition ?? 'quaracchi'];
+    if (edition === undefined) {
+      throw new Error(`No such edition: ${ options.edition } (${ Object.keys(EDITIONS).join(', ') })`);
+    }
+    const unknown = workIds.filter((id) => !edition.works.some((w) => w.id === id));
     if (unknown.length > 0) {
-      throw new Error(`No such work: ${ unknown.join(', ') } (see core/quaracchi_works.ts)`);
+      throw new Error(`No such work: ${ unknown.join(', ') } (see core/quaracchi_works.ts, core/albert_works.ts)`);
     }
 
-    const works    = QUARACCHI_WORKS.filter((w) => workIds.length === 0 || workIds.includes(w.id));
-    const prepared = await this.prepare(works, options.dir ?? DEFAULT_DIR);
+    const works    = edition.works.filter((w) => workIds.length === 0 || workIds.includes(w.id));
+    const prepared = await this.prepare(works, options.dir ?? edition.dir, edition);
 
     for (const p of prepared) {
       const disagreements = p.places.disagreements;
@@ -161,12 +204,13 @@ export class ImportQuaracchiCommand extends CommandRunner {
   }
 
   // The works' pages, places and scans, from their volumes' results
-  private async prepare(works: QuaracchiWork[], dir: string): Promise<Prepared[]> {
+  private async prepare(works: QuaracchiWork[], dir: string, edition: Edition): Promise<Prepared[]> {
     const volumes = new Map<string, { pages: Page[], scans: SuryaPage[] }>();
 
     for (const results of new Set(works.flatMap((w) => w.scans.map((s) => s.results)))) {
-      const file  = path.join(dir, 'results', 'surya', results, 'results.json');
-      const scans = suryaBook(await fs.readFile(file, 'utf8')).pages.map((p) => withFootnotes(p as SuryaPage));
+      const folder = path.join(dir, 'results', 'surya', results);
+      const read   = suryaBook(await fs.readFile(path.join(folder, 'results.json'), 'utf8')).pages as SuryaPage[];
+      const scans  = await edition.scans(read, folder);
       volumes.set(results, { pages: build_pages(scans).pages, scans });
     }
 
@@ -180,9 +224,11 @@ export class ImportQuaracchiCommand extends CommandRunner {
       });
       const places = work.places.kind === 'sentences'
         ? sentencesPlaces(work.places.book, pages)
-        : work.places.kind === 'divisions'
-          ? { rows: divisionPlaces(work.places.levels, pages), names: PROLOGUE, disagreements: [] }
-          : { rows: [], names: [], disagreements: [] };
+        : work.places.kind === 'borgnet-sentences'
+          ? borgnetSentencesPlaces(work.places.book, pages)
+          : work.places.kind === 'divisions'
+            ? { rows: divisionPlaces(work.places.levels, pages), names: PROLOGUE, disagreements: [] }
+            : { rows: [], names: [], disagreements: [] };
 
       return { work, pages, places, scans };
     });

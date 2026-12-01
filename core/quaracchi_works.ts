@@ -28,9 +28,13 @@ export const quaracchiVolume = (volume: string): string => (
 // volume's results (quaracchiVolume), and the volume's scans on archive.org
 // (Boston College's: its pages are the scans, numbered from 0)
 // offset: what is added to a scan's number for its page's, where the run's
-// own heads can't say (a title page alone, before a plate)
+// own heads can't say (a title page alone, before a plate); archiveOffset:
+// what is added to a scan's number for its scan's on archive.org, when the
+// volume there was scanned otherwise (Borgnet's Albert, see
+// core/albert_works.ts)
 export type QuaracchiScans = {
   results: string, archive: string, firstScan: number, lastScan: number, offset?: number,
+  archiveOffset?: number,
 };
 
 // How a work's pages are cited: a book of the Commentary on the Sentences
@@ -39,11 +43,15 @@ export type QuaracchiScans = {
 export type QuaracchiPlaces =
   | { kind: 'sentences', book: number }
   | { kind: 'divisions', levels: DivisionType[] }
-  | { kind: 'pages' };
+  | { kind: 'pages' }
+  // a volume of Albert's Commentary on the Sentences (core/borgnet_sentences.ts)
+  | { kind: 'borgnet-sentences', book: number };
 
 export type QuaracchiWork = {
   id: string,
   title: string,
+  // its author, when not Bonaventure (BONAVENTURE)
+  author?: string,
   // the volume, as cited ("I. 643b")
   volume: number,
   scans: QuaracchiScans[],
@@ -347,7 +355,7 @@ export const withFootnotes = (page: SuryaPage): SuryaPage => {
 export const archiveUrl = (work: QuaracchiWork): string => {
   const items = [...new Set(work.scans.map((s) => s.archive))];
   return items.length === 1
-    ? `https://archive.org/details/${ items[0] }/page/n${ work.scans[0]!.firstScan - 1 }`
+    ? `https://archive.org/details/${ items[0] }/page/n${ work.scans[0]!.firstScan - 1 + (work.scans[0]!.archiveOffset ?? 0) }`
     : `https://archive.org/search?query=${ items.map((i) => `identifier%3A${ i }`).join('+OR+') }`;
 };
 

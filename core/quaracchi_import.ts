@@ -1,5 +1,6 @@
 // Saving a work of St. Bonaventure in the Quaracchi edition (see
-// core/quaracchi_works.ts and cli/commands/import_quaracchi.command.ts) as
+// core/quaracchi_works.ts and cli/commands/import_quaracchi.command.ts), or
+// of St. Albert in Borgnet's (core/albert_works.ts), as
 // actions: its book (in Latin) and pages, then, once the book is saved, how
 // its pages are cited and the names of its parts, and the citations extracted
 // from its footnotes (each in its footnote block, see placeCitations). Pure
@@ -37,7 +38,7 @@ export const importQuaracchiWorkActions = (
         model:  'Books',
         act:    'saveBook',
         params: [
-          { id: work.id, title: work.title, author: BONAVENTURE, url: archiveUrl(work), language: 'la' },
+          { id: work.id, title: work.title, author: work.author ?? BONAVENTURE, url: archiveUrl(work), language: 'la' },
           pages,
         ],
       },

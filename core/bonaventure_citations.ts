@@ -84,7 +84,7 @@ const numberOf = (s: string): number | undefined => {
 // columns, notes
 const IGNORED = /^(?:n|nn|ad|arg|fund|obi|obj|col|not|schol|c|concl|resp)$/i;
 
-const ORDER = ['distinction', 'part', 'article', 'question', 'dubium'];
+const ORDER = ['distinction', 'part', 'article', 'question', 'quaestiuncula', 'dubium'];
 
 const LABELS: [RegExp, string][] = [
   [/^d(?:ist)?$/i, 'distinction'],
@@ -92,6 +92,8 @@ const LABELS: [RegExp, string][] = [
   [/^a(?:rt)?$/i, 'article'],
   [/^q(?:u|uaest)?$/i, 'question'],
   [/^dub$/i, 'dubium'],
+  // Albert's ("quaestiunc. 1", "qc. 2", "qla. 1": see core/albert_citations.ts)
+  [/^(?:qc|qla|quaestiunc\w*|quaestiune?|quaestinne?)$/i, 'quaestiuncula'],
 ];
 
 // Its places on a page of the book of the Commentary (rows: its pages'

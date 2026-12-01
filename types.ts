@@ -68,6 +68,8 @@ export type CitationLocation = {
      | 'prologue' | 'thesis' | 'epilogue'
      // St. Bonaventure's doubts on the Master's text, collations and sermons
      | 'dubium' | 'collation' | 'sermon'
+     // St. Albert's quaestiunculae (Commentary on the Sentences)
+     | 'quaestiuncula'
   ),
   values: number[]
 };

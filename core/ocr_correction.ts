@@ -12,7 +12,8 @@
 // goes with the correction. A word that is a word but far less frequent than
 // one an edit from it ("es" for "ex") is corrected only when the words on
 // both sides are much likelier with the other (CONTEXT_RATIO: "ex mss.", not
-// "es mss."). A word isn't corrected to one a few words from it (a
+// "es mss."), and the reference has it rarely (REAL_WORD_KEPT: not "ei" for
+// "et", "uti" for "ut", "dicetur" for "dicitur"). A word isn't corrected to one a few words from it (a
 // footnote's variant reading: "receptabilis pro receptibilis"), nor when
 // it's in capitals (codices' sigla: "ACDEKR") or touches a digit, nor an
 // abbreviation to its word ("opusc." to "opus"). Pure functions.
@@ -64,6 +65,11 @@ const REALWORD_RATIO = 50;
 // often they must occur with it
 const CONTEXT_RATIO = 20;
 const CONTEXT_MIN   = 5;
+
+// How often the reference must have a word for it never to be corrected as
+// a word misread (a word used, the words around it notwithstanding: "est ei
+// ab", "verax es, et")
+const REAL_WORD_KEPT = 20;
 
 // How many words either side another reading of a word may be, for it not
 // to be corrected to that reading
@@ -292,7 +298,8 @@ export const correction = (model: OcrModel, word: string, context: WordContext):
       const other = pairCount(model, a, w) + pairCount(model, w, b);
       return other >= CONTEXT_MIN && other >= CONTEXT_RATIO * (own + 1);
     };
-    const better = near.find((n) => (
+    const used   = (model.reference.words.get(word) ?? 0) >= REAL_WORD_KEPT;
+    const better = used ? undefined : near.find((n) => (
       n.distance === 1 && frequency(model, n.word) >= REALWORD_RATIO * Math.max(own, 1)
       && context.before !== null && context.after !== null
       && likelier(n.word, context.before, null) && likelier(n.word, null, context.after)

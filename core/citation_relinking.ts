@@ -24,7 +24,8 @@
 //    title names the Bible or a book of it;
 // 5. if it cites St. Bonaventure in the Quaracchi edition, by its volume and
 //    page or a place in the Commentary on the Sentences, is pointed at the
-//    work there (see core/bonaventure_citations.ts);
+//    work there (see core/bonaventure_citations.ts); and St. Albert's, in
+//    Borgnet's, likewise (see core/albert_citations.ts);
 // 6. if it cites the Sentences (Peter Lombard, "the Master": see
 //    core/scholastic_epithets.ts), has its place read again, in a
 //    commentary on them from the distinction it comments on where the place
@@ -52,6 +53,8 @@ import {
 import { isIbid, isSummaCitation, lastPlace, parseSummaCitation, type SummaPlace } from './summa_citations.ts';
 import { SUMMA_BOOK_ID, type CitationPart } from './summa_thml.ts';
 import { bonaventurePlace } from './bonaventure_citations.ts';
+import { albertPlace } from './albert_citations.ts';
+import { ALBERT_WORKS } from './albert_works.ts';
 import {
   AQUINAS_SENTENCES_ID, aquinasSentencesPlaces, isAquinasSentencesCitation,
 } from './aquinas_sentences_citations.ts';
@@ -152,23 +155,35 @@ export const relinkPlan = (
   const summa            = linking.has(SUMMA_BOOK_ID);
   const aliases          = ALIAS_WORKS.filter((w) => linking.has(w.bookId) && (pages.get(w.bookId) ?? []).length > 0);
   const works            = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
+  const albertWorks      = ALBERT_WORKS.filter((w) => linking.has(w.id));
   const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
   const aquinasSentences = linking.has(AQUINAS_SENTENCES_ID);
   // the commentaries on the Sentences, whose pages say what they comment on
   const commentaries = new Set([
     ...SENTENCES_COMMENTARIES, ...QUARACCHI_WORKS.filter((w) => w.places.kind === 'sentences').map((w) => w.id),
+    ...ALBERT_WORKS.map((w) => w.id),
   ]);
-  const sentences    = (c: RelinkCitation) => {
-    const commented = commentaries.has(c.source_book_id) && c.source_footnote_page !== undefined
+  // the book and distinction a citation's footnote is on, in a commentary
+  const commentedOn  = (c: RelinkCitation) => (
+    commentaries.has(c.source_book_id) && c.source_footnote_page !== undefined
       ? commentedPlace(pages.get(c.source_book_id) ?? [], c.source_footnote_page)
-      : undefined;
-    return sentencesCitationPlace(c, commented);
-  };
+      : undefined
+  );
+  const sentences    = (c: RelinkCitation) => sentencesCitationPlace(c, commentedOn(c));
 
   // a citation of St. Bonaventure's works in the Quaracchi edition, by its
   // volume and page or place (see core/bonaventure_citations.ts)
   const bonaventure = (c: RelinkCitation) => {
     const found = works.length === 0 ? undefined : bonaventurePlace(c, works, (id) => pages.get(id) ?? []);
+    return found?.bookId === c.source_book_id ? undefined : found;
+  };
+
+  // a citation of St. Albert's works in Borgnet's edition (see
+  // core/albert_citations.ts)
+  const albert = (c: RelinkCitation) => {
+    const found = albertWorks.length === 0
+      ? undefined
+      : albertPlace(c, albertWorks, (id) => pages.get(id) ?? [], commentedOn(c));
     return found?.bookId === c.source_book_id ? undefined : found;
   };
 
@@ -248,6 +263,13 @@ export const relinkPlan = (
     }
     else if (bonaventure(c) !== undefined) {
       const { bookId, places } = bonaventure(c)!;
+      const raw                = c.location || c.raw;
+      located.set(bookId, [
+        ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
+      ]);
+    }
+    else if (albert(c) !== undefined) {
+      const { bookId, places } = albert(c)!;
       const raw                = c.location || c.raw;
       located.set(bookId, [
         ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
