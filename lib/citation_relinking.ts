@@ -7,6 +7,7 @@ import type { Database } from '../api/database.ts';
 import { ALIAS_WORKS, relinkPlan, type RelinkPlan, type WorkPages } from '../core/citation_relinking.ts';
 import { SUMMA_BOOK_ID } from '../core/summa_thml.ts';
 import { ALBERT_WORKS } from '../core/albert_works.ts';
+import { BELLARMINE_WORKS } from '../core/bellarmine_works.ts';
 import { QUARACCHI_WORKS } from '../core/quaracchi_works.ts';
 import { DOUAY_BOOK_ID } from '../core/douay_thml.ts';
 import { BIBLE_AUTHOR } from '../core/extracted_bible_citations.ts';
@@ -43,6 +44,7 @@ export const linkUnlinkedCitations = async(
   const workIds = [
     SUMMA_BOOK_ID, ...new Set(ALIAS_WORKS.map((w) => w.bookId)), ...QUARACCHI_WORKS.map((w) => w.id),
     ...ALBERT_WORKS.map((w) => w.id),
+    ...BELLARMINE_WORKS.map((w) => w.id),
     DOUAY_BOOK_ID, ...SENTENCES_COMMENTARIES,
   ].filter((id) => held.has(id));
   const pages   = new Map(await Promise.all(workIds.map(async(id) => (

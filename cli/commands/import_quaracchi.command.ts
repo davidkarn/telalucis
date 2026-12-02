@@ -14,13 +14,16 @@
 // the Latin names of the Fathers' and Aristotle's works, the Bible's with
 // their places), and other books' citations of it to it (see
 // lib/citation_relinking.ts).
-//   npm run cli -- import-quaracchi [workIds...] [--edition quaracchi|borgnet] [--dir <folder>]
-//     [--dry-run] [--keep-citations] [--model <model>] [--examples] [--batch [--batch-size <n>]]
+//   npm run cli -- import-quaracchi [workIds...] [--edition quaracchi|borgnet|bellarmine] [--dir <folder>]
+//     [--dry-run] [--reuse-answers] [--model <model>] [--examples] [--batch [--batch-size <n>]]
 // workIds: the works (all when none are given). --dry-run: number the pages
 // and read their places, reporting the running heads that disagree with
-// them, without extracting or saving. --keep-citations: save the pages and
-// places again, keeping the citations extracted before. Needs OPENROUTER_KEY
-// to extract.
+// them, without extracting or saving. --reuse-answers: save the pages and
+// places again, their citations from the Batch API's answers saved before
+// (sending nothing: see savedBatchAnswers), the OCR corrected since or not;
+// a batch of pages none answers has none. (Saving a work's pages deletes
+// the citations of its footnotes, which are its blocks'.) Needs
+// OPENROUTER_KEY to extract.
 import { Inject } from '@nestjs/common';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -30,6 +33,7 @@ import { executeActions } from '../../actions/app_actions.ts';
 import { DB } from '../../api/database.module.ts';
 import type { Database } from '../../api/database.ts';
 import { ALBERT_DIR, ALBERT_WORKS } from '../../core/albert_works.ts';
+import { BELLARMINE_DIR, BELLARMINE_WORKS } from '../../core/bellarmine_works.ts';
 import { build_pages } from '../../core/book_pages.ts';
 import { borgnetSentencesPlaces } from '../../core/borgnet_sentences.ts';
 import { matchCitedBooks } from '../../core/cited_books.ts';
@@ -42,7 +46,7 @@ import { divisionPlaces } from '../../core/quaracchi_divisions.ts';
 import { sentencesPlaces, type SentencesPlaces } from '../../core/quaracchi_sentences.ts';
 import { QUARACCHI_WORKS, withFootnotes, workPages, type QuaracchiWork } from '../../core/quaracchi_works.ts';
 import { linkUnlinkedCitations, relinkSummary } from '../../lib/citation_relinking.ts';
-import { DEFAULT_BATCH_SIZE, extractInBatches } from '../../lib/footnote_batch_extraction.ts';
+import { DEFAULT_BATCH_SIZE, extractInBatches, savedBatchAnswers } from '../../lib/footnote_batch_extraction.ts';
 import {
   DEFAULT_FOOTNOTES_MODEL, extractFootnoteCitations, type ExtractionOptions,
 } from '../../lib/footnote_citations.ts';
@@ -52,6 +56,7 @@ import { CitationExampleQueries } from '../../model/citation_examples.ts';
 import { findCitationsInBook, linkCitations } from '../../model/incoming_citations.ts';
 import { JournalQueries } from '../../model/journals.ts';
 import { QueuedBookImportsQueries } from '../../model/queued_book_imports.ts';
+import type { CitationPart } from '../../core/summa_thml.ts';
 import type { Page, SuryaPage } from '../../types.ts';
 
 const DEFAULT_DIR = '../latin_pdfs/221_Bonaventura';
@@ -79,16 +84,26 @@ const EDITIONS: Record<string, Edition> = {
       return numberQuaestiunculae(scans.map((s) => withoutMarginNotes(withNotesRead(s, notes))));
     },
   },
+  // Bellarmine's, in the Naples edition, as surya read them
+  bellarmine: { works: BELLARMINE_WORKS, dir: BELLARMINE_DIR, scans: async(scans) => scans },
 };
 
 // The name of a shorter work's prologue, in its contents
 const PROLOGUE = [{ parts: [{ type: 'prologue', value: 1 }], name: 'Prologus' }];
 
+// A work's places, and the names of its parts, with the parts before its
+// divisions in each (a Summa's part)
+const prefixed = (prefix: CitationPart[], places: SentencesPlaces): SentencesPlaces => ({
+  ...places,
+  rows:  places.rows.map((r) => ({ ...r, parts: [...prefix, ...r.parts] })),
+  names: places.names.map((n) => ({ ...n, parts: [...prefix, ...n.parts] })),
+});
+
 // Where the works' batches of footnotes are kept while the Batch API answers
 const BATCH_DIR = 'output/footnote_batches/quaracchi';
 
 type Options = {
-  edition?: string, dir?: string, dryRun?: boolean, keepCitations?: boolean, model?: string, examples?: boolean,
+  edition?: string, dir?: string, dryRun?: boolean, reuseAnswers?: boolean, model?: string, examples?: boolean,
   batch?: boolean, batchSize?: number,
 };
 
@@ -111,7 +126,7 @@ export class ImportQuaracchiCommand extends CommandRunner {
     super();
   }
 
-  @Option({ flags: '--edition <edition>', description: 'quaracchi (Bonaventure\'s, the default) or borgnet (Albert\'s)' })
+  @Option({ flags: '--edition <edition>', description: 'quaracchi (Bonaventure\'s, the default), borgnet (Albert\'s) or bellarmine' })
   parseEdition(value: string): string {
     return value;
   }
@@ -126,8 +141,8 @@ export class ImportQuaracchiCommand extends CommandRunner {
     return true;
   }
 
-  @Option({ flags: '--keep-citations', description: 'save the pages and places, keeping the citations saved before' })
-  parseKeepCitations(): boolean {
+  @Option({ flags: '--reuse-answers', description: 'save the pages and places, their citations from the batch answers saved before' })
+  parseReuseAnswers(): boolean {
     return true;
   }
 
@@ -181,9 +196,16 @@ export class ImportQuaracchiCommand extends CommandRunner {
       how.examples = await CitationExampleQueries.findExampleIndex(this.db);
     }
 
-    if (options.keepCitations === true) {
+    if (options.reuseAnswers === true) {
+      const saved = savedBatchAnswers(
+        prepared.map((p) => ({ bookId: p.work.id, pages: p.scans })), { ...how, dir: BATCH_DIR },
+      );
       for (const p of prepared) {
-        await this.save(p, null);
+        const unanswered = saved.unanswered(p.work.id);
+        if (unanswered > 0) {
+          console.log(`${ p.work.id }: ${ unanswered } batches of pages with no answer saved: no citations`);
+        }
+        await this.save(p, saved.citationsOf(p.work.id));
       }
     }
     else if (options.batch === true) {
@@ -227,7 +249,9 @@ export class ImportQuaracchiCommand extends CommandRunner {
         : work.places.kind === 'borgnet-sentences'
           ? borgnetSentencesPlaces(work.places.book, pages)
           : work.places.kind === 'divisions'
-            ? { rows: divisionPlaces(work.places.levels, pages), names: PROLOGUE, disagreements: [] }
+            ? prefixed(work.places.prefix ?? [], {
+              rows: divisionPlaces(work.places.levels, pages, work.places.options), names: PROLOGUE, disagreements: [],
+            })
             : { rows: [], names: [], disagreements: [] };
 
       return { work, pages, places, scans };

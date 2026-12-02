@@ -11,7 +11,7 @@ export const LOCATION_TYPES: CitationLocation['type'][] = [
   'page', 'chapter', 'book', 'volume', 'question', 'article', 'lecture', 'position', 'verse', 'part',
   'bekker number', 'line', 'stephanus number', 'objection', 'sed contra', 'respondeo', 'ad',
   'distinction', 'prose', 'metre', 'prologue', 'thesis', 'epilogue', 'dubium', 'collation', 'sermon',
-  'quaestiuncula',
+  'quaestiuncula', 'member', 'particula', 'treatise',
 ];
 
 // An insight with how widely it applies (see INSIGHT_SCORES), score null until scored, and the

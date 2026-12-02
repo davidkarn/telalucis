@@ -15,8 +15,9 @@
 // "es mss."), and the reference has it rarely (REAL_WORD_KEPT: not "ei" for
 // "et", "uti" for "ut", "dicetur" for "dicitur"). A word isn't corrected to one a few words from it (a
 // footnote's variant reading: "receptabilis pro receptibilis"), nor when
-// it's in capitals (codices' sigla: "ACDEKR") or touches a digit, nor an
-// abbreviation to its word ("opusc." to "opus"). Pure functions.
+// it's in capitals (codices' sigla: "ACDEKR") or touches a digit, nor the
+// end of a word broken at a line's end ("alio- rum"), nor an abbreviation to
+// its word ("opusc." to "opus"). Pure functions.
 import { wordsOf } from './parallel_alignment.ts';
 
 // Words' counts, and those of pairs of words one after the other ("a b")
@@ -341,8 +342,10 @@ export const correctedHtml = (model: OcrModel, html: string): { html: string, ch
     const after   = parts[i + 1] ?? '';
     const capital = part.length > 1 && part === part.toUpperCase();
     const digit   = /\d$/.test(before) || /^\d/.test(after);
+    // the end of a word broken at a line's end ("alio- rum"), not a word
+    const broken  = /\p{L}-\s*$/u.test(parts.slice(Math.max(0, i - 4), i).join('').replace(/<[^>]*>/g, ''));
 
-    if (!capital && !digit) {
+    if (!capital && !digit && !broken) {
       const nearby = new Set([
         ...plain.slice(Math.max(0, k - NEARBY), k), ...plain.slice(k + 1, k + 1 + NEARBY),
       ]);
@@ -363,4 +366,23 @@ export const correctedHtml = (model: OcrModel, html: string): { html: string, ch
   });
 
   return { html: parts.join(''), changes };
+};
+
+// Words common in Italian or French and not Latin, by which a page in either
+// is told from Latin (a Latin edition's catechism, its translations)
+const VERNACULAR = new Set([
+  'il', 'lo', 'gli', 'della', 'delle', 'del', 'dei', 'degli', 'nella', 'nel', 'alla', 'alle', 'ai',
+  'dalla', 'dal', 'che', 'è', 'perché', 'sono', 'questo', 'questa', 'quello', 'quella', 'anche',
+  'più', 'hanno', 'les', 'des', 'du', 'une', 'dans', 'pour', 'avec', 'sont', 'cette', 'été',
+]);
+// The share of a text's words that must be VERNACULAR, and how many at least
+const VERNACULAR_SHARE = 0.06;
+const VERNACULAR_MIN   = 3;
+
+// Whether a text (a page's) is Italian or French, not Latin: its words not
+// to be corrected by Latin's
+export const isVernacular = (text: string): boolean => {
+  const words = text.replace(/<[^>]*>/g, ' ').toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  const found = words.filter((w) => VERNACULAR.has(w)).length;
+  return found >= VERNACULAR_MIN && found >= VERNACULAR_SHARE * words.length;
 };

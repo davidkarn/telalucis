@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answeredBatch, footnoteBatches, type BatchFootnotes } from '../core/footnote_batches.ts';
+import { answeredBatch, footnoteBatches, matchingAnswer, type BatchFootnotes } from '../core/footnote_batches.ts';
 import type { ExtractedCitations } from '../core/ocred_book_import.ts';
 import {
   askFootnoteBatches, DEFAULT_FOOTNOTES_MODEL, defaultReasoning, footnoteBatchRequest, type ExtractionOptions,
@@ -162,5 +162,34 @@ export const extractInBatches = async(
 
       return askFootnoteBatches(bookId, retry, options, answered.flatMap((a) => a.citations));
     },
+  };
+};
+
+// The citations of these books' footnotes from the answers saved in `dir`
+// before, sending nothing: each batch's by its request's key, or, its words
+// corrected since (see correct-ocr), the answer that matches it (see
+// matchingAnswer). A batch with neither has no citations, and is counted.
+export const savedBatchAnswers = (
+  books: BookPages[], options: BatchExtractionOptions,
+): { citationsOf: (bookId: string) => ExtractedCitations, unanswered: (bookId: string) => number } => {
+  const model     = options.model ?? DEFAULT_FOOTNOTES_MODEL;
+  const reasoning = options.reasoning ?? defaultReasoning(model);
+  const saved     = readLines<SavedAnswer>(path.join(options.dir, 'answers.jsonl')).filter((a) => a.result !== null);
+  const byKey     = new Map(saved.map((a) => [a.key, a.result!]));
+  const results   = saved.map((a) => a.result!);
+
+  const answered = new Map(books.map(({ bookId, pages }) => [bookId, footnoteBatches(pages).map((batch) => {
+    const { messages, format } = footnoteBatchRequest(bookId, batch, options.examples);
+    const key                  = requestKey(chatRequestBody(messages, format, model, reasoning, MAX_TOKENS));
+    const result               = byKey.get(key) ?? matchingAnswer(batch, results);
+    return result === undefined ? undefined : answeredBatch(bookId, batch, result);
+  })]));
+
+  return {
+    citationsOf: (bookId) => ({
+      citations:   (answered.get(bookId) ?? []).flatMap((a) => a?.citations ?? []),
+      failedPages: [],
+    }),
+    unanswered: (bookId) => (answered.get(bookId) ?? []).filter((a) => a === undefined).length,
   };
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  correctedHtml, countWords, editDistance, emptyCounts, ocrModel, type WordCounts,
+  correctedHtml, countWords, editDistance, emptyCounts, isVernacular, ocrModel, type WordCounts,
 } from './ocr_correction.ts';
 
 // Counts of a text repeated
@@ -73,6 +73,8 @@ describe('correctedHtml', () => {
   it('keeps words in capitals, touching digits, and abbreviations', () => {
     expect(fixed('cod. NEE et')).toBe('cod. NEE et');
     expect(fixed('nee2 et')).toBe('nee2 et');
+    expect(fixed('quod ha- nee')).toBe('quod ha- nee');
+    expect(fixed('quod ha-<br/>nee')).toBe('quod ha-<br/>nee');
     expect(fixed('haec dici sed')).toBe('haec dicit sed');
     expect(fixed('haec dici. sed')).toBe('haec dici. sed');
   });
@@ -109,5 +111,16 @@ describe('correctedHtml with a dictionary\'s forms', () => {
 
   it('capitalizes the "I" of a name read as "l"', () => {
     expect(correctedHtml(named, 'in nomine lesu').html).toBe('in nomine Iesu');
+  });
+});
+
+describe('isVernacular', () => {
+  it('tells an Italian or French page from a Latin one', () => {
+    expect(isVernacular('Che cosa è la Dottrina cristiana? È quella che ci insegna la strada del '
+      + 'Paradiso, e la volontà di Dio nella vita.')).toBe(true);
+    expect(isVernacular('Les sacrements sont des signes de la grâce, pour la vie dans cette Église.'))
+      .toBe(true);
+    expect(isVernacular('Quaeritur an libri sacri sint verbum Dei; et dicimus quod sunt, quia Deus '
+      + 'est auctor eorum, ut docet Ecclesia in concilio Tridentino.')).toBe(false);
   });
 });

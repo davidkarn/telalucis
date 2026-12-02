@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   answeredBatch, answeredFootnotes, batchCitations, batchHtml, FOOTNOTE_BATCH_FORMAT, footnoteBatches, hasCitableFootnotes,
-  MAX_BATCH_CHARS, MAX_BATCH_PAGES, missedPages, retryBatches,
+  MAX_BATCH_CHARS, MAX_BATCH_PAGES, matchingAnswer, missedPages, retryBatches,
 } from './footnote_batches.ts';
 import { footnotesPrompt, withoutInsights } from './footnote_extraction.ts';
 import type { SuryaPage } from '../types.ts';
@@ -175,5 +175,21 @@ describe('answeredFootnotes', () => {
   it('is no footnotes for an answer without any', () => {
     expect(answeredFootnotes(null)).toEqual({ footnotes: [] });
     expect(answeredFootnotes({ footnotes: 'none' })).toEqual({ footnotes: [] });
+  });
+});
+
+describe('matchingAnswer', () => {
+  const answer = (pageNumber: number, raw: string) => ({
+    footnotes: [{
+      page: pageNumber, identifier: '1',
+      citations: [{ author: '', title: '', collection: null, issue: null, location: '', raw, locationsCited: [] }],
+    }],
+  }) as never;
+
+  it('finds the answer on the batch\'s pages whose citations its footnotes have, a word corrected since', () => {
+    const batch = [page(4, '<sup>1</sup> S. Augustinus, De Trinitate, lib. XII, c. 7.')];
+    const read  = answer(4, 'S. Augnstinus, De Trinitate, lib. XII, c. 7.');
+    expect(matchingAnswer(batch, [answer(5, 'S. Augnstinus, De Trinitate, lib. XII, c. 7.'), read])).toBe(read);
+    expect(matchingAnswer(batch, [answer(4, 'Aristoteles, II Physic., text. 4.')])).toBeUndefined();
   });
 });

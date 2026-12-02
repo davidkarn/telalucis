@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import {
-  NO_LEXICON, correctedHtml, emptyCounts, ocrModel, type OcrChange,
+  NO_LEXICON, correctedHtml, emptyCounts, isVernacular, ocrModel, type OcrChange,
 } from '../../core/ocr_correction.ts';
 import type { SuryaPage } from '../../core/book_pages.ts';
 import {
@@ -100,7 +100,11 @@ export class CorrectOcrCommand extends CommandRunner {
       let changed            = 0;
       let words              = 0;
 
-      for (const page of pages) {
+      // a page in Italian or French isn't corrected by Latin's words
+      const latin = pages.filter((page) => !isVernacular(page.blocks.map((b) => b.html ?? '').join(' ')));
+      console.log(`${ file }: ${ pages.length - latin.length } pages not Latin, left as read`);
+
+      for (const page of latin) {
         for (const block of page.blocks) {
           const { html, changes } = correctedHtml(model, block.html ?? '');
           block.html              = html;

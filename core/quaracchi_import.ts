@@ -17,7 +17,8 @@ const log = (...data: unknown[]): AppAction => ({ cmd: 'log', data });
 
 const succeeded = (results: ActionResultsTbl, id: string) => results[id]?.success === true;
 
-// extracted: null to keep the citations saved before (not extracted again)
+// extracted: null to save no citations (saving the pages deletes those of
+// their footnotes before: see --reuse-answers)
 export const importQuaracchiWorkActions = (
   work: QuaracchiWork, pages: Page[], places: { pageNumber: number, parts: CitationPart[] }[],
   names: PartName[], extracted: ExtractedCitations | null,
@@ -38,7 +39,13 @@ export const importQuaracchiWorkActions = (
         model:  'Books',
         act:    'saveBook',
         params: [
-          { id: work.id, title: work.title, author: work.author ?? BONAVENTURE, url: archiveUrl(work), language: 'la' },
+          {
+            id:       work.id,
+            title:    work.title,
+            author:   work.author ?? BONAVENTURE,
+            url:      archiveUrl(work) ?? null,
+            language: work.language ?? 'la',
+          },
           pages,
         ],
       },

@@ -25,7 +25,8 @@
 // 5. if it cites St. Bonaventure in the Quaracchi edition, by its volume and
 //    page or a place in the Commentary on the Sentences, is pointed at the
 //    work there (see core/bonaventure_citations.ts); and St. Albert's, in
-//    Borgnet's, likewise (see core/albert_citations.ts);
+//    Borgnet's, likewise (see core/albert_citations.ts), and St. Robert
+//    Bellarmine's, in the Naples edition (see core/bellarmine_citations.ts);
 // 6. if it cites the Sentences (Peter Lombard, "the Master": see
 //    core/scholastic_epithets.ts), has its place read again, in a
 //    commentary on them from the distinction it comments on where the place
@@ -55,6 +56,8 @@ import { SUMMA_BOOK_ID, type CitationPart } from './summa_thml.ts';
 import { bonaventurePlace } from './bonaventure_citations.ts';
 import { albertPlace } from './albert_citations.ts';
 import { ALBERT_WORKS } from './albert_works.ts';
+import { bellarminePlace, bellarmineWorkNamed } from './bellarmine_citations.ts';
+import { BELLARMINE_WORKS } from './bellarmine_works.ts';
 import {
   AQUINAS_SENTENCES_ID, aquinasSentencesPlaces, isAquinasSentencesCitation,
 } from './aquinas_sentences_citations.ts';
@@ -156,12 +159,13 @@ export const relinkPlan = (
   const aliases          = ALIAS_WORKS.filter((w) => linking.has(w.bookId) && (pages.get(w.bookId) ?? []).length > 0);
   const works            = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
   const albertWorks      = ALBERT_WORKS.filter((w) => linking.has(w.id));
+  const bellarmineWorks  = BELLARMINE_WORKS.filter((w) => linking.has(w.id));
   const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
   const aquinasSentences = linking.has(AQUINAS_SENTENCES_ID);
   // the commentaries on the Sentences, whose pages say what they comment on
   const commentaries = new Set([
     ...SENTENCES_COMMENTARIES, ...QUARACCHI_WORKS.filter((w) => w.places.kind === 'sentences').map((w) => w.id),
-    ...ALBERT_WORKS.map((w) => w.id),
+    ...ALBERT_WORKS.filter((w) => w.places.kind === 'borgnet-sentences').map((w) => w.id),
   ]);
   // the book and distinction a citation's footnote is on, in a commentary
   const commentedOn  = (c: RelinkCitation) => (
@@ -184,6 +188,15 @@ export const relinkPlan = (
     const found = albertWorks.length === 0
       ? undefined
       : albertPlace(c, albertWorks, (id) => pages.get(id) ?? [], commentedOn(c));
+    return found?.bookId === c.source_book_id ? undefined : found;
+  };
+
+  // a citation of St. Robert Bellarmine's works in the Naples edition (see
+  // core/bellarmine_citations.ts)
+  const bellarmine = (c: RelinkCitation) => {
+    const found = bellarmineWorks.length === 0
+      ? undefined
+      : bellarminePlace(c, bellarmineWorks, (id) => pages.get(id) ?? []);
     return found?.bookId === c.source_book_id ? undefined : found;
   };
 
@@ -274,6 +287,18 @@ export const relinkPlan = (
       located.set(bookId, [
         ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
       ]);
+    }
+    else if (bellarmine(c) !== undefined) {
+      const { bookId, places } = bellarmine(c)!;
+      const raw                = c.location || c.raw;
+      located.set(bookId, [
+        ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
+      ]);
+    }
+    else if (bellarmineWorkNamed(c, bellarmineWorks) !== undefined
+      && bellarmineWorkNamed(c, bellarmineWorks) !== c.source_book_id) {
+      // Bellarmine's work, though no place in it read
+      unread.push({ citationId: c.id, bookId: bellarmineWorkNamed(c, bellarmineWorks)! });
     }
     else if (work !== undefined && work.bookId !== c.source_book_id) {
       const groups = aliasPlaces(c, work, pages);

@@ -15,7 +15,8 @@
 // core/book_pages.ts), so a page whose head was misread is numbered all the
 // same. Pure functions.
 import type { Page, SuryaPage } from '../types.ts';
-import type { DivisionType } from './quaracchi_divisions.ts';
+import type { DivisionOptions, DivisionType } from './quaracchi_divisions.ts';
+import type { CitationPart } from './summa_thml.ts';
 
 export const BONAVENTURE = 'Bonaventure, Saint, Cardinal, ca. 1217-1274';
 
@@ -33,7 +34,7 @@ export const quaracchiVolume = (volume: string): string => (
 // volume there was scanned otherwise (Borgnet's Albert, see
 // core/albert_works.ts)
 export type QuaracchiScans = {
-  results: string, archive: string, firstScan: number, lastScan: number, offset?: number,
+  results: string, archive?: string, firstScan: number, lastScan: number, offset?: number,
   archiveOffset?: number,
 };
 
@@ -42,7 +43,9 @@ export type QuaracchiScans = {
 // outermost first (see core/quaracchi_divisions.ts), or by page only
 export type QuaracchiPlaces =
   | { kind: 'sentences', book: number }
-  | { kind: 'divisions', levels: DivisionType[] }
+  // (prefix: the parts before its divisions in every place, a volume's part
+  // of a Summa; options: see core/quaracchi_divisions.ts)
+  | { kind: 'divisions', levels: DivisionType[], prefix?: CitationPart[], options?: DivisionOptions }
   | { kind: 'pages' }
   // a volume of Albert's Commentary on the Sentences (core/borgnet_sentences.ts)
   | { kind: 'borgnet-sentences', book: number };
@@ -52,6 +55,8 @@ export type QuaracchiWork = {
   title: string,
   // its author, when not Bonaventure (BONAVENTURE)
   author?: string,
+  // its language, when not Latin ("it": Bellarmine's catechism)
+  language?: string,
   // the volume, as cited ("I. 643b")
   volume: number,
   scans: QuaracchiScans[],
@@ -351,12 +356,19 @@ export const withFootnotes = (page: SuryaPage): SuryaPage => {
 
 // Where a work is on archive.org: its first page there (from which its other
 // pages follow on, see web/src/core/source_link.ts), when its scans are all
-// one item's; else a search for its items
-export const archiveUrl = (work: QuaracchiWork): string => {
-  const items = [...new Set(work.scans.map((s) => s.archive))];
-  return items.length === 1
-    ? `https://archive.org/details/${ items[0] }/page/n${ work.scans[0]!.firstScan - 1 + (work.scans[0]!.archiveOffset ?? 0) }`
-    : `https://archive.org/search?query=${ items.map((i) => `identifier%3A${ i }`).join('+OR+') }`;
+// one item's; else a search for its items; nowhere, when it isn't there (a
+// volume scanned elsewhere: Bellarmine's, see core/bellarmine_works.ts)
+export const archiveUrl = (work: QuaracchiWork): string | undefined => {
+  const items = [...new Set(work.scans.flatMap((s) => (s.archive === undefined ? [] : [s.archive])))];
+  if (items.length === 0) {
+    return undefined;
+  }
+  else if (items.length === 1) {
+    return `https://archive.org/details/${ items[0] }/page/n${ work.scans[0]!.firstScan - 1 + (work.scans[0]!.archiveOffset ?? 0) }`;
+  }
+  else {
+    return `https://archive.org/search?query=${ items.map((i) => `identifier%3A${ i }`).join('+OR+') }`;
+  }
 };
 
 // The work a volume's page (as numbered) is in, of these works

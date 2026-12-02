@@ -263,9 +263,10 @@ export const withNotesRead = (page: SuryaPage, notes: NoteRead[]): SuryaPage => 
 };
 
 // A quaestiuncula's heading (as withoutMarginNotes makes it), and the
-// heading of an article, which they're numbered within
+// heading of an article (or distinction, question, member, particula),
+// which they're numbered within
 const QUAESTIUNCULA_HEADING = /^<h4>Quæstiuncula(?: (\d+))?\.<\/h4>$/;
-const ARTICLE               = /^(?:ARTICULUS|DISTINCTIO)\b/;
+const ARTICLE               = /^(?:ARTICULUS|DISTINCTIO|MEMBRUM|PARTICULA|QU(?:Æ|AE)STIO)\b/;
 
 // A work's pages (in order), the quaestiunculae's headings numbered: as read,
 // when it's the next one or a little past it (one between unread), else

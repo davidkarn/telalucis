@@ -228,3 +228,36 @@ export const answeredBatch = <P extends SuryaPage>(bookId: string, batch: P[], a
     retry: retryBatches(batch, missed) as P[][],
   };
 };
+
+// A saved answer for a batch whose request has changed since it was answered
+// (its footnotes' words corrected: see correct-ocr), so that its request's
+// key no longer finds it: the one of the answers whose footnotes are all on
+// the batch's pages and whose citations' texts are nearly all in its
+// footnotes (MATCHED; their words read roughly, a corrected letter aside);
+// none when no answer, or more than one, is.
+const MATCHED = 0.8;
+
+const letters = (html: string): string => (
+  strip_tags(html).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '')
+);
+
+// Whether a citation's text is in a batch's footnotes': two of its
+// beginning, middle and end (eight letters each), or all of a short one
+const inFootnotes = (raw: string, footnotes: string): boolean => {
+  const text = letters(raw);
+  const half = Math.floor(text.length / 2);
+  return text.length < 8
+    ? footnotes.includes(text)
+    : [text.slice(0, 8), text.slice(half, half + 8), text.slice(-8)].filter((p) => footnotes.includes(p)).length >= 2;
+};
+
+export const matchingAnswer = (batch: FootnotePage[], answers: BatchFootnotes[]): BatchFootnotes | undefined => {
+  const pages     = new Set(batch.map((p) => p.page));
+  const footnotes = letters(batch.flatMap((p) => p.blocks.filter((b) => b.label === 'Footnote').map((b) => b.html)).join(' '));
+  const matching  = answers.filter((a) => {
+    const raws = a.footnotes.flatMap((f) => f.citations.map((c) => c.raw));
+    return a.footnotes.length > 0 && a.footnotes.every((f) => pages.has(f.page)) && raws.length > 0
+      && raws.filter((raw) => inFootnotes(raw, footnotes)).length >= MATCHED * raws.length;
+  });
+  return matching.length === 1 ? matching[0] : undefined;
+};
