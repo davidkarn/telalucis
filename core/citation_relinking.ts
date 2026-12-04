@@ -27,6 +27,8 @@
 //    work there (see core/bonaventure_citations.ts); and St. Albert's, in
 //    Borgnet's, likewise (see core/albert_citations.ts), and St. Robert
 //    Bellarmine's, in the Naples edition (see core/bellarmine_citations.ts);
+//    John of St. Thomas's, by part, question, disputation, article and
+//    paragraph, or Vivès's tome and page (see core/poinsot_citations.ts),
 //    and St. Alphonsus's, by book and paragraph number (see
 //    core/liguori_citations.ts: his work, without a place, when none is read);
 // 5a. if it cites the Patrologia Latina by volume and column, is pointed at
@@ -64,6 +66,7 @@ import { ALBERT_WORKS } from './albert_works.ts';
 import { bellarminePlace, bellarmineWorkNamed } from './bellarmine_citations.ts';
 import { BELLARMINE_WORKS } from './bellarmine_works.ts';
 import { liguoriPlaces, liguoriWork } from './liguori_citations.ts';
+import { poinsotPlaces, poinsotWork } from './poinsot_citations.ts';
 import { patrologiaPlace, type CollectedWork } from './patrologia_citations.ts';
 import {
   AQUINAS_SENTENCES_ID, aquinasSentencesPlaces, isAquinasSentencesCitation,
@@ -166,6 +169,14 @@ const samePlace = (parts: CitationPart[], place: CitationPart[]): boolean => (
   parts.length === place.length && parts.every((p, i) => p.type === place[i]!.type && p.value === place[i]!.value)
 );
 
+// Whether a page's place row is among a group's parts, as model/cited_pages.ts
+// matches them: its first part the group's first, each of its parts one of
+// the group's
+const rowInGroup = (parts: CitationPart[], group: CitationPart[]): boolean => (
+  parts.length > 0 && parts[0]!.type === group[0]?.type && parts[0]!.value === group[0]?.value
+  && parts.every((p) => group.some((g) => g.type === p.type && g.value === p.value))
+);
+
 export const relinkPlan = (
   citations: RelinkCitation[], books: Book[], pages: WorkPages,
   bibleGroups: Map<string, CitationPart[][]> = new Map(), collected: CollectedWork[] = [],
@@ -178,6 +189,7 @@ export const relinkPlan = (
   const albertWorks      = ALBERT_WORKS.filter((w) => linking.has(w.id));
   const bellarmineWorks  = BELLARMINE_WORKS.filter((w) => linking.has(w.id));
   const liguoriHeld      = new Set([...linking].filter((id) => id.startsWith('liguori-')));
+  const poinsotHeld      = new Set([...linking].filter((id) => id.startsWith('poinsot-')));
   const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
   const aquinasSentences = linking.has(AQUINAS_SENTENCES_ID);
   // the commentaries on the Sentences, whose pages say what they comment on
@@ -231,6 +243,12 @@ export const relinkPlan = (
   // a citation of St. Alphonsus's works (see core/liguori_citations.ts)
   const liguori = (c: RelinkCitation) => {
     const found = liguoriHeld.size === 0 ? undefined : liguoriWork(c, liguoriHeld);
+    return found === c.source_book_id ? undefined : found;
+  };
+
+  // a citation of John of St. Thomas's works (see core/poinsot_citations.ts)
+  const poinsot = (c: RelinkCitation) => {
+    const found = poinsotHeld.size === 0 ? undefined : poinsotWork(c, poinsotHeld);
     return found === c.source_book_id ? undefined : found;
   };
 
@@ -340,6 +358,26 @@ export const relinkPlan = (
       && bellarmineWorkNamed(c, bellarmineWorks) !== c.source_book_id) {
       // Bellarmine's work, though no place in it read
       unread.push({ citationId: c.id, bookId: bellarmineWorkNamed(c, bellarmineWorks)! });
+    }
+    else if (poinsot(c) !== undefined) {
+      const bookId = poinsot(c)!;
+      const raw    = c.location || c.raw;
+      const onPages = poinsotPlaces(c, bookId)
+        .filter((place) => (pages.get(bookId) ?? []).some((p) => rowInGroup(p.parts, place)));
+      // a place in more than one part (its part not said, see poinsotPlaces)
+      // is none
+      const inParts = new Set(onPages.filter((g) => g[0]?.type === 'part').map((g) => g[0]!.value));
+      const groups  = onPages
+        .filter((g) => inParts.size <= 1 || g[0]?.type !== 'part')
+        .map((parts) => ({ raw, parts }));
+
+      if (groups.length > 0) {
+        located.set(bookId, [...(located.get(bookId) ?? []), { id: c.id, groups }]);
+      }
+      else {
+        // his work, though no place on a page of it read
+        unread.push({ citationId: c.id, bookId });
+      }
     }
     else if (liguori(c) !== undefined) {
       const bookId = liguori(c)!;

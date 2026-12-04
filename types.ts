@@ -71,6 +71,8 @@ export type CitationLocation = {
      // St. Albert's quaestiunculae (Commentary on the Sentences), and his
      // Summae's members and particulae, and his commentaries' treatises
      | 'quaestiuncula' | 'member' | 'particula' | 'treatise'
+     // John of St. Thomas's disputations (Cursus Theologicus)
+     | 'disputation'
   ),
   values: number[]
 };

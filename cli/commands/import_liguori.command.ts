@@ -33,14 +33,10 @@ import {
   LIGUORI, LIGUORI_DIR, LIGUORI_WORKS, liguoriVolume, type LiguoriWork,
 } from '../../core/liguori_works.ts';
 import type { PlacedCitation } from '../../core/footnote_extraction.ts';
-import {
-  citationExcerpts, excerptCitations, excerptMessages, excerptRequests, EXCERPTS_FORMAT, halves,
-  type Excerpt, type ExcerptAnswer,
-} from '../../core/liguori_excerpts.ts';
+import { LIGUORI_PROFILE } from '../../core/liguori_excerpts.ts';
 import { linkUnlinkedCitations, relinkSummary } from '../../lib/citation_relinking.ts';
-import { DEFAULT_FOOTNOTES_MODEL, defaultReasoning } from '../../lib/footnote_citations.ts';
-import { answerInBatches, requestKey } from '../../lib/json_batches.ts';
-import { chatRequestBody } from '../../lib/open_router.ts';
+import { DEFAULT_FOOTNOTES_MODEL } from '../../lib/footnote_citations.ts';
+import { extractInlineCitations } from '../../lib/inline_citations.ts';
 import { suryaBook } from '../../lib/ocr_correction.ts';
 
 type Options = {
@@ -51,11 +47,7 @@ type Options = {
 // Where the answers of the citations' requests are kept (see answerInBatches)
 const CITATIONS_DIR = 'output/citation_batches/liguori';
 
-// A request's answer limit, thinking included
-const EXCERPT_MAX_TOKENS = 24000;
 
-// How many times the requests that failed are asked again, in halves
-const RETRY_ROUNDS = 2;
 
 const log = (...data: unknown[]): AppAction => ({ cmd: 'log', data });
 
@@ -174,42 +166,15 @@ export class ImportLiguoriCommand extends CommandRunner {
   private async citations(
     read: { work: LiguoriWork, all: Section[] }[], options: Options,
   ): Promise<Map<string, PlacedCitation[]>> {
-    const model = options.citationsModel ?? DEFAULT_FOOTNOTES_MODEL;
-    const ask   = (work: LiguoriWork, batch: Excerpt[]) => ({
-      work,
-      batch,
-      body: chatRequestBody(excerptMessages(batch), EXCERPTS_FORMAT, model, defaultReasoning(model), EXCERPT_MAX_TOKENS),
-    });
-    let asks = read.flatMap(({ work, all }) => {
+    const books = read.map(({ work, all }) => {
       const { pages } = sectionPages(all, work.byBook);
-      const inBook    = pages.filter((_, i) => options.book === undefined || all[i]!.book === options.book);
-      return excerptRequests(citationExcerpts(inBook)).map((batch) => ask(work, batch));
+      return { id: work.id, pages: pages.filter((_, i) => options.book === undefined || all[i]!.book === options.book) };
     });
-
-    console.log(`${ asks.reduce((n, a) => n + a.batch.length, 0) } excerpts with citations, in ${ asks.length } requests`);
-    if (options.dryRun === true) {
-      return new Map();
-    }
-
-    // each round's failures (most answers cut off at their limit) asked
-    // again in halves
-    const cited = new Map<string, PlacedCitation[]>();
-    for (let round = 0; round <= RETRY_ROUNDS && asks.length > 0; round++) {
-      const answers = await answerInBatches<ExcerptAnswer>(asks.map((a) => a.body), { dir: CITATIONS_DIR, model });
-      const failed  = asks.filter((a) => (answers.get(requestKey(a.body)) ?? null) === null);
-      for (const a of asks) {
-        const answer = answers.get(requestKey(a.body)) ?? null;
-        cited.set(a.work.id, [
-          ...(cited.get(a.work.id) ?? []),
-          ...(answer === null ? [] : excerptCitations(a.work.id, a.batch, answer)),
-        ]);
-      }
-      console.log(`round ${ round + 1 }: ${ failed.length } requests failed`
-        + (round < RETRY_ROUNDS && failed.length > 0 ? ', asking again in halves' : ''));
-      asks = round < RETRY_ROUNDS ? failed.flatMap((a) => halves(a.batch).map((h) => ask(a.work, h))) : [];
-    }
-    console.log(`${ [...cited.values()].flat().length } citations read`);
-    return cited;
+    return extractInlineCitations(books, LIGUORI_PROFILE, {
+      dir: CITATIONS_DIR,
+      ...(options.citationsModel === undefined ? {} : { model: options.citationsModel }),
+      ...(options.dryRun === true ? { dryRun: true } : {}),
+    });
   }
 
   // Save the work: its book, its sections as pages, their places and names,

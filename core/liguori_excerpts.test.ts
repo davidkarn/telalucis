@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { citationExcerpts, excerptCitations, excerptRequests, fullName, type Excerpt } from './liguori_excerpts.ts';
+import { excerptCitations, excerptRequests, type Excerpt } from './inline_citations.ts';
+import { citationExcerpts, fullName } from './liguori_excerpts.ts';
 
 const page = (pageNumber: number, ...htmls: string[]) => ({
   pageNumber,
@@ -43,7 +44,7 @@ describe('excerptCitations', () => {
     };
     const got = excerptCitations('liguori-theologia-moralis', excerpts, {
       excerpts: [{ id: '3.1.0', citations: [citation] }, { id: '9.9.9', citations: [citation] }],
-    });
+    }, fullName);
 
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({

@@ -41,6 +41,9 @@ export interface BookPagesToCitationsTable {
   citation_part_7_value: number|null,
   citation_part_8_type: string|null,
   citation_part_8_value: number|null,
+  // the edition whose numbering the parts are, or null (see
+  // migrations/0047_page_citation_editions.ts)
+  edition: ColumnType<string | null, string | null | undefined, string | null>,
 }
 
 export interface PagesTable {

@@ -20,13 +20,13 @@ export const findPageLabels = (db: Kysely<Database>, bookId: string) => (
 );
 
 const toRow = (
-  bookId: string, pageNumber: number, parts: CitationPart[]
+  bookId: string, pageNumber: number, parts: CitationPart[], edition: string | null = null,
 ): Insertable<BookPagesToCitationsTable> => {
   if (!parts.length || parts.length > MAX_PARTS) {
     throw new Error(`page ${ pageNumber }: a citation has 1 to ${ MAX_PARTS } parts, not ${ parts.length }`);
   }
   else {
-    const row: Record<string, string | number | null> = { book_id: bookId, page_number: pageNumber };
+    const row: Record<string, string | number | null> = { book_id: bookId, page_number: pageNumber, edition };
     for (let n = 1; n <= MAX_PARTS; n++) {
       row[`citation_part_${ n }_type`]  = parts[n - 1]?.type ?? null;
       row[`citation_part_${ n }_value`] = parts[n - 1]?.value ?? null;
@@ -35,12 +35,15 @@ const toRow = (
   }
 };
 
-// Replace a book's page citations with these, in one transaction, clearing the cached counts of
+// Replace a book's page citations with these (each of an edition's
+// numbering, when the book is cited by more than one's: see
+// migrations/0047_page_citation_editions.ts), in one transaction, clearing the cached counts of
 // pages' citations (counted by these). Returns how many were saved.
 export const replacePageCitations = (
-  db: Kysely<Database>, bookId: string, pages: { pageNumber: number, parts: CitationPart[] }[]
+  db: Kysely<Database>, bookId: string,
+  pages: { pageNumber: number, parts: CitationPart[], edition?: string | null }[],
 ) => db.transaction().execute(async(trx) => {
-  const rows = pages.map((p) => toRow(bookId, p.pageNumber, p.parts));
+  const rows = pages.map((p) => toRow(bookId, p.pageNumber, p.parts, p.edition ?? null));
 
   await trx.deleteFrom('book_pages_to_citations').where('book_id', '=', bookId).execute();
   for (let i = 0; i < rows.length; i += CHUNK) {
@@ -55,7 +58,7 @@ export const replacePageCitations = (
 // core/contents.ts and core/volumes.ts); empty when the book has no rows
 export const findCitedPages = async(
   db: Kysely<Database>, bookId: string
-): Promise<{ pageId: number, parts: CitationPart[] }[]> => {
+): Promise<{ pageId: number, parts: CitationPart[], edition: string | null }[]> => {
   const rows = await db.selectFrom('book_pages_to_citations')
     .selectAll()
     .where('book_id', '=', bookId)
@@ -73,7 +76,7 @@ export const findCitedPages = async(
         parts.push({ type, value });
       }
     }
-    return { pageId: row.page_number, parts };
+    return { pageId: row.page_number, parts, edition: row.edition };
   });
 };
 
