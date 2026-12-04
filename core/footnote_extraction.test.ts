@@ -196,6 +196,12 @@ describe('footnoteBlockFor', () => {
     expect(footnoteBlockFor(blocks, '*')?.id).toBe('c');
   });
 
+  it('finds a marker in parentheses, as Migne numbers his notes', () => {
+    const notes = [{ id: 'e', html: '<p>(1) Guillelmus Malmes. lib. III</p>' }, { id: 'f', html: '<p>(12) Leg. quod.</p>' }];
+    expect(footnoteBlockFor(notes, '1')?.id).toBe('e');
+    expect(footnoteBlockFor(notes, '12')?.id).toBe('f');
+  });
+
   it('finds a symbol run into the text of its footnote, but not a number', () => {
     const run = [{ id: 'd', html: '<p>*Abelard when treating of creation.</p>' },
                  { id: 'e', html: '<p>†Contra Maxim. 2, 10.</p><p>12Pohle.</p>' }];

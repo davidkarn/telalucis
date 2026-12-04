@@ -24,6 +24,8 @@ import { ClassifyCategoriesCommand } from './commands/classify_categories.comman
 import { PageViewsCommand } from './commands/page_views.command.ts';
 import { CorrectOcrCommand } from './commands/correct_ocr.command.ts';
 import { ImportQuaracchiCommand } from './commands/import_quaracchi.command.ts';
+import { ImportPatrologiaCommand } from './commands/import_patrologia.command.ts';
+import { ImportLiguoriCommand } from './commands/import_liguori.command.ts';
 import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.command.ts';
 import { ImportLatinDictionaryCommand } from './commands/import_latin_dictionary.command.ts';
 import { DetectBookLanguagesCommand } from './commands/detect_book_languages.command.ts';
@@ -55,6 +57,8 @@ import { DetectBookLanguagesCommand } from './commands/detect_book_languages.com
     PageViewsCommand,
     CorrectOcrCommand,
     ImportQuaracchiCommand,
+    ImportPatrologiaCommand,
+    ImportLiguoriCommand,
     ImportAquinasLatinCommand,
     ImportLatinDictionaryCommand,
     DetectBookLanguagesCommand,

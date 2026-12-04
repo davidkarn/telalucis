@@ -2477,6 +2477,23 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/JournalIssueSummary'
+        collection:
+          description: >-
+            the collection of works the book is printed in ("Patrologia Latina"), with its first
+            and last volumes there; null for none (GET /books/{bookId} only)
+          nullable: true
+          type: object
+          required:
+            - name
+            - firstVolume
+            - lastVolume
+          properties:
+            name:
+              type: string
+            firstVolume:
+              type: number
+            lastVolume:
+              type: number
         volume:
           description: the volume opened (GET /books/{bookId} only)
           type: number

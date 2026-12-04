@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  correctedHtml, countWords, editDistance, emptyCounts, isVernacular, ocrModel, type WordCounts,
+  correctedHtml, countWords, editDistance, emptyCounts, isVernacular, keptWords, ocrModel,
+  type WordCounts,
 } from './ocr_correction.ts';
 
 // Counts of a text repeated
@@ -122,5 +123,15 @@ describe('isVernacular', () => {
       .toBe(true);
     expect(isVernacular('Quaeritur an libri sacri sint verbum Dei; et dicimus quod sunt, quia Deus '
       + 'est auctor eorum, ut docet Ecclesia in concilio Tridentino.')).toBe(false);
+  });
+});
+
+describe('keptWords', () => {
+  it('keeps forms, short Latin words and medieval spellings of common words, not misreads', () => {
+    const texts = emptyCounts();
+    countWords(texts, `${ 'haec '.repeat(25) }hec precessit ${ 'praecessit '.repeat(25) }el it robis`);
+    const kept  = keptWords({ words: new Set(['praecessit', 'haec', 'nobis', 'robis', 'vittae']), names: new Set() }, texts);
+    expect(['hec', 'precessit', 'uittae', 'en'].every((w) => kept.has(w))).toBe(true);
+    expect(['el', 'it', 'robis'].some((w) => kept.has(w))).toBe(false);
   });
 });

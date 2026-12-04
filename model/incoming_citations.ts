@@ -34,6 +34,7 @@ export const findAllCitations = (db: Kysely<Database>) => (
     .select([
       'citations.id', 'citations.source_book_id', 'citations.source_footnote_page', 'citations.author',
       'citations.title', 'citations.location', 'citations.raw', 'citations.reference_book_id',
+      'citations.collection', 'citations.issue',
     ])
     .orderBy('citations.source_book_id')
     .orderBy('citations.source_footnote_page')

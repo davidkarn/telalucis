@@ -13,9 +13,14 @@ const volumeKey = (part: CitationPart) => part.type + '\u0000' + part.value;
 // cited pages. A page is in the volume of each of its citations' first parts, so a page where one
 // volume ends and the next starts is in both. A page with no citations is in the volume before
 // it, or in the first volume when it comes before every cited page. [] when no page is cited.
+// A book whose pages are cited by the volume they're printed in (a work of a collection, cited
+// [volume 183, page 1001]: see core/patrologia_works.ts) is in those volumes only, not in its
+// parts (its books, chapters, letters) besides.
 export const volumesOf = (
-  pageIds: number[], citedPages: { pageId: number, parts: CitationPart[] }[]
+  pageIds: number[], cited: { pageId: number, parts: CitationPart[] }[]
 ): Volume[] => {
+  const byVolume    = cited.some((p) => p.parts[0]?.type === 'volume');
+  const citedPages  = byVolume ? cited.filter((p) => p.parts[0]?.type === 'volume') : cited;
   const partsByPage = new Map<number, CitationPart[]>();
   for (const page of citedPages) {
     const first = page.parts[0];

@@ -6,8 +6,11 @@
 // results.uncorrected.json beside it, and corrected from that again when run
 // again; its corrections are listed in corrections.tsv beside it (page, the
 // word read, the word now).
-//   npm run cli -- correct-ocr <results.json or its folder>... [--reference <folder>]
+//   npm run cli -- correct-ocr <results.json or its folder>... [--reference <folder>] [--keep-forms]
 //     [--forms <file>] [--dry-run] [--show <count>]
+// --keep-forms: correct no word that is a Latin form or a medieval spelling of
+// one (see keptWords: for the Patrologia Latina, where correcting them by
+// their context turned "hec" into "hoc", "precessit" into "processit").
 // --reference: the Opera Omnia mirror (../AquinasOperaOmnia). --forms: Latin
 // words in all their forms, from Wiktionary, which aren't corrected though
 // neither text has them ("lapsurus", "nanus"; the learnlatin project's
@@ -18,14 +21,14 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import {
-  NO_LEXICON, correctedHtml, emptyCounts, isVernacular, ocrModel, type OcrChange,
+  NO_LEXICON, correctedHtml, emptyCounts, isVernacular, keptWords, ocrModel, type OcrChange,
 } from '../../core/ocr_correction.ts';
 import type { SuryaPage } from '../../core/book_pages.ts';
 import {
   AQUINAS_DIR, LATIN_FORMS, countPages, latinForms, latinReference, suryaBook,
 } from '../../lib/ocr_correction.ts';
 
-type Options = { reference?: string, forms?: string, dryRun?: boolean, show?: number };
+type Options = { reference?: string, forms?: string, dryRun?: boolean, show?: number, keepForms?: boolean };
 
 const ORIGINAL = 'results.uncorrected.json';
 
@@ -48,6 +51,11 @@ export class CorrectOcrCommand extends CommandRunner {
   @Option({ flags: '--forms <file>', description: `Latin words' forms, from Wiktionary (${ LATIN_FORMS })` })
   parseForms(value: string): string {
     return value;
+  }
+
+  @Option({ flags: '--keep-forms', description: 'correct no word that is a Latin form, or a medieval spelling of one' })
+  parseKeepForms(): boolean {
+    return true;
   }
 
   @Option({ flags: '--dry-run', description: 'write nothing' })
@@ -93,6 +101,10 @@ export class CorrectOcrCommand extends CommandRunner {
       : `No Latin forms at ${ formsFile }: correcting without them`);
 
     const model = ocrModel(reference, corpus, forms);
+    if (options.keepForms === true) {
+      model.kept = keptWords(forms, corpus);
+      console.log(`${ model.kept.size } words kept as read`);
+    }
     const all   = new Map<string, number>();
 
     for (const { file, json, name, pages } of books) {

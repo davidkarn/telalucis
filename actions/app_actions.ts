@@ -12,6 +12,7 @@ import { BookPagesToCitationsActions } from '../model/book_pages_to_citations.ts
 import { JournalActions } from '../model/journals.ts';
 import { CategoryActions } from '../model/categories.ts';
 import { BookPartNameActions } from '../model/book_part_names.ts';
+import { CollectionActions } from '../model/collections.ts';
 
 const modelActions = {
   QueuedBookImports:          QueuedBookImportsActions,
@@ -23,6 +24,7 @@ const modelActions = {
   CopyrightStatusChecks:      CopyrightStatusCheckActions,
   Categories:                 CategoryActions,
   BookPartNames:              BookPartNameActions,
+  Collections:                CollectionActions,
 };
 
 // A function's parameters after the first (the db the executor passes itself)

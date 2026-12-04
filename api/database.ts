@@ -11,6 +11,11 @@ export interface BooksTable {
   cover_photo_path: string | null,
   translator: string | null,      // who translated it, for a book read in translation
   journal_issue_id: string | null, // the journal issue it's an article in; null for a book
+  // the collection it's printed in (migrations/0046_create_collections.ts),
+  // and its first and last volumes there; null for none
+  collection_id: ColumnType<string | null, string | null | undefined, string | null>,
+  collection_first_volume: ColumnType<number | null, number | null | undefined, number | null>,
+  collection_last_volume: ColumnType<number | null, number | null | undefined, number | null>,
   // its text's ('en', 'la'); null when not known
   language: ColumnType<string | null, string | null | undefined, string | null>,
 }
@@ -233,6 +238,15 @@ export interface AlternateBookNamesTable {
 // Journals and their issues, whose articles are books (books.journal_issue_id)
 // (migrations/0027_create_journals.ts)
 export interface JournalsTable {
+  id: Generated<string>,          // bigserial
+  name: string,
+  created_at: Generated<Date>,
+  updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
+// Collections of works in numbered volumes ("Patrologia Latina"; see
+// migrations/0046_create_collections.ts)
+export interface CollectionsTable {
   id: Generated<string>,          // bigserial
   name: string,
   created_at: Generated<Date>,
@@ -471,6 +485,7 @@ export interface Database {
   alternate_book_names: AlternateBookNamesTable,
   journals: JournalsTable,
   journal_issues: JournalIssuesTable,
+  collections: CollectionsTable,
   category_groups: CategoryGroupsTable,
   categories: CategoriesTable,
   author_categories: AuthorCategoriesTable,

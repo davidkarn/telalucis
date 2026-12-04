@@ -298,6 +298,7 @@ export const BookPageView = ({
                 }),
               ),
               book.journalIssue !== null && __(JournalIssueLine, {issue: book.journalIssue}),
+              book.collection !== null && __(CollectionLine, {collection: book.collection}),
               __('div', {className: 'book-author'}, book.author),
               !sideColumn && bookLinks,
             ),
@@ -524,6 +525,14 @@ function JournalIssueLine({issue}: {issue: JournalIssueSummary}) {
       __(Link, {to: journalIssuePath(issue.journalId, issue.id)}, issueTitle(issue)),
     )
   );
+}
+
+// The collection a book is printed in, and its volumes: "Patrologia Latina 158-159"
+function CollectionLine({collection}: {collection: NonNullable<Book['collection']>}) {
+  const volumes = collection.firstVolume === collection.lastVolume
+    ? `${ collection.firstVolume }`
+    : `${ collection.firstVolume }–${ collection.lastVolume }`;
+  return __('div', {className: 'book-journal'}, `${ collection.name } ${ volumes }`);
 }
 
 function Block({block, hrefForCitedBook, latin = false}: {

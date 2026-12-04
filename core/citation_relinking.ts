@@ -27,6 +27,11 @@
 //    work there (see core/bonaventure_citations.ts); and St. Albert's, in
 //    Borgnet's, likewise (see core/albert_citations.ts), and St. Robert
 //    Bellarmine's, in the Naples edition (see core/bellarmine_citations.ts);
+//    and St. Alphonsus's, by book and paragraph number (see
+//    core/liguori_citations.ts: his work, without a place, when none is read);
+// 5a. if it cites the Patrologia Latina by volume and column, is pointed at
+//    the work there, held as a book of the collection (see
+//    core/patrologia_citations.ts), before all but those above;
 // 6. if it cites the Sentences (Peter Lombard, "the Master": see
 //    core/scholastic_epithets.ts), has its place read again, in a
 //    commentary on them from the distinction it comments on where the place
@@ -58,6 +63,8 @@ import { albertPlace } from './albert_citations.ts';
 import { ALBERT_WORKS } from './albert_works.ts';
 import { bellarminePlace, bellarmineWorkNamed } from './bellarmine_citations.ts';
 import { BELLARMINE_WORKS } from './bellarmine_works.ts';
+import { liguoriPlaces, liguoriWork } from './liguori_citations.ts';
+import { patrologiaPlace, type CollectedWork } from './patrologia_citations.ts';
 import {
   AQUINAS_SENTENCES_ID, aquinasSentencesPlaces, isAquinasSentencesCitation,
 } from './aquinas_sentences_citations.ts';
@@ -85,6 +92,10 @@ export type RelinkCitation = {
   reference_book_id: string | null,
   // the page of the source book its footnote is on
   source_footnote_page?: number,
+  // the collection it cites the work in, and its volume (see
+  // core/patrologia_citations.ts)
+  collection?: string | null,
+  issue?: string | null,
 };
 
 export type Book = { id: string, title: string, author: string };
@@ -146,12 +157,18 @@ const isSummaQuestion = (place: CitationPart[], pages: WorkPages): boolean => {
 // What to link of the citations (every citation, linked or not, in reading
 // order: by source book, footnote page, then id, as an "Ibid." needs), to
 // these books. pages: the pages of the Summa and the alias works among the
-// books, those imported with their divisions (and the Douay-Rheims's).
-// bibleGroups: the places the unlinked citations of the Bible were saved
-// with, by citation id.
+// books, those imported with their divisions (and the Douay-Rheims's, and
+// the collections' works'). bibleGroups: the places the unlinked citations
+// of the Bible were saved with, by citation id. collected: the books in
+// collections (see model/collections.ts).
+// Whether a page's place is the place cited
+const samePlace = (parts: CitationPart[], place: CitationPart[]): boolean => (
+  parts.length === place.length && parts.every((p, i) => p.type === place[i]!.type && p.value === place[i]!.value)
+);
+
 export const relinkPlan = (
   citations: RelinkCitation[], books: Book[], pages: WorkPages,
-  bibleGroups: Map<string, CitationPart[][]> = new Map(),
+  bibleGroups: Map<string, CitationPart[][]> = new Map(), collected: CollectedWork[] = [],
 ): RelinkPlan => {
   const filled           = withAuthors(citations);
   const linking          = new Set(books.map((b) => b.id));
@@ -160,6 +177,7 @@ export const relinkPlan = (
   const works            = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
   const albertWorks      = ALBERT_WORKS.filter((w) => linking.has(w.id));
   const bellarmineWorks  = BELLARMINE_WORKS.filter((w) => linking.has(w.id));
+  const liguoriHeld      = new Set([...linking].filter((id) => id.startsWith('liguori-')));
   const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
   const aquinasSentences = linking.has(AQUINAS_SENTENCES_ID);
   // the commentaries on the Sentences, whose pages say what they comment on
@@ -198,6 +216,22 @@ export const relinkPlan = (
       ? undefined
       : bellarminePlace(c, bellarmineWorks, (id) => pages.get(id) ?? []);
     return found?.bookId === c.source_book_id ? undefined : found;
+  };
+
+  // a citation of the Patrologia Latina by volume and column (see
+  // core/patrologia_citations.ts)
+  const collectedWorks = collected.filter((w) => linking.has(w.id));
+  const patrologia     = (c: RelinkCitation) => {
+    const found = collectedWorks.length === 0
+      ? undefined
+      : patrologiaPlace(c, collectedWorks, (id) => pages.get(id) ?? []);
+    return found?.bookId === c.source_book_id ? undefined : found;
+  };
+
+  // a citation of St. Alphonsus's works (see core/liguori_citations.ts)
+  const liguori = (c: RelinkCitation) => {
+    const found = liguoriHeld.size === 0 ? undefined : liguoriWork(c, liguoriHeld);
+    return found === c.source_book_id ? undefined : found;
   };
 
   const located                   = new Map<string, { id: string, groups: PlaceGroup[] }[]>();
@@ -259,6 +293,13 @@ export const relinkPlan = (
     else if (c.reference_book_id !== null) {
       // linked already
     }
+    else if (patrologia(c) !== undefined) {
+      const { bookId, places } = patrologia(c)!;
+      const raw                = c.location || c.raw;
+      located.set(bookId, [
+        ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
+      ]);
+    }
     else if (bible !== undefined && isBibleCitation(c.author) && c.source_book_id !== DOUAY_BOOK_ID) {
       const groups = extractedBiblePlaces({ ...c, groups: bibleGroups.get(c.id) ?? [] }, bible);
 
@@ -299,6 +340,21 @@ export const relinkPlan = (
       && bellarmineWorkNamed(c, bellarmineWorks) !== c.source_book_id) {
       // Bellarmine's work, though no place in it read
       unread.push({ citationId: c.id, bookId: bellarmineWorkNamed(c, bellarmineWorks)! });
+    }
+    else if (liguori(c) !== undefined) {
+      const bookId = liguori(c)!;
+      const raw    = c.location || c.raw;
+      const groups = liguoriPlaces(c, bookId)
+        .filter((place) => (pages.get(bookId) ?? []).some((p) => samePlace(p.parts, place)))
+        .map((parts) => ({ raw, parts }));
+
+      if (groups.length > 0) {
+        located.set(bookId, [...(located.get(bookId) ?? []), { id: c.id, groups }]);
+      }
+      else {
+        // his work, though no place on a page of it read
+        unread.push({ citationId: c.id, bookId });
+      }
     }
     else if (work !== undefined && work.bookId !== c.source_book_id) {
       const groups = aliasPlaces(c, work, pages);

@@ -115,6 +115,8 @@ export type Book = BookSummary & {
   parallelTexts: ParallelText[],
   // the journal issue it's an article in; null for a book
   journalIssue: JournalIssueSummary | null,
+  // the collection it's printed in ("Patrologia Latina") and its volumes there; null for none
+  collection: { name: string, firstVolume: number, lastVolume: number } | null,
   // pageOrder lists every page of the book, not only the open volume's
   allPagesListed: boolean,
   volume: number,

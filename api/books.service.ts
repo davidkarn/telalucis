@@ -25,6 +25,7 @@ import { isBible } from '../core/bible';
 import { BookScopes, BookSelectors } from '../model/books.js';
 import { ParallelTextQueries, type ParallelTextRow } from '../model/parallel_texts.ts';
 import { JournalQueries } from '../model/journals.ts';
+import { CollectionQueries } from '../model/collections.ts';
 import { toIssue, type JournalIssueSummary } from './journals.service';
 import { DbScopes, withScopes } from '../model/model_utils.js';
 
@@ -82,6 +83,8 @@ export type BookForApi = BookSummary & {
   parallelTexts: ParallelTextForApi[],
   // the journal issue it's an article in; null for a book
   journalIssue: JournalIssueSummary | null,
+  // the collection it's printed in, and its volumes there; null for none
+  collection: { name: string, firstVolume: number, lastVolume: number } | null,
   // pageOrder lists every page of the book, not only the open volume's
   allPagesListed: boolean,
   volume: number,
@@ -196,6 +199,7 @@ export class BooksService {
     const layout = book ? await this.layoutOf(bookId, opts) : null;
     const texts  = book ? await ParallelTextQueries.findParallelTexts(this.db, bookId) : [];
     const issue  = book ? await JournalQueries.findIssueOfBook(this.db, bookId) : undefined;
+    const placed = book ? await CollectionQueries.findCollectionOfBook(this.db, bookId) : undefined;
 
     if (!book || layout === null) {
       return null;
@@ -219,6 +223,7 @@ export class BooksService {
         language:      book.language,
         parallelTexts: texts.map(parallelTextOf),
         journalIssue:  issue === undefined ? null : toIssue(issue),
+        collection:    placed ?? null,
         volume,
         volumes:      volumes.map((v): VolumeSummary => {
           const label = labelOf(v);

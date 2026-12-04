@@ -1,0 +1,106 @@
+// Asking many chat requests through OpenRouter's Batch API (see
+// lib/open_router_batches.ts), each answered as JSON, as
+// lib/footnote_batch_extraction.ts asks for footnotes' citations, but of any
+// requests: each answer kept in <dir>/answers.jsonl by a hash of its request,
+// the API batches submitted and not yet collected in <dir>/pending.json, so a
+// run stopped while waiting collects them when run again, and a request
+// answered is never sent again. Needs OPENROUTER_KEY.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseJsonResponse } from './open_router.ts';
+import { awaitBatch, batchResults, submitBatch, type BatchResult } from './open_router_batches.ts';
+
+const POLL_MS    = 30_000;
+const BATCH_SIZE = 500;
+
+type SavedAnswer = { key: string, result: unknown, error: string | null };
+type Pending     = { id: string, keys: string[] };
+
+// A request's key: a hash of its body
+export const requestKey = (body: object): string => (
+  createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 32)
+);
+
+const readLines = <T>(file: string): T[] => (
+  fs.existsSync(file)
+    ? fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim().length > 0).map((l) => JSON.parse(l) as T)
+    : []
+);
+
+const answerOf = (key: string, result: BatchResult | undefined, failure: string | null): SavedAnswer => {
+  if (failure !== null) {
+    return { key, result: null, error: failure };
+  }
+  else if (result?.response === null || result === undefined || result.response.status_code !== 200) {
+    return { key, result: null, error: result?.error?.message ?? 'no answer' };
+  }
+  else {
+    try {
+      return { key, result: parseJsonResponse<unknown>(result.response.body), error: null };
+    }
+    catch (e) {
+      return { key, result: null, error: (e as Error).message };
+    }
+  }
+};
+
+// The answers to these request bodies (by their keys: see requestKey), those
+// answered before read from `dir`, the others asked of `model` in API
+// batches, each waited for; null for a request that failed
+export const answerInBatches = async<T>(
+  bodies: object[], options: { dir: string, model: string },
+): Promise<Map<string, T | null>> => {
+  const answersFile = path.join(options.dir, 'answers.jsonl');
+  const pendingFile = path.join(options.dir, 'pending.json');
+  const answers     = new Map(readLines<SavedAnswer>(answersFile).map((a) => [a.key, a]));
+  let pending       = fs.existsSync(pendingFile) ? JSON.parse(fs.readFileSync(pendingFile, 'utf8')) as Pending[] : [];
+
+  fs.mkdirSync(options.dir, { recursive: true });
+  const savePending = () => fs.writeFileSync(pendingFile, JSON.stringify(pending, null, 2) + '\n');
+
+  const collect = async(p: Pending) => {
+    const batch   = await awaitBatch(p.id, POLL_MS, (b) => console.log(
+      `  batch ${ b.id }: ${ b.status }, ${ b.request_counts.completed }/${ b.request_counts.total } done`,
+    ));
+    const results = batch.status === 'completed' ? await batchResults(p.id) : [];
+    const byKey   = new Map(results.map((r) => [r.custom_id, r]));
+    const failure = batch.status === 'completed' ? null : `batch ${ batch.status }`;
+    const got     = p.keys.map((key) => answerOf(key, byKey.get(key), failure));
+
+    fs.appendFileSync(answersFile, got.map((a) => JSON.stringify(a) + '\n').join(''));
+    got.forEach((a) => answers.set(a.key, a));
+    pending = pending.filter((q) => q.id !== p.id);
+    savePending();
+    console.log(`  batch ${ p.id }: ${ got.filter((a) => a.result !== null).length }/${ got.length } answered`);
+  };
+
+  for (const p of [...pending]) {
+    console.log(`collecting batch ${ p.id }, submitted before`);
+    await collect(p);
+  }
+
+  const asks   = [...new Map(bodies.map((body) => [requestKey(body), body])).entries()];
+  const todo   = asks.filter(([key]) => answers.get(key)?.result == null);
+  const chunks = Array.from({ length: Math.ceil(todo.length / BATCH_SIZE) }, (_, i) => (
+    todo.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
+  ));
+
+  console.log(`${ asks.length } requests: ${ asks.length - todo.length } answered before, `
+    + `${ todo.length } to send in ${ chunks.length } batches to ${ options.model }`);
+
+  const sent: Pending[] = [];
+  for (const chunk of chunks) {
+    const batch = await submitBatch(options.model, chunk.map(([key, body]) => ({ custom_id: key, body })));
+    const p     = { id: batch.id, keys: chunk.map(([key]) => key) };
+    pending.push(p);
+    sent.push(p);
+    savePending();
+    console.log(`submitted batch ${ batch.id }: ${ chunk.length } requests (${ batch.status })`);
+  }
+  for (const p of sent) {
+    await collect(p);
+  }
+
+  return new Map(asks.map(([key]) => [key, (answers.get(key)?.result ?? null) as T | null]));
+};

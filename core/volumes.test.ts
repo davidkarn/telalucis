@@ -11,6 +11,20 @@ const show  = (volumes: ReturnType<typeof volumesOf>) => volumes.map((v) => (
 ));
 
 describe('volumesOf', () => {
+  it('divides a work cited by the volumes it is printed in by them alone, not its parts', () => {
+    const at = (pageId: number, ...parts: [string, number][]) => ({
+      pageId, parts: parts.map(([type, value]) => ({ type, value })),
+    });
+    const volumes = volumesOf([1, 2, 3], [
+      at(1, ['volume', 158], ['page', 1057]), at(1, ['chapter', 1]),
+      at(2, ['volume', 158], ['page', 1059]), at(2, ['chapter', 2]),
+      at(3, ['volume', 159], ['page', 9]), at(3, ['chapter', 3]),
+    ]);
+    expect(volumes.map((v) => [v.partType, v.partValue, v.pageIds])).toEqual([
+      ['volume', 158, [1, 2]], ['volume', 159, [3]],
+    ]);
+  });
+
   it('is empty for a book whose pages are not cited by parts', () => {
     expect(volumesOf([1, 2, 3], [])).toEqual([]);
   });

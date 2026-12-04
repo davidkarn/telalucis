@@ -88,9 +88,10 @@ const OCR_DISTANCE = (length: number): number => (
 // (near: each word's near words, kept as they're found; forms: a language's
 // words in all their forms, from a dictionary, known though neither text has
 // them, see Lexicon)
+// (kept: words never corrected, as spelled (see spelled); see keptWords)
 export type OcrModel = {
   reference: WordCounts, corpus: WordCounts, deletions: Map<string, string[]>,
-  near: Map<string, NearWord[]>, forms: Lexicon,
+  near: Map<string, NearWord[]>, forms: Lexicon, kept?: Set<string>,
 };
 
 // A dictionary's words in all their forms, as matched (lower case, no
@@ -144,6 +145,64 @@ const indexWords = (deletions: Map<string, string[]>, words: Iterable<string>): 
       }
     }
   }
+};
+
+// A word spelled as Latin dictionaries spell it, for comparing spellings:
+// "æ" and "œ" as "ae" and "oe", "j" as "i", "v" as "u"
+export const spelled = (word: string): string => (
+  word.replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/j/g, 'i').replace(/v/g, 'u')
+);
+
+// Short Latin words, kept by keptWords (the dictionaries' others this short
+// are mostly misreads: "it", "el", "iu" for "et", "in")
+const SHORT_WORDS = new Set([
+  'a', 'ab', 'ac', 'ad', 'aer', 'aes', 'ait', 'an', 'ars', 'at', 'aut', 'cor', 'cui', 'cum', 'da',
+  'de', 'dei', 'deo', 'des', 'dic', 'do', 'dos', 'duc', 'dum', 'duo', 'e', 'ea', 'eam', 'eas',
+  'eat', 'ego', 'ei', 'eis', 'en', 'eo', 'eos', 'es', 'est', 'et', 'eum', 'ex', 'fac', 'fas',
+  'fer', 'fit', 'hac', 'has', 'hec', 'hic', 'his', 'hoc', 'huc', 'i', 'iam', 'ibi', 'id', 'ii',
+  'iis', 'in', 'ira', 'ire', 'is', 'ita', 'ius', 'lex', 'lux', 'me', 'mea', 'mei',
+  'meo', 'mos', 'ne', 'nec', 'nil', 'nos', 'nox', 'o', 'ob', 'ope', 'os', 'pax', 'per',
+  'pes', 'pre', 'pro', 'qua', 'que', 'qui', 'quo', 're', 'rei', 'rem', 'res', 'rex', 'se', 'sed',
+  'sem', 'si', 'sic', 'sit', 'sol', 'spe', 'sua', 'sub', 'sui', 'sum', 'suo', 'tam', 'te', 'tot',
+  'tu', 'tua', 'tui', 'tuo', 'ubi', 'ut', 'uae', 'uel', 'ui', 'uir', 'uis', 'uos', 'uox',
+].map(spelled));
+
+// Misreads that are a dictionary's words too, or medieval spellings of them,
+// still corrected ("robis" for "nobis", "esi" for "est")
+const MISREADS = new Set(['robis', 'cjus', 'esi', 'eliam', 'lesus', 'eti', 'eni', 'jd', 'sj'].map(spelled));
+
+// How often a word must be read for one spelling it the medieval way to be kept
+const MEDIEVAL_MIN = 20;
+
+// The spellings a word may stand for, written the medieval way: "e" for "ae"
+// or "oe" ("hec": "haec", "menibus": "moenibus"), "ci" for "ti"
+// ("sentencia"), "michi" and "nichil"
+const classical = (word: string): string[] => [
+  word.replace('michi', 'mihi').replace('nichil', 'nihil'),
+  word.replace(/ci(?=[aeiou])/g, 'ti'),
+  ...[...word].flatMap((ch, i) => (
+    ch === 'e' ? [word.slice(0, i) + 'ae' + word.slice(i + 1), word.slice(0, i) + 'oe' + word.slice(i + 1)] : []
+  )),
+].filter((w) => w !== word);
+
+// The words never corrected (see correction), as spelled: a dictionary's
+// forms of four letters or more, the short Latin words (SHORT_WORDS), and the
+// texts' words that spell a form the medieval way when the form is read often
+// (MEDIEVAL_MIN: "hec", "precessit", "menibus"); but not misreads that are
+// words too (MISREADS). For texts in a medieval Latin, whose real words OCR
+// rarely misreads as others: correcting them by their context ("hec" to
+// "hoc", "precessit" to "processit") is more often wrong than right.
+export const keptWords = (forms: Lexicon, texts: WordCounts): Set<string> => {
+  const known = new Set([...forms.words].map(spelled));
+  const read  = new Map<string, number>();
+  texts.words.forEach((count, word) => read.set(spelled(word), (read.get(spelled(word)) ?? 0) + count));
+  const medieval = [...read.keys()].filter((word) => classical(word).some((c) => (
+    known.has(c) && (read.get(c) ?? 0) >= MEDIEVAL_MIN
+  )));
+
+  return new Set([
+    ...[...known].filter((w) => w.length >= 4), ...SHORT_WORDS, ...medieval,
+  ].filter((w) => !MISREADS.has(w)));
 };
 
 // Words corrections may be to: the reference's, and those the OCR'd texts
@@ -274,7 +333,7 @@ export const correction = (model: OcrModel, word: string, context: WordContext):
   const own  = frequency(model, word);
   const near = nearWords(model, word).filter((n) => !context.nearby.has(n.word));
 
-  if (word.length < 2 || near.length === 0) {
+  if (word.length < 2 || near.length === 0 || model.kept?.has(spelled(word)) === true) {
     return null;
   }
   else if (!isKnown(model, word, context.capitalized)) {
