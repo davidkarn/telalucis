@@ -45,6 +45,28 @@ const answerOf = (key: string, result: BatchResult | undefined, failure: string 
   }
 };
 
+// How many times a batch whose submitting fails to connect (the server
+// closing the connection: "fetch failed") is submitted again, and how long
+// before each time, longer each time
+const SUBMIT_RETRIES  = 3;
+const SUBMIT_DELAY_MS = 10_000;
+
+const submitting = async<T>(submit: () => Promise<T>, attempt = 1): Promise<T> => {
+  try {
+    return await submit();
+  }
+  catch (e) {
+    if (!(e instanceof TypeError) || attempt > SUBMIT_RETRIES) {
+      throw e;
+    }
+    else {
+      console.warn(`submitting a batch failed (${ e.message }); trying again (${ attempt }/${ SUBMIT_RETRIES })`);
+      await new Promise((resolve) => setTimeout(resolve, SUBMIT_DELAY_MS * attempt));
+      return submitting(submit, attempt + 1);
+    }
+  }
+};
+
 // The answers to these request bodies (by their keys: see requestKey), those
 // answered before read from `dir`, the others asked of `model` in API
 // batches, each waited for; null for a request that failed
@@ -91,7 +113,7 @@ export const answerInBatches = async<T>(
 
   const sent: Pending[] = [];
   for (const chunk of chunks) {
-    const batch = await submitBatch(options.model, chunk.map(([key, body]) => ({ custom_id: key, body })));
+    const batch = await submitting(() => submitBatch(options.model, chunk.map(([key, body]) => ({ custom_id: key, body }))));
     const p     = { id: batch.id, keys: chunk.map(([key]) => key) };
     pending.push(p);
     sent.push(p);

@@ -52,6 +52,16 @@ describe('sameTitle', () => {
     expect(sameTitle('The Divine Trinity', 'the divine trinity')).toBe(true);
   });
 
+  it('does not take titles that only begin alike for one misspelled', () => {
+    expect(sameTitle('Quaestiones disputatae de veritate', 'Quaestiones Disputatae de Potentia Dei')).toBe(false);
+    expect(sameTitle('Quaestiones disputatae de veritatte', 'Quaestiones Disputatae de Veritate')).toBe(true);
+    expect(sameTitle('Commentary on the Metaphysics', 'Commentary on the Psalms')).toBe(false);
+    expect(sameTitle('De Perfectione Vitae Spiritualis', 'De Perfectione Spiritualis Vitae')).toBe(true);
+    expect(sameTitle('Pastor Hermae', 'The Pastor of Hermas')).toBe(true);
+    expect(sameTitle('De Spiritu S.', 'De Spiritu Sancto')).toBe(true);
+    expect(sameTitle("Commentary on Aristotle's Physics", "Commentary on Aristotle's Metaphysics")).toBe(false);
+  });
+
   it('matches a title against the same title with a subtitle', () => {
     expect(sameTitle('Christian Philosophy: God', 'Christian philosophy, God; being a contribution to theodicy')).toBe(true);
     expect(sameTitle('Epistemology', 'Epistemology, or the Theory of Knowledge')).toBe(true);

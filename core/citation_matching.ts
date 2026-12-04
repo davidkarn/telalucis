@@ -117,10 +117,48 @@ export const sameTitle = (citedRaw: string, otherRaw: string): boolean => {
       return true;
     }
     else {
+      // (the words they begin with set aside, the rest alike too: Jaro-Winkler
+      // weighs a shared beginning heavily, and "Quaestiones disputatae de
+      // veritate" isn't "Quaestiones disputatae de potentia Dei")
+      const shared = c.findIndex((t, i) => o[i] !== t);
+      const restC  = shared < 0 ? [] : c.slice(shared);
+      const restO  = shared < 0 ? o.slice(c.length) : o.slice(shared);
+      const rests  = restsAlike(restC, restO);
       return c.join(' ').length >= 12
-        && jaroWinkler(c.join(' '), o.join(' ')) >= 0.93;
+        && jaroWinkler(c.join(' '), o.join(' ')) >= 0.93
+        && rests;
     }
   }
+};
+
+// How alike a word must be to another to be it misspelled ("Hermae",
+// "Hermas"; "Geroch", "Gerhoh")
+const ALIKE_WORDS = 0.85;
+
+// A word as compared: "æ" and "œ" spelled out, "j" as "i" ("Græcorum",
+// "Graecorum"; "Iesu", "Jesu")
+const folded = (t: string) => t.replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/j/g, 'i');
+
+// Whether one word is another, misspelled or abbreviated ("ess", "essentia";
+// "s", "sancto"); not another word ending with it ("physics",
+// "metaphysics")
+const alikeWord = (a: string, b: string): boolean => {
+  const [x, y] = [folded(a), folded(b)];
+  return x === y || x.startsWith(y) || y.startsWith(x)
+    || (!x.endsWith(y) && !y.endsWith(x) && jaroWinkler(x, y) >= ALIKE_WORDS);
+};
+
+// Words left out of the comparison of what follows two titles' shared
+// beginning
+const SMALL_WORDS = new Set(['of', 'the', 'de', 'et', 'and', 'a', 'an', 'in', 'on', 'du', 'des', 'la', 'le']);
+
+// Whether the words after two titles' shared beginning are one title's
+// misspelled, abbreviated or in another order: each of the fewer's words
+// like one of the other's ("vitae spiritualis" ~ "spiritualis vitae",
+// "hermae" ~ "of hermas", "s" ~ "sancto"; not "veritate" ~ "potentia dei")
+const restsAlike = (a: string[], b: string[]): boolean => {
+  const [fewer, more] = [a, b].map((r) => r.filter((t) => !SMALL_WORDS.has(t))).sort((x, y) => x.length - y.length);
+  return fewer!.every((t) => more!.some((u) => alikeWord(t, u)));
 };
 
 const NAME_NOISE = new Set([
