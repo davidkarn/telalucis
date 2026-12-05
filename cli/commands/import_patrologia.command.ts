@@ -272,15 +272,39 @@ export class ImportPatrologiaCommand extends CommandRunner {
         { role: 'user', content: text + authors },
       ], ENTRIES_FORMAT, model, { effort: 'low' }, MAX_TOKENS)).entries;
       console.log(`  PL ${ volume }: ${ entries.length } entries; asking for their parts...`);
-      const divisions = parseJsonResponse<{ works: Contents['divisions'] }>(await makeOpenRouterRequest([
-        { role: 'system', content: DIVISIONS_PROMPT },
-        { role: 'user', content: `${ text }\n\n${ worksList(checkedEntries(entries, columns).entries) }` },
-      ], DIVISIONS_FORMAT, model, { effort: 'low' }, MAX_TOKENS)).works;
+      const works     = worksList(checkedEntries(entries, columns).entries);
+      const divisions = await this.divisionsOf(text, works, model).catch(async(e: unknown) => {
+        if (e instanceof SyntaxError && e.message.includes('cut off')) {
+          // too many parts for one answer: each work's asked for alone
+          console.log(`  PL ${ volume }: too many parts for one answer; asking work by work...`);
+          const each = [];
+          for (let work = 1; work <= entries.length; work++) {
+            each.push(...await this.divisionsOf(text, works, model, work));
+          }
+          return each;
+        }
+        else {
+          throw e;
+        }
+      });
 
       await fs.mkdir(CACHE, { recursive: true });
       await fs.writeFile(file, JSON.stringify({ entries, divisions }, null, 1));
       return { entries, divisions };
     }
+  }
+
+  // The parts of the works listed (see worksList), or of one of them only
+  private async divisionsOf(
+    text: string, works: string, model: string, only?: number,
+  ): Promise<Contents['divisions']> {
+    const asked = only === undefined ? '' : `\n\nGive the parts of work ${ only } only.`;
+    const answer = parseJsonResponse<{ works: Contents['divisions'] }>(await makeOpenRouterRequest([
+      { role: 'system', content: DIVISIONS_PROMPT },
+      { role: 'user', content: `${ text }\n\n${ works }${ asked }` },
+    ], DIVISIONS_FORMAT, model, { effort: 'low' }, MAX_TOKENS)).works;
+
+    return only === undefined ? answer : answer.filter((w) => w.work === only);
   }
 
   // The authors the answers kept for the volumes before this one name

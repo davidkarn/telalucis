@@ -120,6 +120,19 @@ const findPrimaryBlocks = async(
   `.execute(db)).rows.map((r) => ({ pageNumber: r.page_number, position: r.position, html: r.html }))
 );
 
+// A book's blocks, of every kind (running heads, footnotes too), in order
+const findLabelledBlocks = async(
+  db: Kysely<Database>, bookId: string,
+): Promise<{ pageNumber: number, position: number, label: string, html: string }[]> => (
+  (await sql<{ page_number: number, position: number, label: string, html: string }>`
+    select page_number, position, label, html from page_blocks
+    where book_id = ${ bookId }
+    order by page_number, position
+  `.execute(db)).rows.map((r) => ({
+    pageNumber: r.page_number, position: r.position, label: r.label, html: r.html,
+  }))
+);
+
 export const ParallelTextQueries = {
-  findParallelTexts, findParallelText, findParallelBlocks, findPrimaryBlocks,
+  findParallelTexts, findParallelText, findParallelBlocks, findPrimaryBlocks, findLabelledBlocks,
 };
