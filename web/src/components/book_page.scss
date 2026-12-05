@@ -202,7 +202,17 @@
             .book-title {
                 font-size: 1.25rem;
                 margin: 0;
-                line-height: 1.2
+                line-height: 1.2;
+
+                // to the work's own page: in the heading's colour, underlined on hover, not bold
+                a, a:visited {
+                    color: inherit;
+                }
+
+                a:hover, a:focus-visible {
+                    font-weight: inherit;
+                    text-decoration: underline;
+                }
             }
             .book-journal {
                 font-size: 0.8rem;

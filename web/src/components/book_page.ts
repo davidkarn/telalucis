@@ -25,6 +25,7 @@ import { LatinWords } from './latin_words'
 import { NoteSelection } from './note_selection'
 import { markWords } from '../../../core/latin_words'
 import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
+import { workPath } from '../core/works'
 
 const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 
@@ -293,14 +294,19 @@ export const BookPageView = ({
               ),
             __('header', {className: 'book-header'},
               __('div', {className: 'book-title-row'},
-                __('h1', {className: 'book-title'}, book.title),
+                __('h1', {className: 'book-title'}, __(Link, {to: workPath(book.id)}, book.title)),
                 book.parallelTexts.length > 0 && !book.isBible && __(ParallelChoice, {
                   book, view: parallelView, choose: chooseParallelView,
                 }),
               ),
               book.journalIssue !== null && __(JournalIssueLine, {issue: book.journalIssue}),
               book.collection !== null && __(CollectionLine, {collection: book.collection}),
-              __('div', {className: 'book-author'}, book.author),
+              __('div', {className: 'book-author'},
+                book.authors.length > 0
+                  ? book.authors.map((a, i) => __('span', {key: a.id},
+                    i > 0 && ', ',
+                    __(Link, {to: `/authors/${encodeURIComponent(a.id)}`}, a.name)))
+                  : book.author),
               !sideColumn && bookLinks,
             ),
             // text selected on the page can be kept as a note (see note_selection.ts)

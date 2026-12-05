@@ -78,6 +78,8 @@ const parallelTextOf = (t: ParallelTextRow): ParallelTextForApi => ({
 
 export type BookForApi = BookSummary & {
   isBible: boolean,
+  // its authors as the authors table has them, for links to their pages
+  authors: { id: string, name: string }[],
   // the language of the book's own text ('en', 'la'); null when not known
   language: string | null,
   // the texts that can be shown beside it
@@ -253,6 +255,7 @@ export class BooksService {
     const texts  = book ? await ParallelTextQueries.findParallelTexts(this.db, bookId) : [];
     const issue  = book ? await JournalQueries.findIssueOfBook(this.db, bookId) : undefined;
     const placed = book ? await CollectionQueries.findCollectionOfBook(this.db, bookId) : undefined;
+    const authors = book ? await BookOverviewQueries.findAuthors(this.db, bookId) : [];
 
     if (!book || layout === null) {
       return null;
@@ -273,6 +276,7 @@ export class BooksService {
         pageCount:    pages.length,
         citedByCount: Number(book.cited_by_count ?? 0),
         isBible:      isBible(await AlternateIdsQueries.findAlternateIds(this.db, bookId)),
+        authors,
         language:      book.language,
         parallelTexts: texts.map(parallelTextOf),
         journalIssue:  issue === undefined ? null : toIssue(issue),

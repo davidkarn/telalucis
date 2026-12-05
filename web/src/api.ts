@@ -109,6 +109,8 @@ export type {
 export type Book = BookSummary & {
   // a translation of the Bible: its pages a chapter each, its verses a block each
   isBible: boolean,
+  // its authors as the authors table has them, for links to their pages (empty for none linked)
+  authors: { id: string, name: string }[],
   // the language of the book's own text ("en", "la"); null when not known
   language: string | null,
   // the texts that can be shown beside it

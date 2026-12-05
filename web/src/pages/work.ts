@@ -72,9 +72,7 @@ function Work({book}: {book: Book}) {
               volume:      book.volume,
               hrefForPage: (pageId: number, volume?: number) => readerPath(book.id, pageId, volume),
             })
-            : __('p', {className: 'muted'},
-              'This work has no table of contents. ',
-              __(Link, {to: readerPath(book.id)}, 'Begin reading at the first page.')),
+            : __(Link, {className: 'work-begin', to: readerPath(book.id)}, 'Begin reading'),
         ),
         __('aside', {className: 'work-aside'},
           book.journalIssue !== null && __(JournalPanel, {book}),

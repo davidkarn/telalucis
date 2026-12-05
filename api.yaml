@@ -2852,6 +2852,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ParallelText'
+        authors:
+          description: >-
+            the book's authors as the authors table has them, for links to their pages; empty
+            when none is linked (GET /books/{bookId} only)
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
         journalIssue:
           description: >-
             the journal issue the book is an article in; null for a book (GET /books/{bookId}
