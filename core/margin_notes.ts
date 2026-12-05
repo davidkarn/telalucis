@@ -293,3 +293,17 @@ export const numberQuaestiunculae = (pages: SuryaPage[]): SuryaPage[] => {
     }),
   }));
 };
+
+// A page without the summaries an edition prints in its margins beside the
+// text (the Vivès Scotus: "Refutatur sententia Thomæ.", "In Oxon. num. 4."),
+// the narrow blocks beside its columns, nothing else taken from it: none of
+// the notes above, known by their words, which in another edition are text
+// ("dist. 24, quæst. 2"); as it is, without columns
+export const withoutMarginBlocks = (page: SuryaPage): SuryaPage => {
+  const edges = columnEdges(page);
+  const width = page.image_bbox[2];
+
+  return edges === undefined
+    ? page
+    : { ...page, blocks: page.blocks.filter((b) => !isMarginNote(b, edges, width)) };
+};

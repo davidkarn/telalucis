@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { citation_page_html, CONTEXT_WORDS, footnoteContext, type SourceBlock } from './citation_pages.ts';
+import { citation_page_html, CONTEXT_WORDS, footnoteContext, inTextContext, type SourceBlock } from './citation_pages.ts';
 
 const block = (id: string, label: string, html: string): SourceBlock => ({ id, label, html });
 
@@ -59,5 +59,29 @@ describe('footnoteContext', () => {
     const page = [block('1', 'Text', '<p>No markers here.</p>'), block('2', 'Footnote', '<p><sup>5</sup> Note.</p>')];
     expect(footnoteContext(page, '5')).toBeNull();
     expect(footnoteContext(page, '')).toBeNull();
+  });
+});
+
+describe('inTextContext', () => {
+  it('gives the words around a citation in the text, its own kept', () => {
+    const html = '<p>Hoc autem quod dicit, Bonus est Dominus et rectus (Psal. XXIV. 8), intelligendum est de '
+      + 'misericordia ejus et veritate, quas omnes viæ Domini habent.</p>';
+    expect(inTextContext(html, 'Psal. XXIV. 8')).toBe(
+      'Hoc autem quod dicit, Bonus est Dominus et rectus (Psal. XXIV. 8), intelligendum est de misericordia '
+      + 'ejus et veritate, quas omnes viæ Domini habent.',
+    );
+  });
+
+  it('cuts a long paragraph to the words around it', () => {
+    const before = Array.from({ length: 40 }, (_, i) => `a${ i }`).join(' ');
+    const after  = Array.from({ length: 40 }, (_, i) => `b${ i }`).join(' ');
+    const got    = inTextContext(`<p>${ before } (Matth. v, 45) ${ after }</p>`, 'Matth. v, 45')!;
+    expect(got.startsWith('…a26')).toBe(true);
+    expect(got).toContain('(Matth. v, 45)');
+    expect(got.endsWith('…')).toBe(true);
+  });
+
+  it('is none when the block hasn\'t its words', () => {
+    expect(inTextContext('<p>Nihil hic.</p>', 'Psal. XXIV. 8')).toBeNull();
   });
 });

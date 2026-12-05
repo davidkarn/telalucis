@@ -26,7 +26,8 @@
 //    page or a place in the Commentary on the Sentences, is pointed at the
 //    work there (see core/bonaventure_citations.ts); and St. Albert's, in
 //    Borgnet's, likewise (see core/albert_citations.ts), and St. Robert
-//    Bellarmine's, in the Naples edition (see core/bellarmine_citations.ts);
+//    Bellarmine's, in the Naples edition (see core/bellarmine_citations.ts),
+//    and Scotus's, in the Vivès (see core/scotus_citations.ts);
 //    John of St. Thomas's, by part, question, disputation, article and
 //    paragraph, or Vivès's tome and page (see core/poinsot_citations.ts),
 //    and St. Alphonsus's, by book and paragraph number (see
@@ -67,6 +68,8 @@ import { SUMMA_BOOK_ID, type CitationPart } from './summa_thml.ts';
 import { bonaventurePlace } from './bonaventure_citations.ts';
 import { albertPlace } from './albert_citations.ts';
 import { ALBERT_WORKS } from './albert_works.ts';
+import { scotusPlace } from './scotus_citations.ts';
+import { SCOTUS_WORKS } from './scotus_works.ts';
 import { bellarminePlace, bellarmineWorkNamed } from './bellarmine_citations.ts';
 import { BELLARMINE_WORKS } from './bellarmine_works.ts';
 import { decretumPlaces } from './decretum_citations.ts';
@@ -208,6 +211,7 @@ export const relinkPlan = (
   const works            = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
   const albertWorks      = ALBERT_WORKS.filter((w) => linking.has(w.id));
   const bellarmineWorks  = BELLARMINE_WORKS.filter((w) => linking.has(w.id));
+  const scotusWorks      = SCOTUS_WORKS.filter((w) => linking.has(w.id));
   const liguoriHeld      = new Set([...linking].filter((id) => id.startsWith('liguori-')));
   const poinsotHeld      = new Set([...linking].filter((id) => id.startsWith('poinsot-')));
   const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
@@ -218,6 +222,7 @@ export const relinkPlan = (
   const commentaries = new Set([
     ...SENTENCES_COMMENTARIES, ...QUARACCHI_WORKS.filter((w) => w.places.kind === 'sentences').map((w) => w.id),
     ...ALBERT_WORKS.filter((w) => w.places.kind === 'borgnet-sentences').map((w) => w.id),
+    ...SCOTUS_WORKS.filter((w) => w.places.kind === 'scotus-sentences').map((w) => w.id),
   ]);
   // the book and distinction a citation's footnote is on, in a commentary
   const commentedOn  = (c: RelinkCitation) => (
@@ -249,6 +254,13 @@ export const relinkPlan = (
     const found = bellarmineWorks.length === 0
       ? undefined
       : bellarminePlace(c, bellarmineWorks, (id) => pages.get(id) ?? []);
+    return found?.bookId === c.source_book_id ? undefined : found;
+  };
+
+  // a citation of Scotus's works in the Vivès edition (see
+  // core/scotus_citations.ts)
+  const scotus = (c: RelinkCitation) => {
+    const found = scotusWorks.length === 0 ? undefined : scotusPlace(c, scotusWorks, (id) => pages.get(id) ?? []);
     return found?.bookId === c.source_book_id ? undefined : found;
   };
 
@@ -364,6 +376,13 @@ export const relinkPlan = (
     }
     else if (albert(c) !== undefined) {
       const { bookId, places } = albert(c)!;
+      const raw                = c.location || c.raw;
+      located.set(bookId, [
+        ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
+      ]);
+    }
+    else if (scotus(c) !== undefined) {
+      const { bookId, places } = scotus(c)!;
       const raw                = c.location || c.raw;
       located.set(bookId, [
         ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },

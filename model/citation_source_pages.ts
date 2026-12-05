@@ -94,3 +94,18 @@ export const findCitationsWithoutSnippet = (db: Kysely<Database>, limit: number)
     .limit(limit)
     .execute()
 );
+
+// The blocks citations in their text (not in a footnote: no identifier) are in, with the words
+// they cite as given, by citation id (see inTextContext)
+export const findInTextContextBlocks = async(
+  db: Kysely<Database>, citationIds: string[]
+): Promise<Map<string, { html: string, raw: string }>> => {
+  const rows = citationIds.length === 0 ? [] : await db.selectFrom('citations')
+    .innerJoin('page_blocks', 'page_blocks.id', 'citations.page_block_id')
+    .select(['citations.id as citation_id', 'citations.raw', 'page_blocks.html'])
+    .where('citations.id', 'in', citationIds)
+    .where('citations.source_footnote_identifier', '=', '')
+    .execute();
+
+  return new Map(rows.map((r) => [r.citation_id, { html: r.html, raw: r.raw }]));
+};

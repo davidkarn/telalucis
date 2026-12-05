@@ -48,7 +48,11 @@ export type QuaracchiPlaces =
   | { kind: 'divisions', levels: DivisionType[], prefix?: CitationPart[], options?: DivisionOptions }
   | { kind: 'pages' }
   // a volume of Albert's Commentary on the Sentences (core/borgnet_sentences.ts)
-  | { kind: 'borgnet-sentences', book: number };
+  | { kind: 'borgnet-sentences', book: number }
+  // a volume of Scotus's commentaries on the Sentences, from the book it
+  // begins in to the last it has (core/scotus_sentences.ts)
+  // (distinctions: its first, of its first book, and last, of its last)
+  | { kind: 'scotus-sentences', book: number, lastBook: number, distinctions: [number, number] };
 
 export type QuaracchiWork = {
   id: string,

@@ -122,3 +122,26 @@ export const footnoteContext = (blocks: SourceBlock[], identifier: string): stri
     return (start > 0 ? '…' : '') + kept.join(' ') + (end < words.length ? '…' : '');
   }
 };
+
+// The words of a block around a citation in its text, not in a footnote (the Patrologia's
+// Scripture: "... Deus noster (Psal. XCII. 15). ..."), its own words kept: as footnoteContext's,
+// at most CONTEXT_WORDS, CONTEXT_WORDS_BEFORE before them; null when the block hasn't its words
+// as given (`raw`)
+export const inTextContext = (html: string, raw: string): string | null => {
+  const words = (text: string) => text.split(/\s+/).filter((w) => w.length > 0);
+  const said  = words(strip_tags(html.replace(/<sup>.*?<\/sup>/gi, '')));
+  const cited = words(raw);
+  const plain = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const at    = cited.length === 0 ? -1 : said.findIndex((_, i) => (
+    cited.every((c, j) => said[i + j] !== undefined && plain(said[i + j]!) === plain(c))
+  ));
+
+  if (at < 0) {
+    return null;
+  }
+  else {
+    const start = Math.max(0, Math.min(at - CONTEXT_WORDS_BEFORE + 1, said.length - CONTEXT_WORDS));
+    const end   = Math.min(said.length, Math.max(start + CONTEXT_WORDS, at + cited.length));
+    return (start > 0 ? '…' : '') + said.slice(start, end).join(' ') + (end < said.length ? '…' : '');
+  }
+};

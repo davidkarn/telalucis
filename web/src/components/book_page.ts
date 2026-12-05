@@ -322,6 +322,7 @@ export const BookPageView = ({
                 __(BiblePage, {
                   key: page.pageNumber, book, page, foreignCitations, citingBooks,
                   hrefForCitingBook, showCitedBy,
+                  sourceSnippets: (citations as { sourceSnippets?: Record<string, string> } | null)?.sourceSnippets ?? {},
                 })
               ))
               .with({isBible: false}, () => parallelShown !== null, () => (
@@ -379,8 +380,9 @@ export const BookPageView = ({
 // the chapter but no verse on it beside its heading), shown only in the column showing citations
 // (showCitedBy). Each verse's citations are summed up by author until it's clicked: then the text
 // and citations share the width, the verse's citations listed over those of the verses below it,
-// and one citation at a time can be expanded to show the page citing it.
-function BiblePage({book, page, foreignCitations, citingBooks, hrefForCitingBook, showCitedBy}: {
+// each with the citing book's words around it under its title and author (sourceSnippets), and
+// one citation at a time can be expanded to show the page citing it.
+function BiblePage({book, page, foreignCitations, citingBooks, hrefForCitingBook, showCitedBy, sourceSnippets}: {
   book: Book,
   page: BookPage,
   // [] while they load
@@ -388,6 +390,8 @@ function BiblePage({book, page, foreignCitations, citingBooks, hrefForCitingBook
   citingBooks: Map<string, CitingBook>,
   hrefForCitingBook: (bookId: string, pageId: number) => string,
   showCitedBy: boolean,
+  // the citing books' words around each citation, by its id ({} while they load)
+  sourceSnippets: Record<string, string>,
 }) {
   // the page's headers are in the page header
   const rows = useMemo(() => verseRows(
@@ -458,6 +462,7 @@ function BiblePage({book, page, foreignCitations, citingBooks, hrefForCitingBook
                       citation: c,
                       citing:   citingBooks.get(c.source.bookId),
                       hrefForCitingBook,
+                      snippet:  sourceSnippets[c.id],
                       open:     openCitation === c.id,
                       scrollTo: scrollTo === c.id,
                       onToggle: () => {
