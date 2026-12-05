@@ -1,5 +1,5 @@
 // The site's footer, under every page but the admin panel's and the research section's (which
-// fill the screen): the license, a link to the source code, and on the right, one to the Latin
+// fill the screen): the license, a link to the source code, and one to the Latin
 // study site
 import { createElement as __ } from 'react'
 import { Link, useLocation } from 'react-router'
@@ -7,7 +7,7 @@ import './footer.scss'
 
 const SOURCE_URL = 'https://github.com/davidkarn/telalucis';
 
-// The Latin study site, on the right of the footer
+// The Latin study site
 const LATIN_STUDY_URL = 'https://latinstudy.telalucis.org';
 
 const HIDDEN_ON = ['/tl-admin', '/research', '/chats'];
@@ -25,7 +25,7 @@ export const Footer = () => {
         __('a', {href: SOURCE_URL, rel: 'noopener'},
           'GitHub',
         ),
-        __('a', {className: 'footer-right', href: LATIN_STUDY_URL, rel: 'noopener'}, 'Latin study'),
+        __('a', {href: LATIN_STUDY_URL, rel: 'noopener'}, 'Latin study'),
       )
     );
   }

@@ -216,16 +216,17 @@ ul.featured-grid {
     }
 }
 
-// Works ranked by their citations: two columns of them where there's room
+// Works ranked by their citations: in as many columns as fit, read down each
+// column before the next
 ol.cited-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
-    gap: 0 2rem;
+    columns: 22rem;
+    column-gap: 2rem;
     margin: 0;
     padding: 0;
     list-style: none;
 
     li {
+        break-inside: avoid;
         display: flex;
         align-items: baseline;
         gap: 0.75rem;
@@ -266,7 +267,7 @@ ol.cited-list {
 
     // in a panel: one column, closer
     &.compact {
-        grid-template-columns: 1fr;
+        columns: auto;
 
         li {
             padding: 0.375rem 0;
@@ -341,6 +342,6 @@ ol.cited-list {
     }
 
     ol.cited-list {
-        grid-template-columns: 1fr;
+        columns: auto;
     }
 }
