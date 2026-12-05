@@ -6,20 +6,22 @@ import { match } from 'ts-pattern';
 import { assertCond } from '../lib';
 import Pager from './pager';
 import { SearchBox, useSearchQuery } from './search_box';
-import '../pages/home.scss';
+import '../pages/library.scss';
 import { LoadingSpinner } from './loading_spinner'
 
 const PAGE_LENGTH = 20
 
 // A page of books, searchable (?q=) and paged (?page=): the whole library, or with authorId, one
-// author's books, or with journalIssueId, a journal issue's articles (counted as articles).
+// author's books, or with journalIssueId, a journal issue's articles (counted as articles), or
+// with language, the books in it ('la').
 // heading: the page's title, and subheading what's under it; searchLabel: the search box's
 // placeholder, what it searches.
-export const Library = ({heading, subheading, authorId, journalIssueId, searchLabel}: {
+export const Library = ({heading, subheading, authorId, journalIssueId, language, searchLabel}: {
   heading: React.ReactNode,
   subheading?: React.ReactNode,
   authorId?: string,
   journalIssueId?: string,
+  language?: string,
   searchLabel: string,
 }) => {
   const navigate                        = useNavigate();
@@ -35,6 +37,7 @@ export const Library = ({heading, subheading, authorId, journalIssueId, searchLa
       query,
       ...(authorId === undefined ? {} : {authorId}),
       ...(journalIssueId === undefined ? {} : {journalIssueId}),
+      ...(language === undefined ? {} : {language}),
     }),
     placeholderData: keepPreviousData,
   });

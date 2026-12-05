@@ -7,7 +7,7 @@ import { assertCond, useDocumentTitle } from '../lib';
 import { Header } from '../components/header';
 import Pager from '../components/pager';
 import { SearchBox, useSearchQuery } from '../components/search_box';
-import './home.scss';
+import './library.scss';
 import './authors.scss';
 import { LoadingSpinner } from '../components/loading_spinner'
 

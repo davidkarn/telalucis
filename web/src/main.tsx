@@ -4,7 +4,9 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './queries.ts'
 import './index.css'
-import App from './pages/home.ts'
+import HomePage from './pages/home.ts'
+import LibraryPage from './pages/library.ts'
+import LicensePage from './pages/license.ts'
 import BookView from './pages/book_view.ts'
 import AdminPage from './pages/admin.ts'
 import AuthorsPage from './pages/authors.ts'
@@ -30,7 +32,10 @@ createRoot(document.getElementById('root')!).render(
     __(QueryClientProvider, {client: queryClient},
       __(BrowserRouter, {},
         __(Routes, {},
-          __(Route, {path: '/', element: __(App)}),
+          __(Route, {path: '/', element: __(HomePage)}),
+          __(Route, {path: '/library', element: __(LibraryPage)}),
+          __(Route, {path: '/library/latin', element: __(LibraryPage, {latin: true})}),
+          __(Route, {path: '/license', element: __(LicensePage)}),
           __(Route, {path: '/authors', element: __(AuthorsPage)}),
           // one author's books
           __(Route, {path: '/authors/:authorId', element: __(AuthorPage)}),

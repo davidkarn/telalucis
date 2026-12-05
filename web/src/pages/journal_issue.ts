@@ -8,7 +8,7 @@ import { Library } from '../components/library';
 import { useDocumentTitle } from '../lib';
 import { LoadingSpinner } from '../components/loading_spinner';
 import { issueTitle, journalPath } from '../core/journals';
-import './home.scss';
+import './library.scss';
 import './journals.scss';
 
 // One journal issue's articles (/journals/<id>/issues/<id>), as the library shows books, in the

@@ -3,7 +3,7 @@ import {
   fetchAdminBooks, fetchAdminCitationInsights, fetchAdminCitations, fetchAdminDashboard,
   fetchAdminBookCopyrights, fetchAdminQueuedBooks, fetchAdminSession, fetchCurrentUser, fetchSearch,
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
-  fetchBook, fetchBooks, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
+  fetchBook, fetchBooks, fetchMostCited, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
   fetchConversations, fetchConversation, fetchNoteFolders, fetchNotes, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
   type NotesFolder,
@@ -22,12 +22,22 @@ export const queryClient = new QueryClient({
 });
 
 
-// authorId: only that author's books; journalIssueId: only that journal issue's articles
+// authorId: only that author's books; journalIssueId: only that journal issue's articles;
+// language: only books in it ('la')
 export const booksQuery = (
-  opts: { offset: number, length: number, query: string, authorId?: string, journalIssueId?: string }
+  opts: {
+    offset: number, length: number, query: string, authorId?: string, journalIssueId?: string,
+    language?: string,
+  }
 ) => queryOptions({
   queryKey: ['books', opts],
   queryFn:  () => fetchBooks(opts),
+});
+
+// The books cited most (language: only those in it)
+export const mostCitedQuery = (opts: { length: number, language?: string }) => queryOptions({
+  queryKey: ['books', 'most-cited', opts],
+  queryFn:  () => fetchMostCited(opts),
 });
 
 export const journalsQuery = () => queryOptions({

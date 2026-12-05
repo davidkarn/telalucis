@@ -8,7 +8,7 @@ import { Header } from '../components/header';
 import Pager from '../components/pager';
 import { LoadingSpinner } from '../components/loading_spinner'
 import { issueNumbering, issuePeriod, journalIssuePath, journalYears } from '../core/journals';
-import './home.scss';
+import './library.scss';
 import './journals.scss';
 
 const PAGE_LENGTH = 24

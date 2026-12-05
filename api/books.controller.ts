@@ -17,6 +17,7 @@ export class BooksController {
     @Query('query') query?: unknown,
     @Query('authorId') authorId?: unknown,
     @Query('journalIssueId') journalIssueId?: unknown,
+    @Query('language') language?: unknown,
   ) {
     const author           = string_param('authorId', authorId);
     const issue            = string_param('journalIssueId', journalIssueId);
@@ -25,9 +26,22 @@ export class BooksController {
       query:          string_param('query', query),
       authorId:       author === undefined ? undefined : id_param('authorId', author),
       journalIssueId: issue === undefined ? undefined : id_param('journalIssueId', issue),
+      language:       string_param('language', language),
     });
 
     return { meta: { count }, items };
+  }
+
+  // The books cited most by the others, the most first (?language=la: only
+  // Latin ones); declared before :bookId, which would take it for an id
+  @Get('most-cited')
+  async mostCited(@Query('length') length?: unknown, @Query('language') language?: unknown) {
+    return {
+      items: await this.books.mostCited({
+        length:   int_param('length', length, 12, 1, 50),
+        language: string_param('language', language),
+      }),
+    };
   }
 
   @Get(':bookId')

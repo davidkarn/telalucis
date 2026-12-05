@@ -1,6 +1,6 @@
 // The journals page (journals.ts), a card per journal, and a journal's page (journal.ts), a card
 // per issue; an issue's page (journal_issue.ts) lists its articles as the library does. The rest
-// of their layout is the library's (home.scss).
+// of their layout is the library's (library.scss).
 .home-library {
     ol.journal-cards {
         display: grid;

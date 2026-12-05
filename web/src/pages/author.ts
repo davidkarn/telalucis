@@ -7,7 +7,7 @@ import { Header } from '../components/header';
 import { Library } from '../components/library';
 import { useDocumentTitle } from '../lib';
 import { LoadingSpinner } from '../components/loading_spinner';
-import './home.scss';
+import './library.scss';
 import './authors.scss';
 
 // One author's books (/authors/<id>), searchable (?q=) by title

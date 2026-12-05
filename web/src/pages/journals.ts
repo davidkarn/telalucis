@@ -7,7 +7,7 @@ import { assertCond, useDocumentTitle } from '../lib';
 import { Header } from '../components/header';
 import { LoadingSpinner } from '../components/loading_spinner'
 import { journalPath, journalYears } from '../core/journals';
-import './home.scss';
+import './library.scss';
 import './journals.scss';
 
 // The journals in the collection, a card each, by name, with the years they span and how many

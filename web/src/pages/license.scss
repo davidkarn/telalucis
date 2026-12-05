@@ -1,0 +1,38 @@
+// The license page (license.ts): a column of prose
+main.license-page {
+    background: var(--light-background);
+    min-height: 100%;
+
+    article.license {
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+        width: 100%;
+        max-width: 42rem;
+        margin: 0 auto;
+        padding: 2.5rem 1rem 3rem;
+        font-family: pt sans, sans-serif;
+        font-size: 1.0625rem;
+        line-height: 1.6;
+
+        h1 {
+            margin: 0;
+            color: var(--primary-color);
+            font-size: 2.25rem;
+        }
+
+        h2 {
+            margin: 0 0 0.5rem;
+            color: var(--primary-color);
+            font-size: 1.375rem;
+        }
+
+        p {
+            margin: 0 0 0.75rem;
+        }
+
+        .license-back {
+            font-size: 0.9375rem;
+        }
+    }
+}

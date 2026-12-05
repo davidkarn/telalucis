@@ -190,10 +190,11 @@ const getJson = async <T>(path: string): Promise<T> => {
 };
 
 // query: search titles and authors; authorId: only that author's books; journalIssueId: only that
-// journal issue's articles, in the order they're printed
+// journal issue's articles, in the order they're printed; language: only books in it ('la')
 export const fetchBooks = async (
   opts: {
     offset?: number, length?: number, query?: string, authorId?: string, journalIssueId?: string,
+    language?: string,
   } = {}
 ): Promise<BookList> => {
   const params = new URLSearchParams();
@@ -202,8 +203,20 @@ export const fetchBooks = async (
   if (opts.query) params.set('query', opts.query);
   if (opts.authorId !== undefined) params.set('authorId', opts.authorId);
   if (opts.journalIssueId !== undefined) params.set('journalIssueId', opts.journalIssueId);
+  if (opts.language !== undefined) params.set('language', opts.language);
 
   return getJson(`/books?${params}`);
+};
+
+// GET /books/most-cited: the books the library's citations cite most, the most first (their
+// citedByCount); language: only books in it ('la')
+export const fetchMostCited = (
+  opts: { length: number, language?: string }
+): Promise<{ items: BookSummary[] }> => {
+  const params = new URLSearchParams({length: String(opts.length)});
+  if (opts.language !== undefined) params.set('language', opts.language);
+
+  return getJson(`/books/most-cited?${params}`);
 };
 
 export const fetchJournals = (): Promise<JournalList> => getJson('/journals');

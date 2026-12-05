@@ -1,10 +1,14 @@
 // The site's footer, under every page but an open book's (which fills the screen with its
-// columns) and the admin panel's: a link to the source code
+// columns) and the admin panel's: the license, a link to the source code, and on the right,
+// one to the Latin study site
 import { createElement as __ } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import './footer.scss'
 
 const SOURCE_URL = 'https://github.com/davidkarn/telalucis';
+
+// The Latin study site, on the right of the footer
+const LATIN_STUDY_URL = 'https://latinstudy.telalucis.org';
 
 // GitHub's mark (Octicons' mark-github), as lucide-react has no brand icons
 const githubMark = () => (
@@ -30,10 +34,12 @@ export const Footer = () => {
   else {
     return (
       __('footer', {className: 'site-footer'},
+        __(Link, {to: '/license'}, 'License'),
         __('a', {href: SOURCE_URL, rel: 'noopener'},
           githubMark(),
           'GitHub',
-        )
+        ),
+        __('a', {className: 'footer-right', href: LATIN_STUDY_URL, rel: 'noopener'}, 'Latin study'),
       )
     );
   }

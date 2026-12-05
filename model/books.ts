@@ -1,5 +1,5 @@
 // Saving a whole book: its books row, pages and page blocks.
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type { Database } from '../api/database.ts';
 import type { Page } from '../types.ts';
 import { placesOf } from '../core/citation_groups.ts';
@@ -42,6 +42,11 @@ const sortedByJournalPage = <O>() => (query: DbSelectQuery<'books', O>) => (
 
 const sortedForDisplay = <O>() => (query: DbSelectQuery<'books', O>) => (
   query.orderBy('books.title').orderBy('books.id')
+);
+
+// Books in a language ('la', 'en'), as books.language gives it
+const inLanguage = <O>(language: string | undefined) => (query: DbSelectQuery<'books', O>) => (
+  language === undefined ? query : query.where('books.language', '=', language)
 );
 
 const scopedToQuery = <O>(searchQuery: string) => (query: DbSelectQuery<'books', O>) => {
@@ -277,9 +282,19 @@ const setLanguage = async(db: Kysely<Database>, bookIds: string[], language: str
   }
 };
 
+// SQL: how many citations cite each book, by its id or one of its alternate
+// ids (book_id, n): to join a query of books to, for the most cited
+const citedCountsSql = (): RawBuilder<{ book_id: string, n: number }> => sql<{ book_id: string, n: number }>`(
+  select coalesce(alternate_ids.book_id, citations.reference_book_id) as book_id, count(*)::int as n
+  from citations
+  left join alternate_ids on alternate_ids.alternate_id = citations.reference_book_id
+  where citations.reference_book_id is not null
+  group by 1)`;
+
 export const BookScopes = {
-  sortedForDisplay, scopedToQuery, sortedBy, byAuthor, inJournalIssue, sortedByJournalPage,
+  sortedForDisplay, scopedToQuery, sortedBy, byAuthor, inJournalIssue, sortedByJournalPage, inLanguage,
 };
+export const BookSql = { citedCountsSql };
 export const BookActions = { saveBook, setCoverPhotoPath, setLanguage, deleteBook };
 export const BookSelectors = { citedByCount, citationsFromCount, unmatchedFromCount, pageCount };
 export const BookQueries = {

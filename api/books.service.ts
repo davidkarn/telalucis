@@ -22,7 +22,7 @@ import {
   PageCitedCountsCacheActions, PageCitedCountsCacheQueries,
 } from '../model/page_cited_counts_cache';
 import { isBible } from '../core/bible';
-import { BookScopes, BookSelectors } from '../model/books.js';
+import { BookScopes, BookSelectors, BookSql } from '../model/books.js';
 import { ParallelTextQueries, type ParallelTextRow } from '../model/parallel_texts.ts';
 import { JournalQueries } from '../model/journals.ts';
 import { CollectionQueries } from '../model/collections.ts';
@@ -123,21 +123,50 @@ export type PageCitationsForApi = {
 export class BooksService {
   constructor(@Inject(DB) private readonly db: Kysely<Database>) {}
 
+  // The books other books cite most, the most first (language: only books in
+  // it); those likely under copyright left out
+  async mostCited(opts: { length: number, language?: string | undefined }): Promise<BookSummary[]> {
+    const rows = await withScopes(
+      this.db.selectFrom('books'), [
+        BookScopes.inLanguage(opts.language),
+        CopyrightStatusCheckScopes.shownInSearches(),
+      ])
+      .select(['books.id', 'books.title', 'books.author', 'books.url', 'books.cover_photo_path', BookSelectors.pageCount])
+      .innerJoin(BookSql.citedCountsSql().as('cited'), (join) => join.onRef('cited.book_id', '=', 'books.id'))
+      .select('cited.n')
+      .orderBy('cited.n', 'desc')
+      .orderBy('books.title')
+      .limit(opts.length)
+      .execute();
+
+    return rows.map((r) => ({
+      id:             r.id,
+      title:          r.title,
+      author:         r.author,
+      url:            r.url ?? null,
+      coverPhotoPath: r.cover_photo_path ?? null,
+      pageCount:      Number(r.page_count ?? 0),
+      citedByCount:   Number(r.n),
+    }));
+  }
+
   // authorId: only that author's books. journalIssueId: only that journal issue's articles, in
-  // the order they're printed. Books likely under copyright are left out (see shownInSearches in
-  // core/copyright_status.ts).
+  // the order they're printed. language: only books in it ('la'). Books likely under copyright
+  // are left out (see shownInSearches in core/copyright_status.ts).
   async search(opts: {
     offset: number,
     length: number,
     query?: string | undefined,
     authorId?: string | undefined,
-    journalIssueId?: string | undefined }
+    journalIssueId?: string | undefined,
+    language?: string | undefined }
   ): Promise<{ items: BookSummary[], count: number }> {
     const rows = await withScopes(
       this.db.selectFrom('books'), [
         BookScopes.scopedToQuery(opts.query),
         BookScopes.byAuthor(opts.authorId),
         BookScopes.inJournalIssue(opts.journalIssueId),
+        BookScopes.inLanguage(opts.language),
         CopyrightStatusCheckScopes.shownInSearches(),
         DbScopes.offsetAndLimitScope(opts.offset, opts.length),
         ...(opts.journalIssueId === undefined ? [] : [BookScopes.sortedByJournalPage()]),
@@ -159,6 +188,7 @@ export class BooksService {
         BookScopes.scopedToQuery(opts.query),
         BookScopes.byAuthor(opts.authorId),
         BookScopes.inJournalIssue(opts.journalIssueId),
+        BookScopes.inLanguage(opts.language),
         CopyrightStatusCheckScopes.shownInSearches(),
       ])
       .select((eb) => eb.fn.countAll<string>().as('count'))

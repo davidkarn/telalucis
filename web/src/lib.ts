@@ -9,6 +9,9 @@ export const formatDateTime = (iso: string): string => (
   new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 );
 
+// A count with its thousands separated ("354,105")
+export const formatCount = (n: number): string => n.toLocaleString('en-US');
+
 // An element's width in rem, kept up to date as it resizes (0 until it's
 // laid out)
 export const useWidthInRem = (ref: RefObject<HTMLElement | null>): number => {

@@ -53,6 +53,12 @@ paths:
          schema:
           type: string
           pattern: '^[1-9][0-9]*$'
+       - name: language
+         description: only books in this language, as books.language gives it ('la', 'en')
+         in: query
+         required: false
+         schema:
+          type: string
       summary: Search books
       responses:
         '200':
@@ -67,6 +73,41 @@ paths:
                     properties:
                       count:
                         type: number
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BookSummary'
+  /books/most-cited:
+    get:
+      tags:
+        - Books
+      summary: The books most cited by other books
+      description: >-
+        The books cited most by citations in other books (by their ids or alternate ids), the most
+        first, each with citedByCount; books likely under copyright are left out.
+      parameters:
+        - name: length
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 1
+            maximum: 50
+            default: 12
+        - name: language
+          description: only books in this language ('la', 'en')
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: the most-cited books
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
                   items:
                     type: array
                     items:

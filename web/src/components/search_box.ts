@@ -12,7 +12,7 @@ export const useSearchQuery = (): string => {
 };
 
 // A search box for the page's ?q= parameter (see useSearchQuery): typing sets it after a pause,
-// starting again from the first page. Styled by its page (home.scss).
+// starting again from the first page. Styled by its page (library.scss).
 export const SearchBox = ({label}: {label: string}) => {
   const [, setSearchParams] = useSearchParams();
   const query               = useSearchQuery();

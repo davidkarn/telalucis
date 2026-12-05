@@ -1,11 +1,19 @@
 footer.site-footer {
     display: flex;
     justify-content: start;
+    gap: 1.25rem;
     padding: 0.5rem;
     padding-left: 1rem;
     border-top: 1px solid var(--light-accent);
     font-family: pt sans, sans-serif;
     font-size: 0.875rem;
+
+    padding-right: 1rem;
+
+    // pushed to the footer's right end
+    .footer-right {
+        margin-left: auto;
+    }
 
     a {
         display: inline-flex;
