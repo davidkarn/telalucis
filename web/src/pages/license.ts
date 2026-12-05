@@ -36,7 +36,7 @@ export default function LicensePage() {
           ),
           __('p', {},
             'Where a work gives its source or license, it is shown with the work. Before reusing a '
-            + 'text, check the status of its source where you are.'
+            + 'text, check the status of its source.'
           ),
         ),
         __('p', {className: 'license-back'}, __(Link, {to: '/'}, 'Back to the library')),

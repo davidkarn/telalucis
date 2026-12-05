@@ -75,7 +75,7 @@ function Hero() {
             __('input', {
               type:         'search',
               name:         'q',
-              placeholder:  'grace and nature, the soul as form of the body…',
+              placeholder:  'Search the library',
               'aria-label': 'Search the library',
               maxLength:    500,
               value:        draft,

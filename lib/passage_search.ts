@@ -41,6 +41,8 @@ export type SearchReport = {
   reranked: boolean | string,
   // why it wasn't searched by meaning, when it wasn't (see meaningOptional)
   meaningUnavailable?: string,
+  // the question's embedding, when it was searched by meaning
+  embedding?: number[],
 };
 
 const timed = async<T>(timings: Record<string, number>, step: string, work: () => Promise<T>): Promise<T> => {
@@ -105,5 +107,6 @@ export const searchPassages = async(
     timings,
     reranked,
     ...(vector instanceof Error && options.meaning !== false ? { meaningUnavailable: vector.message } : {}),
+    ...(vector instanceof Error ? {} : { embedding: vector }),
   };
 };

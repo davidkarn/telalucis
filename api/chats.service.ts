@@ -13,8 +13,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import {
-  chatLimits, chatReasoning, chatRequestMessages, conversationTitle, DEFAULT_CHAT_MODEL,
-  numberedPassages, searchQuery, type ChatPassage, type ChatTurn, type ChatUsage,
+  CHAT_SYSTEM_PROMPT, chatLimits, chatReasoning, chatRequestMessages, CITATION_REMINDER, conversationTitle,
+  DEFAULT_CHAT_MODEL, numberedPassages, searchQuery, type ChatPassage, type ChatTurn, type ChatUsage,
 } from '../core/chats.ts';
 import {
   isLimited, MAX_SEARCHES, SEARCH_TOOL, SEARCH_TOOL_NAME, searchingDescription, TOOL_LIMIT_REACHED,
@@ -22,6 +22,10 @@ import {
 } from '../core/chat_tools.ts';
 import type { LlmRequestRecord, LlmUsage } from '../core/llm_requests.ts';
 import { DEFAULT_LIMITS } from '../core/passage_search.ts';
+import {
+  checkedAnswer, OUTSIDE_COLLECTION_MODEL, OUTSIDE_COLLECTION_REPLY, outsideCollection, topicMargin,
+} from '../core/chat_guardrails.ts';
+import { topicExamples } from '../lib/topic_examples.ts';
 import { recordLlmRequest } from '../lib/llm_request_log.ts';
 import {
   isLocalModel, streamChat, USAGE_ACCOUNTING, type ORChatMessage, type ORToolCall,
@@ -175,15 +179,38 @@ export class ChatsService {
 
     let passages: ChatPassage[];
     let byMeaning: boolean;
+    let outside: boolean;
     try {
       const report = await searchPassages(this.db, searchQuery(content, turns), { ...DEFAULT_SEARCH, meaningOptional: true });
-      passages     = numberedPassages(report.results, given);
+      const topics = report.embedding === undefined ? null : await topicExamples();
+      const margin = topics === null || report.embedding === undefined
+        ? null
+        : topicMargin(report.embedding, topics.onTopic, topics.offTopic);
+      outside      = outsideCollection(report, margin);
+      passages     = outside ? [] : numberedPassages(report.results, given);
       byMeaning    = report.meaningUnavailable === undefined;
       emit({ type: 'passages', passages, searchedByMeaning: byMeaning });
     }
     catch (e) {
       await unsend();
       emit({ type: 'error', message: `Couldn't search the collection: ${ messageText(e) }` });
+      return;
+    }
+
+    // nothing in the collection near it: our own reply, the model not asked
+    // (the message still counts against the day's limit)
+    if (outside) {
+      emit({ type: 'text', text: OUTSIDE_COLLECTION_REPLY });
+      const saved = await ChatActions.saveAnswer(this.db, {
+        conversationId:   sent.conversation.id,
+        content:          OUTSIDE_COLLECTION_REPLY,
+        passages:         [],
+        model:            OUTSIDE_COLLECTION_MODEL,
+        error:            null,
+        promptTokens:     null,
+        completionTokens: null,
+      });
+      emit({ type: 'done', message: messageOf(saved) });
       return;
     }
 
@@ -336,9 +363,17 @@ export class ChatsService {
       emit({ type: 'error', message: `The model couldn't answer: ${ error }` });
     }
     else {
+      // a finished answer checked: one giving its instructions away replaced,
+      // a long one citing no passage noted (see core/chat_guardrails.ts)
+      const checked = error === null && !signal.aborted
+        ? checkedAnswer(written, [...given, ...passages].map((p) => p.n), `${ CHAT_SYSTEM_PROMPT }\n${ CITATION_REMINDER }`)
+        : { kept: written, problem: null };
+      if (checked.problem !== null) {
+        console.warn(`chat answer ${ checked.problem } (conversation ${ sent.conversation.id }, user ${ userId })`);
+      }
       const saved = await ChatActions.saveAnswer(this.db, {
         conversationId:   sent.conversation.id,
-        content:          written,
+        content:          checked.kept,
         passages,
         model,
         error,
