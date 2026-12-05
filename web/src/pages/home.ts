@@ -47,8 +47,8 @@ export default function HomePage() {
   }
 }
 
-// The site's name, what it is, and the search to begin with: of the books'
-// text (/search), or of their titles and authors (/library)
+// The search to begin with: of the books' text (/search), or of their titles
+// and authors (/library)
 function Hero() {
   const navigate        = useNavigate();
   const count           = useBookCount();
@@ -59,11 +59,6 @@ function Hero() {
   return (
     __('section', {className: 'home-hero'},
       __('div', {className: 'home-hero-inner'},
-        __('h1', {}, 'Tela Lucis'),
-        __('p', {className: 'home-lead'},
-          'The sources of the Christian intellectual tradition, linked by their citations: '
-          + 'follow a footnote to the page it cites, or a work to the books that cite it.'
-        ),
         __('form', {
           className: 'home-search',
           role:      'search',

@@ -10,6 +10,11 @@ header.site-header {
     z-index: 200;
     padding-right: 1.5rem;
 
+    // the site's name, to the home page: not bold on hover, as other links are
+    a.site-home:hover, a.site-home:focus {
+        font-weight: normal;
+    }
+
     .site-name {
         font-family: playfair display, serif;
         display: flex;

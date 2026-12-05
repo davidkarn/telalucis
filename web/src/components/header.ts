@@ -45,7 +45,7 @@ export const Header = () => {
 
   return (
     __('header', {className: 'site-header'},
-      __(Link, {to: '/'},
+      __(Link, {className: 'site-home', to: '/'},
         __('div', {className: 'site-name'},
           __('img', {src: '/logo.svg', id: 'site-logo', alt: ''}),
           __('div', {}, "Tela Lucis"),
