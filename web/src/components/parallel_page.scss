@@ -23,14 +23,10 @@
             min-width: 0;
         }
 
-        // the parallel text in a face of its own, so the two are told apart at a glance
+        // the parallel text in a colour of its own, so the two are told apart at a glance;
+        // italic only where the text itself is
         .parallel-text {
             color: var(--text-muted);
-            font-style: italic;
-
-            i, em {
-                font-style: normal;
-            }
         }
 
         // blocks with no parallel text beside them keep to the left column
@@ -45,7 +41,6 @@
         padding-top: 0.75rem;
         border-top: 1px solid var(--light-accent);
         color: var(--text-muted);
-        font-style: italic;
     }
 }
 
