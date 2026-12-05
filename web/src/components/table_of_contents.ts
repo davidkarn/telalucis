@@ -6,17 +6,18 @@ import type { ContentsEntry, VolumeSummary } from '../api'
 import { entryLabel, keysAlong, pathKey, pathToPageInVolume, volumeOfEntry } from '../core/contents'
 import './table_of_contents.scss'
 
-// The whole book's table of contents, the page open's entries expanded. For a book with volumes,
-// its top-level entries are the volumes, and an entry goes to its page in its own volume.
+// The whole book's table of contents, the page open's entries expanded (with no pageId, none
+// open: all collapsed). For a book with volumes, its top-level entries are the volumes, and an
+// entry goes to its page in its own volume.
 export function TableOfContents({contents, volumes, volume, pageId, hrefForPage}: {
   contents: ContentsEntry[],
   volumes: VolumeSummary[],
   volume: number,
-  pageId: number,
+  pageId?: number,
   hrefForPage: (pageId: number, volume?: number) => string,
 }) {
   const navigate                = useNavigate();
-  const current                 = pathToPageInVolume(contents, pageId, volumes, volume);
+  const current                 = pageId === undefined ? [] : pathToPageInVolume(contents, pageId, volumes, volume);
   const [expanded, setExpanded] = useState(() => new Set(keysAlong(current)));
 
   const toggle = (key: string) => (

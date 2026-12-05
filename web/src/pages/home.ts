@@ -11,6 +11,7 @@ import type { BookSummary } from '../api'
 import { booksQuery, journalsQuery, mostCitedQuery } from '../queries'
 import { FEATURED_WORKS, type FeaturedWork } from '../core/featured_works'
 import { journalPath, journalYears } from '../core/journals'
+import { workPath } from '../core/works'
 import { Header } from '../components/header'
 import { formatCount, useDocumentTitle } from '../lib'
 import './library.scss'
@@ -19,7 +20,7 @@ import './home.scss'
 // A section's list on its way (the spinner is the whole page's)
 const Loading = () => __('p', {className: 'home-loading'}, 'Loading…');
 
-const bookPath = (id: string): string => `/books/${encodeURIComponent(id)}`;
+const bookPath = workPath;
 
 // How many books there are (of a language), from a page of one
 const useBookCount = (language?: string): number | null => (

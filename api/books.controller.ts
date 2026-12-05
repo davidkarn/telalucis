@@ -63,6 +63,19 @@ export class BooksController {
     }
   }
 
+  // What the book's own page shows besides its text (see BooksService.overview)
+  @Get(':bookId/overview')
+  async getOverview(@Param('bookId') bookId: string, @Query('length') length?: unknown) {
+    const overview = await this.books.overview(bookId, int_param('length', length, 8, 1, 30));
+
+    if (overview === undefined) {
+      throw new NotFoundException(`No book with id ${ bookId }`);
+    }
+    else {
+      return overview;
+    }
+  }
+
   // The book's pageOrder with each page's citations counted, replacing GET /books/{bookId}'s
   // placeholder (opened the same way: volume, or pageId)
   @Get(':bookId/pageOrder')

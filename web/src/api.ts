@@ -208,6 +208,25 @@ export const fetchBooks = async (
   return getJson(`/books?${params}`);
 };
 
+// A book in one of a book's overview lists, with the count it's listed by (its citations of the
+// book, the book's of it, or all its citations)
+export type OverviewBook = { id: string, title: string, author: string, count: number };
+
+// GET /books/{bookId}/overview: what the book's own page shows besides its text
+export type BookOverview = {
+  translator: string | null,
+  authors: { id: string, name: string }[],
+  categories: { group: string, name: string }[],
+  // the books citing it most, those it cites most, and the most cited sharing its subjects
+  citedBy: OverviewBook[],
+  cites: OverviewBook[],
+  related: OverviewBook[],
+};
+
+export const fetchBookOverview = (bookId: string, length: number): Promise<BookOverview> => (
+  getJson(`/books/${encodeURIComponent(bookId)}/overview?length=${length}`)
+);
+
 // GET /books/most-cited: the books the library's citations cite most, the most first (their
 // citedByCount); language: only books in it ('la')
 export const fetchMostCited = (

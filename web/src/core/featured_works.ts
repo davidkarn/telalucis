@@ -1,6 +1,7 @@
 // The works the home page features: Scripture, and the authors whose works
 // the library's other books cite most (see GET /books/most-cited). Ids are the
 // books' (books.id) and the authors' (authors.id).
+import { workPath } from './works';
 
 export type FeaturedLink = { label: string, href: string };
 
@@ -16,7 +17,8 @@ export type FeaturedWork = {
   more: FeaturedLink[],
 };
 
-const book = (id: string): string => `/books/${encodeURIComponent(id)}`;
+// a work's own page (see core/works.ts)
+const book = workPath;
 
 export const FEATURED_WORKS: FeaturedWork[] = [
   {

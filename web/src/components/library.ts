@@ -8,6 +8,7 @@ import Pager from './pager';
 import { SearchBox, useSearchQuery } from './search_box';
 import '../pages/library.scss';
 import { LoadingSpinner } from './loading_spinner'
+import { workPath } from '../core/works';
 
 const PAGE_LENGTH = 20
 
@@ -84,11 +85,11 @@ export const Library = ({heading, subheading, authorId, journalIssueId, language
             __('ol', {className: "bookshelf"},
               books.items.map(book => (
                 __('li', {key: book.id, className: 'book-card', onClick: () => {
-                  navigate('/books/' + encodeURIComponent(book.id));
+                  navigate(workPath(book.id));
                 }},
                   __('div', {className: 'book-details'},
                     __('span', {className: "title"},
-                      __(Link, {to: '/books/' + encodeURIComponent(book.id)}, book.title)
+                      __(Link, {to: workPath(book.id)}, book.title)
                     ),
                     __('span', {className: "author"}, book.author),
                     __('div', {className: 'spacer'}),

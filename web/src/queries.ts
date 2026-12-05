@@ -3,7 +3,7 @@ import {
   fetchAdminBooks, fetchAdminCitationInsights, fetchAdminCitations, fetchAdminDashboard,
   fetchAdminBookCopyrights, fetchAdminQueuedBooks, fetchAdminSession, fetchCurrentUser, fetchSearch,
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
-  fetchBook, fetchBooks, fetchMostCited, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
+  fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
   fetchConversations, fetchConversation, fetchNoteFolders, fetchNotes, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
   type NotesFolder,
@@ -32,6 +32,12 @@ export const booksQuery = (
 ) => queryOptions({
   queryKey: ['books', opts],
   queryFn:  () => fetchBooks(opts),
+});
+
+// What a book's own page shows besides its text, length books in each list
+export const bookOverviewQuery = (bookId: string, length: number) => queryOptions({
+  queryKey: ['book', bookId, 'overview', length],
+  queryFn:  () => fetchBookOverview(bookId, length),
 });
 
 // The books cited most (language: only those in it)

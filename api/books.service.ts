@@ -23,6 +23,7 @@ import {
 } from '../model/page_cited_counts_cache';
 import { isBible } from '../core/bible';
 import { BookScopes, BookSelectors, BookSql } from '../model/books.js';
+import { BookOverviewQueries } from '../model/book_overview.js';
 import { ParallelTextQueries, type ParallelTextRow } from '../model/parallel_texts.ts';
 import { JournalQueries } from '../model/journals.ts';
 import { CollectionQueries } from '../model/collections.ts';
@@ -122,6 +123,28 @@ export type PageCitationsForApi = {
 @Injectable()
 export class BooksService {
   constructor(@Inject(DB) private readonly db: Kysely<Database>) {}
+
+  // GET /books/{bookId}/overview: what the book's own page shows besides its
+  // text: its authors and categories, the books citing it most and those it
+  // cites most, and the most cited in its subjects; undefined for no such book
+  async overview(bookId: string, length: number) {
+    const book = await this.db.selectFrom('books').select(['id', 'translator']).where('id', '=', bookId).executeTakeFirst();
+
+    if (book === undefined) {
+      return undefined;
+    }
+    else {
+      await assertNotWithheld(this.db, bookId);
+      const [authors, categories, citedBy, cites, related] = await Promise.all([
+        BookOverviewQueries.findAuthors(this.db, bookId),
+        BookOverviewQueries.findCategories(this.db, bookId),
+        BookOverviewQueries.findCitingBooks(this.db, bookId, length),
+        BookOverviewQueries.findCitedBooks(this.db, bookId, length),
+        BookOverviewQueries.findRelatedBooks(this.db, bookId, length),
+      ]);
+      return { translator: book.translator ?? null, authors, categories, citedBy, cites, related };
+    }
+  }
 
   // The books other books cite most, the most first (language: only books in
   // it); those likely under copyright left out

@@ -378,6 +378,71 @@ paths:
                 $ref: '#/components/schemas/BookSummary'
         '404':
           description: no book with this id, or no such volume
+  /books/{bookId}/overview:
+    get:
+      tags:
+        - Books
+      summary: What a book's own page shows besides its text
+      description: >-
+        The book's authors and categories, the books that cite it most (count: their citations of
+        it), the books it cites most (count: its citations of them), and the most-cited books
+        sharing its Subject and School of thought categories (count: their citations), those
+        sharing more first. Books likely under copyright are left out of the lists; 451 for one
+        withheld itself.
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: length
+          description: how many books each list holds
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 1
+            maximum: 30
+            default: 8
+      responses:
+        '200':
+          description: the book's overview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  translator:
+                    type: string
+                    nullable: true
+                  authors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        group: { type: string }
+                        name: { type: string }
+                  citedBy:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OverviewBook'
+                  cites:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OverviewBook'
+                  related:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OverviewBook'
+        '404':
+          description: no such book
   /books/{bookId}/ebook.epub:
     get:
       tags:
@@ -2726,6 +2791,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LexiconEntry'
+    OverviewBook:
+      description: a book in one of a book's overview lists, with the count it's listed by
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        author: { type: string }
+        count: { type: number }
     BookSummary:
       type: object
       required:

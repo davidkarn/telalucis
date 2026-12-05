@@ -11,6 +11,7 @@ import { Search } from 'lucide-react'
 import type { BlockSearchResult, BlockSearchResults } from '../api'
 import { searchQuery } from '../queries'
 import { openBooksPath } from '../core/open_books'
+import { workPath } from '../core/works'
 import { issueLabel, pageOf, snippetParts } from '../core/search'
 import { Header } from '../components/header'
 import { LoadingSpinner } from '../components/loading_spinner'
@@ -121,7 +122,7 @@ function ResultItem({item}: {item: BlockSearchResult}) {
   return (
     __('li', {className: 'search-result'},
       __('div', {className: 'search-result-title'},
-        __(Link, {to: pagePath}, item.book.title),
+        __(Link, {to: workPath(item.book.id)}, item.book.title),
       ),
       __('div', {className: 'search-result-byline'},
         item.authors.length > 0
