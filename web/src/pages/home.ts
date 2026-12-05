@@ -104,7 +104,6 @@ function KeyWorks() {
     __('section', {className: 'home-section'},
       __('div', {className: 'home-section-heading'},
         __('h2', {}, 'Key works'),
-        __('p', {}, 'The works at the centre of the library, which the others cite most.'),
       ),
       __('ul', {className: 'featured-grid'},
         FEATURED_WORKS.map((work) => __(FeaturedCard, {key: work.key, work})),
@@ -118,7 +117,6 @@ function FeaturedCard({work}: {work: FeaturedWork}) {
     __('li', {className: `featured-card featured-${work.key}`},
       __('div', {className: 'featured-kind'}, work.kind),
       __('h3', {}, work.name),
-      __('p', {className: 'featured-description'}, work.description),
       __('ul', {className: 'featured-works'},
         work.works.map((w) => __('li', {key: w.href}, __(Link, {to: w.href}, w.label))),
       ),
@@ -137,7 +135,6 @@ function MostCited() {
     __('section', {className: 'home-section'},
       __('div', {className: 'home-section-heading'},
         __('h2', {}, 'Most cited'),
-        __('p', {}, 'The works the footnotes across the library cite most often.'),
       ),
       match(cited)
         .with({status: 'pending'}, () => __(Loading, {}))

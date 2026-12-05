@@ -1,6 +1,7 @@
 import { Controller, Get, Inject, NotFoundException, Param, Query } from '@nestjs/common';
 import { BooksService } from './books.service';
 import { LatinService } from './latin.service';
+import { idList } from './categories.controller.ts';
 import { id_param, int_param, optional_int_param, paging_params, string_param } from './params';
 
 @Controller('books')
@@ -18,6 +19,7 @@ export class BooksController {
     @Query('authorId') authorId?: unknown,
     @Query('journalIssueId') journalIssueId?: unknown,
     @Query('language') language?: unknown,
+    @Query('categoryIds') categoryIds?: unknown,
   ) {
     const author           = string_param('authorId', authorId);
     const issue            = string_param('journalIssueId', journalIssueId);
@@ -27,6 +29,7 @@ export class BooksController {
       authorId:       author === undefined ? undefined : id_param('authorId', author),
       journalIssueId: issue === undefined ? undefined : id_param('journalIssueId', issue),
       language:       string_param('language', language),
+      categoryIds:    idList('categoryIds', categoryIds),
     });
 
     return { meta: { count }, items };

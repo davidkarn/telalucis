@@ -14,15 +14,16 @@ const PAGE_LENGTH = 20
 
 // A page of books, searchable (?q=) and paged (?page=): the whole library, or with authorId, one
 // author's books, or with journalIssueId, a journal issue's articles (counted as articles), or
-// with language, the books in it ('la').
+// with language, the books in it ('la'), or with categoryIds, those in every one of them.
 // heading: the page's title, and subheading what's under it; searchLabel: the search box's
 // placeholder, what it searches.
-export const Library = ({heading, subheading, authorId, journalIssueId, language, searchLabel}: {
+export const Library = ({heading, subheading, authorId, journalIssueId, language, categoryIds, searchLabel}: {
   heading: React.ReactNode,
   subheading?: React.ReactNode,
   authorId?: string,
   journalIssueId?: string,
   language?: string,
+  categoryIds?: string[],
   searchLabel: string,
 }) => {
   const navigate                        = useNavigate();
@@ -39,6 +40,7 @@ export const Library = ({heading, subheading, authorId, journalIssueId, language
       ...(authorId === undefined ? {} : {authorId}),
       ...(journalIssueId === undefined ? {} : {journalIssueId}),
       ...(language === undefined ? {} : {language}),
+      ...(categoryIds === undefined ? {} : {categoryIds}),
     }),
     placeholderData: keepPreviousData,
   });
@@ -49,9 +51,12 @@ export const Library = ({heading, subheading, authorId, journalIssueId, language
 
   const pageCount = books ? Math.ceil(books.meta.count / PAGE_LENGTH) : 0;
   const things    = journalIssueId === undefined ? 'books' : 'articles';
-  const pageHref  = (n: number) => '?' + new URLSearchParams(
-    query ? {q: query, page: String(n)} : {page: String(n)}
-  ).toString();
+  // the page's other parameters (its search, a filter) kept
+  const pageHref  = (n: number) => {
+    const params = new URLSearchParams(searchParams);
+    params.set('page', String(n));
+    return '?' + params.toString();
+  };
 
   return (
     __('section', {className: 'page-body' + (loading && books ? ' loading' : '')},

@@ -14,6 +14,7 @@ import { type Book, type BookOverview, type OverviewBook } from '../api'
 import { bookOverviewQuery, bookQuery, booksQuery } from '../queries'
 import { openBooksPath } from '../core/open_books'
 import { workPath } from '../core/works'
+import { categoryPath } from '../core/categories'
 import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
 import { Header } from '../components/header'
 import { LoadingSpinner } from '../components/loading_spinner'
@@ -32,6 +33,9 @@ const GROUP_ORDER = ['Subject', 'School of thought', 'Genre', 'Era', 'Language']
 const LANGUAGES: Record<string, string> = { en: 'English', la: 'Latin', fr: 'French', it: 'Italian', de: 'German' };
 
 // "1 citation", "12 citations"
+// "cited once", "cited 12 times"
+const timesCited = (n: number): string => (n === 1 ? 'cited once' : `cited ${formatCount(n)} times`);
+
 const citations = (n: number): string => `${formatCount(n)} ${n === 1 ? 'citation' : 'citations'}`;
 
 const readerPath = (bookId: string, pageId?: number, volume?: number): string => (
@@ -128,11 +132,12 @@ function WorkHeader({book, overview}: {book: Book, overview: BookOverview | unde
         book.collection !== null && fact('In', book.collection.firstVolume === book.collection.lastVolume
           ? `${book.collection.name}, vol. ${book.collection.firstVolume}`
           : `${book.collection.name}, vols. ${book.collection.firstVolume}–${book.collection.lastVolume}`),
-        latin.length > 0 && fact('Beside it', latin.map((t) => `${LANGUAGES[t.language] ?? t.language} (${t.source})`).join(', ')),
+        latin.length > 0 && fact('Alternate language', latin.map((t) => `${LANGUAGES[t.language] ?? t.language} (${t.source})`).join(', ')),
       ),
       categories.length > 0 && __('ul', {className: 'work-categories'},
-        categories.map((c) => __('li', {key: `${c.group}/${c.name}`, title: c.group},
-          __('span', {className: 'category-group'}, c.group), c.name)),
+        categories.map((c) => __('li', {key: c.id},
+          __(Link, {to: categoryPath(c.id), title: `More in ${c.name}`},
+            __('span', {className: 'category-group'}, c.group), c.name))),
       ),
     )
   );
@@ -182,7 +187,7 @@ function LinkedWorks({overview}: {overview: BookOverview}) {
   return (
     __('div', {className: 'work-linked'},
       overview.citedBy.length > 0 && __(WorkList, {
-        heading: 'Cited most by', books: overview.citedBy, count: (n: number) => `${citations(n)} of it`,
+        heading: 'Cited most by', books: overview.citedBy, count: timesCited,
       }),
       overview.cites.length > 0 && __(WorkList, {
         heading: 'Cites most', books: overview.cites, count: citations,
@@ -199,7 +204,7 @@ function RelatedWorks({overview}: {overview: BookOverview}) {
   return __(WorkList, {
     heading: subjects.length > 0 ? `Most cited in ${subjects.join(', ')}` : 'Most cited in its subjects',
     books:   overview.related,
-    count:   (n: number) => n === 1 ? 'cited once' : `cited ${formatCount(n)} times`,
+    count:   timesCited,
     wide:    true,
   });
 }

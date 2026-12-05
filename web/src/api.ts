@@ -196,7 +196,7 @@ const getJson = async <T>(path: string): Promise<T> => {
 export const fetchBooks = async (
   opts: {
     offset?: number, length?: number, query?: string, authorId?: string, journalIssueId?: string,
-    language?: string,
+    language?: string, categoryIds?: string[],
   } = {}
 ): Promise<BookList> => {
   const params = new URLSearchParams();
@@ -206,6 +206,7 @@ export const fetchBooks = async (
   if (opts.authorId !== undefined) params.set('authorId', opts.authorId);
   if (opts.journalIssueId !== undefined) params.set('journalIssueId', opts.journalIssueId);
   if (opts.language !== undefined) params.set('language', opts.language);
+  if (opts.categoryIds !== undefined && opts.categoryIds.length > 0) params.set('categoryIds', opts.categoryIds.join(','));
 
   return getJson(`/books?${params}`);
 };
@@ -218,7 +219,7 @@ export type OverviewBook = { id: string, title: string, author: string, count: n
 export type BookOverview = {
   translator: string | null,
   authors: { id: string, name: string }[],
-  categories: { group: string, name: string }[],
+  categories: { id: string, group: string, name: string }[],
   // the books citing it most, those it cites most, and the most cited sharing its subjects
   citedBy: OverviewBook[],
   cites: OverviewBook[],
@@ -227,6 +228,22 @@ export type BookOverview = {
 
 export const fetchBookOverview = (bookId: string, length: number): Promise<BookOverview> => (
   getJson(`/books/${encodeURIComponent(bookId)}/overview?length=${length}`)
+);
+
+// GET /categories/{categoryId}: a category, and facets, the other categories its books (and those
+// of the categories `with`) are in, with how many of them each holds
+export type CategoryDetails = {
+  id: string, name: string, group: string, description: string,
+  parentId: string | null, parentName: string | null,
+};
+export type CategoryFacet = { id: string, name: string, group: string, bookCount: number };
+export type CategoryWithFacets = {
+  category: CategoryDetails, narrowedBy: CategoryDetails[], facets: CategoryFacet[],
+};
+
+export const fetchCategory = (categoryId: string, withIds: string[]): Promise<CategoryWithFacets> => (
+  getJson(`/categories/${encodeURIComponent(categoryId)}`
+    + (withIds.length > 0 ? `?with=${withIds.map(encodeURIComponent).join(',')}` : ''))
 );
 
 // GET /books/most-cited: the books the library's citations cite most, the most first (their

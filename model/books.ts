@@ -44,6 +44,15 @@ const sortedForDisplay = <O>() => (query: DbSelectQuery<'books', O>) => (
   query.orderBy('books.title').orderBy('books.id')
 );
 
+// Books in every one of the categories (book_categories), none given: all
+const inCategories = <O>(categoryIds: string[] | undefined) => (query: DbSelectQuery<'books', O>) => (
+  (categoryIds ?? []).reduce((q, categoryId) => q.where(({ exists, selectFrom }) => exists(
+    selectFrom('book_categories').select('book_categories.book_id')
+      .whereRef('book_categories.book_id', '=', 'books.id')
+      .where('book_categories.category_id', '=', categoryId)
+  )), query)
+);
+
 // Books in a language ('la', 'en'), as books.language gives it
 const inLanguage = <O>(language: string | undefined) => (query: DbSelectQuery<'books', O>) => (
   language === undefined ? query : query.where('books.language', '=', language)
@@ -293,6 +302,7 @@ const citedCountsSql = (): RawBuilder<{ book_id: string, n: number }> => sql<{ b
 
 export const BookScopes = {
   sortedForDisplay, scopedToQuery, sortedBy, byAuthor, inJournalIssue, sortedByJournalPage, inLanguage,
+  inCategories,
 };
 export const BookSql = { citedCountsSql };
 export const BookActions = { saveBook, setCoverPhotoPath, setLanguage, deleteBook };

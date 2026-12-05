@@ -12,7 +12,8 @@ export const useSearchQuery = (): string => {
 };
 
 // A search box for the page's ?q= parameter (see useSearchQuery): typing sets it after a pause,
-// starting again from the first page. Styled by its page (library.scss).
+// starting again from the first page, the page's other parameters (a filter) kept. Styled by its
+// page (library.scss).
 export const SearchBox = ({label}: {label: string}) => {
   const [, setSearchParams] = useSearchParams();
   const query               = useSearchQuery();
@@ -23,7 +24,17 @@ export const SearchBox = ({label}: {label: string}) => {
   }, [query]);
 
   const updateQuery = useDebouncedCallback((query: string) => {
-    setSearchParams(query.trim() ? {q: query.trim()} : {}, {replace: true});
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params);
+      next.delete('page');
+      if (query.trim().length > 0) {
+        next.set('q', query.trim());
+      }
+      else {
+        next.delete('q');
+      }
+      return next;
+    }, {replace: true});
   }, SEARCH_DELAY_MS);
 
   return (

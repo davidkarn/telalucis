@@ -184,7 +184,9 @@ export class BooksService {
     query?: string | undefined,
     authorId?: string | undefined,
     journalIssueId?: string | undefined,
-    language?: string | undefined }
+    language?: string | undefined,
+    // only books in every one of these categories
+    categoryIds?: string[] | undefined }
   ): Promise<{ items: BookSummary[], count: number }> {
     const rows = await withScopes(
       this.db.selectFrom('books'), [
@@ -192,6 +194,7 @@ export class BooksService {
         BookScopes.byAuthor(opts.authorId),
         BookScopes.inJournalIssue(opts.journalIssueId),
         BookScopes.inLanguage(opts.language),
+        BookScopes.inCategories(opts.categoryIds),
         CopyrightStatusCheckScopes.shownInSearches(),
         DbScopes.offsetAndLimitScope(opts.offset, opts.length),
         ...(opts.journalIssueId === undefined ? [] : [BookScopes.sortedByJournalPage()]),
@@ -214,6 +217,7 @@ export class BooksService {
         BookScopes.byAuthor(opts.authorId),
         BookScopes.inJournalIssue(opts.journalIssueId),
         BookScopes.inLanguage(opts.language),
+        BookScopes.inCategories(opts.categoryIds),
         CopyrightStatusCheckScopes.shownInSearches(),
       ])
       .select((eb) => eb.fn.countAll<string>().as('count'))

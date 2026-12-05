@@ -2,7 +2,7 @@
 // (author_categories, book_categories, journal_categories), and an LLM's
 // sorting of them into a group's categories (category_classifications; see
 // migrations/0038_create_categories.ts and core/category_classification.ts).
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type { CategoryMemberKind, CategorySource, Database } from '../api/database.ts';
 import {
   categoryLabels, type Classification, type GroupToClassify, type MemberToClassify,
@@ -311,7 +311,50 @@ const findMembersDetails = async(
   ids.length === 0 ? [] : (await memberDetailsQuery(kind, ids).execute(db)).rows
 );
 
+export type CategoryDetails = {
+  id: string, name: string, group: string, description: string, parentId: string | null,
+  parentName: string | null,
+};
+
+// A category with its group and the category it's under; undefined for none
+const findCategory = async(db: Kysely<Database>, categoryId: string): Promise<CategoryDetails | undefined> => (
+  (await sql<CategoryDetails>`
+    select c.id::text, c.name, g.name as "group", c.description, c.parent_id::text as "parentId",
+      p.name as "parentName"
+    from categories c
+    join category_groups g on g.id = c.group_id
+    left join categories p on p.id = c.parent_id
+    where c.id = ${ categoryId }
+  `.execute(db)).rows[0]
+);
+
+export type CategoryFacet = { id: string, name: string, group: string, bookCount: number };
+
+// The other categories the books in every one of `categoryIds` are in, with
+// how many of those books each holds (those `shown` in the library's lists
+// only: see CopyrightStatusCheckSql), by group and the most books first
+const findBookFacets = async(
+  db: Kysely<Database>, categoryIds: string[], shown: (bookIdColumn: string) => RawBuilder<boolean>,
+): Promise<CategoryFacet[]> => (
+  (await sql<CategoryFacet>`
+    with books_in as (
+      select b.id from books b
+      where ${ sql.join(categoryIds.map((id) => sql`exists (
+        select 1 from book_categories m where m.book_id = b.id and m.category_id = ${ id })`), sql` and `) }
+        and ${ shown('b.id') }
+    )
+    select c.id::text, c.name, g.name as "group", count(*)::int as "bookCount"
+    from book_categories bc
+    join books_in on books_in.id = bc.book_id
+    join categories c on c.id = bc.category_id
+    join category_groups g on g.id = c.group_id
+    where bc.category_id not in (${ sql.join(categoryIds) })
+    group by c.id, c.name, g.name
+    order by lower(g.name), count(*) desc, lower(c.name)
+  `.execute(db)).rows
+);
+
 export const CategoryQueries = {
   findCategories, categoriesOf, membersOf, findGroupsToClassify, findMembersToClassify,
-  findMembersDetails,
+  findMembersDetails, findCategory, findBookFacets,
 };

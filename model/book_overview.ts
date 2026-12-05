@@ -15,7 +15,7 @@ export const LIKENESS_GROUPS = ['Subject', 'School of thought'];
 
 export type OverviewBook = { id: string, title: string, author: string, count: number };
 
-export type BookCategory = { group: string, name: string };
+export type BookCategory = { id: string, group: string, name: string };
 
 export type BookAuthor = { id: string, name: string };
 
@@ -36,8 +36,8 @@ const findAuthors = async(db: Kysely<Database>, bookId: string): Promise<BookAut
 
 // A book's categories with their groups, by group and name
 const findCategories = async(db: Kysely<Database>, bookId: string): Promise<BookCategory[]> => (
-  (await sql<{ group: string, name: string }>`
-    select g.name as "group", c.name
+  (await sql<BookCategory>`
+    select c.id::text, g.name as "group", c.name
     from book_categories bc
     join categories c on c.id = bc.category_id
     join category_groups g on g.id = c.group_id

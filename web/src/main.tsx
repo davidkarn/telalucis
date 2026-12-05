@@ -8,6 +8,7 @@ import HomePage from './pages/home.ts'
 import LibraryPage from './pages/library.ts'
 import LicensePage from './pages/license.ts'
 import WorkPage from './pages/work.ts'
+import CategoryPage from './pages/category.ts'
 import BookView from './pages/book_view.ts'
 import AdminPage from './pages/admin.ts'
 import AuthorsPage from './pages/authors.ts'
@@ -38,6 +39,7 @@ createRoot(document.getElementById('root')!).render(
           __(Route, {path: '/library/latin', element: __(LibraryPage, {latin: true})}),
           __(Route, {path: '/license', element: __(LicensePage)}),
           __(Route, {path: '/works/:bookId', element: __(WorkPage)}),
+          __(Route, {path: '/categories/:categoryId', element: __(CategoryPage)}),
           __(Route, {path: '/authors', element: __(AuthorsPage)}),
           // one author's books
           __(Route, {path: '/authors/:authorId', element: __(AuthorPage)}),
