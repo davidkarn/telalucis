@@ -218,4 +218,62 @@ export class AdminController {
   citationInsights() {
     return this.admin.citationInsights();
   }
+
+  // A page of the readers whose chat messages were flagged, the latest
+  // flagged first; ?suspended=true for those whose chat is suspended only
+  @Get('chat-readers')
+  @UseGuards(AdminGuard)
+  async chatReaders(
+    @Query('suspended') suspended?: unknown,
+    @Query('offset') offset?: unknown,
+    @Query('length') length?: unknown,
+  ) {
+    const { items, count } = await this.admin.chatReaders({
+      suspended: enum_param('suspended', suspended, ['true', 'false'], 'false') === 'true',
+      offset:    int_param('offset', offset, 0, 0, 100000),
+      length:    int_param('length', length, 50, 1, 200),
+    });
+    return { meta: { count }, items };
+  }
+
+  // A reader's latest flags, with the messages flagged
+  @Get('chat-readers/:userId/flags')
+  @UseGuards(AdminGuard)
+  async chatReaderFlags(@Param('userId') userId: string, @Query('length') length?: unknown) {
+    return { items: await this.admin.chatReaderFlags(readerId(userId), int_param('length', length, 20, 1, 100)) };
+  }
+
+  // Suspend a reader's chat, with the reason they're shown ({reason})
+  @Post('chat-readers/:userId/suspend')
+  @HttpCode(200)
+  @UseGuards(AdminGuard)
+  async suspendChat(@Param('userId') userId: string, @Body() body: unknown) {
+    const raw    = (body as { reason?: unknown } | null)?.reason;
+    const reason = typeof raw === 'string' ? raw.trim().slice(0, 500) : '';
+    if (!await this.admin.setChatSuspension(readerId(userId), reason)) {
+      throw new NotFoundException(`No reader ${ userId }`);
+    }
+    return { userId, suspended: true };
+  }
+
+  // Lift a reader's chat suspension
+  @Post('chat-readers/:userId/unsuspend')
+  @HttpCode(200)
+  @UseGuards(AdminGuard)
+  async unsuspendChat(@Param('userId') userId: string) {
+    if (!await this.admin.setChatSuspension(readerId(userId), null)) {
+      throw new NotFoundException(`No reader ${ userId }`);
+    }
+    return { userId, suspended: false };
+  }
 }
+
+// A reader's id in a path; 400 for one that isn't
+const readerId = (raw: string): string => {
+  if (!/^[1-9]\d{0,17}$/.test(raw)) {
+    throw new BadRequestException('userId must be a reader\'s number');
+  }
+  else {
+    return raw;
+  }
+};

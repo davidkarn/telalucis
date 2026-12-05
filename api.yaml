@@ -1089,10 +1089,16 @@ paths:
           description: an empty message, or one longer than 2000 characters
         '401':
           description: not signed in
+        '403':
+          description: >-
+            the reader's use of the chat is suspended by an admin (message: saying so, with the
+            reason given)
         '404':
           description: no such conversation of theirs
         '429':
-          description: the reader's limit, or the app's, has been reached today
+          description: >-
+            the reader's limit, or the app's, has been reached today; or the reader has sent
+            CHAT_USER_MINUTE_LIMIT messages (5) in the last minute
           content:
             application/json:
               schema:
@@ -1805,6 +1811,143 @@ paths:
           description: not signed in
         '503':
           description: the admin panel is closed (ADMIN_USERNAME and ADMIN_PASSWORD are not set)
+  /admin/chat-readers:
+    get:
+      tags:
+        - Admin
+      summary: The readers whose chat messages were flagged
+      description: >-
+        A page of the readers with flags (chat_flags: 'outside', a message off the collection
+        answered by our own reply; 'leaked', an answer giving its instructions away, replaced;
+        'uncited', a long answer citing no passage, noted; 'too_fast', a message refused for the
+        minute's limit), the latest flagged first. Admin only.
+      parameters:
+        - name: suspended
+          description: true for only the readers whose chat is suspended
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['true', 'false']
+        - name: offset
+          in: query
+          required: false
+          schema: { type: number, minimum: 0 }
+        - name: length
+          in: query
+          required: false
+          schema: { type: number, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: the readers flagged
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  meta:
+                    type: object
+                    properties:
+                      count: { type: number }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: string }
+                        name: { type: string }
+                        email: { type: string }
+                        flags:
+                          type: object
+                          description: how many flags of each kind
+                          properties:
+                            outside: { type: number }
+                            leaked: { type: number }
+                            uncited: { type: number }
+                            too_fast: { type: number }
+                        lastFlaggedAt: { type: string, format: date-time }
+                        messagesThisWeek: { type: number }
+                        suspendedAt: { type: string, format: date-time, nullable: true }
+                        suspensionReason: { type: string }
+        '401':
+          description: not signed in as an admin
+  /admin/chat-readers/{userId}/flags:
+    get:
+      tags:
+        - Admin
+      summary: A reader's latest flags, with the messages flagged
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[1-9][0-9]*$' }
+        - name: length
+          in: query
+          required: false
+          schema: { type: number, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: the reader's flags, the latest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        kind: { type: string, enum: [outside, leaked, uncited, too_fast] }
+                        content: { type: string, description: the reader's message }
+                        conversationId: { type: string, nullable: true }
+                        createdAt: { type: string, format: date-time }
+        '401':
+          description: not signed in as an admin
+  /admin/chat-readers/{userId}/suspend:
+    post:
+      tags:
+        - Admin
+      summary: Suspend a reader's use of the chat
+      description: Their messages are refused (403) with the reason, till it's lifted.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[1-9][0-9]*$' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500, description: shown to the reader }
+      responses:
+        '200':
+          description: suspended
+        '401':
+          description: not signed in as an admin
+        '404':
+          description: no such reader
+  /admin/chat-readers/{userId}/unsuspend:
+    post:
+      tags:
+        - Admin
+      summary: Lift a reader's chat suspension
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[1-9][0-9]*$' }
+      responses:
+        '200':
+          description: lifted
+        '401':
+          description: not signed in as an admin
+        '404':
+          description: no such reader
   /seo/robots.txt:
     get:
       tags:

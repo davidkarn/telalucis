@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   chatLimits, chatRequestMessages, chatUsage, conversationTitle, dayStart, limitReached,
-  messageContent, numberedPassages, passagePlace, searchQuery, type ChatPassage,
+  messageContent, numberedPassages, passagePlace, searchQuery, suspendedMessage, tooFast, type ChatPassage,
 } from './chats.ts';
 import type { Candidate } from './passage_search.ts';
 
@@ -21,15 +21,34 @@ const passage = (passageId: string, n: number): ChatPassage => ({ ...numberedPas
 
 describe('chatLimits', () => {
   it('reads the limits from the environment, else the defaults', () => {
-    expect(chatLimits({})).toEqual({ perUser: 20, perApp: 300 });
-    expect(chatLimits({ CHAT_USER_DAILY_LIMIT: '5', CHAT_APP_DAILY_LIMIT: '0' })).toEqual({ perUser: 5, perApp: 0 });
-    expect(chatLimits({ CHAT_USER_DAILY_LIMIT: 'lots', CHAT_APP_DAILY_LIMIT: ' ' })).toEqual({ perUser: 20, perApp: 300 });
+    expect(chatLimits({})).toEqual({ perUser: 20, perApp: 300, perMinute: 5 });
+    expect(chatLimits({ CHAT_USER_DAILY_LIMIT: '5', CHAT_APP_DAILY_LIMIT: '0', CHAT_USER_MINUTE_LIMIT: '2' }))
+      .toEqual({ perUser: 5, perApp: 0, perMinute: 2 });
+    expect(chatLimits({ CHAT_USER_DAILY_LIMIT: 'lots', CHAT_APP_DAILY_LIMIT: ' ' })).toEqual({ perUser: 20, perApp: 300, perMinute: 5 });
+  });
+});
+
+describe('tooFast', () => {
+  const limits = { perUser: 20, perApp: 300, perMinute: 5 };
+
+  it('stops a reader at the minute\'s limit', () => {
+    expect(tooFast(4, limits)).toBeNull();
+    expect(tooFast(5, limits)).toMatch(/5 messages in the last minute/);
+  });
+});
+
+describe('suspendedMessage', () => {
+  it('says why, when the admin gave a reason', () => {
+    expect(suspendedMessage('')).toBe('Your use of the research assistant has been suspended.');
+    expect(suspendedMessage('repeated off-topic requests')).toBe(
+      'Your use of the research assistant has been suspended: repeated off-topic requests.');
+    expect(suspendedMessage('Spam.')).toBe('Your use of the research assistant has been suspended: Spam.');
   });
 });
 
 describe('limitReached', () => {
   const now    = new Date('2026-11-25T15:30:00Z');
-  const limits = { perUser: 20, perApp: 300 };
+  const limits = { perUser: 20, perApp: 300, perMinute: 5 };
 
   it('lets a message be sent under both limits', () => {
     expect(limitReached(chatUsage({ user: 19, app: 299 }, limits, now))).toBeNull();

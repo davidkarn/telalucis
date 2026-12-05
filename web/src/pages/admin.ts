@@ -1,8 +1,9 @@
 // The admin panel at /tl-admin: a sign-in form, then its tabs: the dashboard
 // of the import queue (/tl-admin), the queued books (/tl-admin/queued-books),
 // the books (/tl-admin/books), their copyright statuses (/tl-admin/copyright),
-// the citations (/tl-admin/citations) and the citation extraction insights
-// (/tl-admin/citation-insights). Signing in, with the admin password or a
+// the citations (/tl-admin/citations), the citation extraction insights
+// (/tl-admin/citation-insights) and the readers whose research chat messages
+// were flagged (/tl-admin/chat). Signing in, with the admin password or a
 // Google account listed in ADMIN_GOOGLE_EMAILS, sets an HttpOnly session cookie
 // (see core/admin_auth.ts and core/user_auth.ts in the API).
 import { createElement as __, useState } from 'react'
@@ -20,6 +21,7 @@ import { STATUS_LABELS } from '../core/queued_books'
 import { Header } from '../components/header'
 import { useDocumentTitle } from '../lib'
 import { AdminCitations } from '../components/admin_citations'
+import { AdminChat } from '../components/admin_chat'
 import { AdminBooks } from '../components/admin_books'
 import { AdminQueuedBooks } from '../components/admin_queued_books'
 import { AdminCopyright } from '../components/admin_copyright'
@@ -138,6 +140,7 @@ const TABS = [
   { path: 'copyright', label: 'Copyright' },
   { path: 'citations', label: 'Citations' },
   { path: 'citation-insights', label: 'Citation insights' },
+  { path: 'chat', label: 'Chat' },
 ];
 
 function AdminTabs() {
@@ -172,6 +175,7 @@ function AdminTabs() {
         __(Route, {path: 'copyright', element: __(AdminCopyright)}),
         __(Route, {path: 'citations', element: __(AdminCitations)}),
         __(Route, {path: 'citation-insights', element: __(CitationInsightsTab)}),
+        __(Route, {path: 'chat', element: __(AdminChat)}),
         __(Route, {path: '*', element: __('p', {className: 'muted'}, 'No such tab.')}),
       )
     )

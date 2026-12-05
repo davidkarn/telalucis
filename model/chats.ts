@@ -5,7 +5,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import {
-  chatUsage, dayStart, limitReached, type ChatLimits, type ChatPassage, type ChatUsage,
+  chatUsage, dayStart, limitReached, tooFast, type ChatLimits, type ChatPassage, type ChatUsage,
 } from '../core/chats.ts';
 
 export type ConversationRow = { id: string, title: string, created_at: Date, updated_at: Date };
@@ -91,19 +91,25 @@ export type SendRequest = {
 
 export type Sent =
   | { sent: true, conversation: ConversationRow, messageId: string, usage: ChatUsage }
-  | { sent: false, refused: string, usage: ChatUsage };
+  // tooFast: refused for the minute's limit, not the day's
+  | { sent: false, refused: string, usage: ChatUsage, tooFast: boolean };
 
 // Save a reader's message, and the conversation it starts, unless a limit
-// has been reached today. The counting and saving are done holding a lock, so
+// has been reached today, or they've sent too many in the last minute. The counting and saving are done holding a lock, so
 // messages sent at once can't both take the last place.
 const sendMessage = (db: Kysely<Database>, request: SendRequest): Promise<Sent> => (
   db.transaction().execute(async(trx) => {
     await sql`select pg_advisory_xact_lock(hashtext('conversation_messages_limits'))`.execute(trx);
     const usage   = await findUsage(trx, request.userId, request.limits, request.now);
+    const minute  = await countSent(trx, request.userId, new Date(request.now.getTime() - 60 * 1000));
     const refused = limitReached(usage);
+    const fast    = tooFast(minute.user, request.limits);
 
     if (refused !== null) {
-      return { sent: false, refused, usage };
+      return { sent: false, refused, usage, tooFast: false };
+    }
+    else if (fast !== null) {
+      return { sent: false, refused: fast, usage, tooFast: true };
     }
     else {
       const conversation = request.conversationId === null

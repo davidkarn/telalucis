@@ -599,6 +599,44 @@ export const fetchAdminQueuedBooks = (opts: {
   return requestJson('GET', `/admin/queued-books?${params}`);
 };
 
+// What a reader's chat message or its answer was flagged for: a message off the collection
+// answered by our own reply, an answer giving its instructions away (replaced), a long answer
+// citing no passage (noted), a message refused for coming too fast
+export type ChatFlagKind = 'outside' | 'leaked' | 'uncited' | 'too_fast';
+
+// A reader whose chat messages were flagged (GET /admin/chat-readers)
+export type ChatReader = {
+  userId: string, name: string, email: string,
+  flags: Record<ChatFlagKind, number>, lastFlaggedAt: string, messagesThisWeek: number,
+  suspendedAt: string | null, suspensionReason: string,
+};
+
+export type ChatReaderList = { meta: { count: number }, items: ChatReader[] };
+
+export type ChatFlag = {
+  id: string, kind: ChatFlagKind, content: string, conversationId: string | null, createdAt: string,
+};
+
+// suspended: only the readers whose chat is suspended
+export const fetchChatReaders = (opts: {
+  suspended: boolean, offset: number, length: number,
+}): Promise<ChatReaderList> => (
+  requestJson('GET', `/admin/chat-readers?${new URLSearchParams({
+    suspended: String(opts.suspended), offset: String(opts.offset), length: String(opts.length),
+  })}`)
+);
+
+export const fetchChatReaderFlags = (userId: string): Promise<{ items: ChatFlag[] }> => (
+  requestJson('GET', `/admin/chat-readers/${encodeURIComponent(userId)}/flags`)
+);
+
+// Suspend a reader's chat with the reason they're shown, or lift it (reason null)
+export const setChatSuspension = (userId: string, reason: string | null): Promise<unknown> => (
+  reason === null
+    ? requestJson('POST', `/admin/chat-readers/${encodeURIComponent(userId)}/unsuspend`)
+    : requestJson('POST', `/admin/chat-readers/${encodeURIComponent(userId)}/suspend`, {reason})
+);
+
 // Move a queued book to the top of the queue: it's taken next of those with its status
 export const moveQueuedBookToTop = (id: string): Promise<{ id: string }> => (
   requestJson('POST', `/admin/queued-books/${encodeURIComponent(id)}/move-to-top`)

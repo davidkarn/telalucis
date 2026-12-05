@@ -13,7 +13,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import {
-  CHAT_SYSTEM_PROMPT, chatLimits, chatReasoning, chatRequestMessages, CITATION_REMINDER, conversationTitle,
+  CHAT_SYSTEM_PROMPT, chatLimits, suspendedMessage, chatReasoning, chatRequestMessages, CITATION_REMINDER, conversationTitle,
   DEFAULT_CHAT_MODEL, numberedPassages, searchQuery, type ChatPassage, type ChatTurn, type ChatUsage,
 } from '../core/chats.ts';
 import {
@@ -26,6 +26,8 @@ import {
   checkedAnswer, OUTSIDE_COLLECTION_MODEL, OUTSIDE_COLLECTION_REPLY, outsideCollection, topicMargin,
 } from '../core/chat_guardrails.ts';
 import { topicExamples } from '../lib/topic_examples.ts';
+import { ChatFlagActions, ChatFlagQueries } from '../model/chat_flags.ts';
+import type { ChatFlagKind } from './database.ts';
 import { recordLlmRequest } from '../lib/llm_request_log.ts';
 import {
   isLocalModel, streamChat, USAGE_ACCOUNTING, type ORChatMessage, type ORToolCall,
@@ -77,7 +79,7 @@ const messageText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 // Why a message couldn't be sent: a limit reached (429), or the model not set up (503)
 export class ChatRefused extends Error {
-  constructor(message: string, readonly status: 429 | 503, readonly usage?: ChatUsage) {
+  constructor(message: string, readonly status: 403 | 429 | 503, readonly usage?: ChatUsage) {
     super(message);
   }
 }
@@ -129,13 +131,28 @@ export class ChatsService {
     }
   }
 
-  // Save the reader's message, within the day's limits (else ChatRefused);
-  // what's needed to answer it
+  // Flag what a reader's message or its answer was stopped or marked for (see
+  // model/chat_flags.ts); a flag that can't be kept is only logged, the
+  // chat going on
+  private async flag(userId: string, conversationId: string | null, kind: ChatFlagKind, content: string) {
+    await ChatFlagActions.flag(this.db, { userId, conversationId, kind, content }).catch((e: unknown) => {
+      console.error(`couldn't flag chat message (${ kind }, user ${ userId }): ${ messageText(e) }`);
+    });
+  }
+
+  // Save the reader's message, unless their chat is suspended (403), or it's
+  // over the day's or the minute's limits (429, the minute's flagged); what's
+  // needed to answer it
   async send(userId: string, conversationId: string | null, content: string) {
     const model = this.model();
 
     if (!isLocalModel(model) && (process.env.OPENROUTER_KEY ?? '').length === 0) {
       throw new ChatRefused('Chat is unavailable: no OPENROUTER_KEY is set', 503);
+    }
+
+    const suspension = await ChatFlagQueries.findSuspension(this.db, userId);
+    if (suspension) {
+      throw new ChatRefused(suspendedMessage(suspension.reason), 403);
     }
 
     const sent = await ChatActions.sendMessage(this.db, {
@@ -148,6 +165,9 @@ export class ChatsService {
     });
 
     if (!sent.sent) {
+      if (sent.tooFast) {
+        await this.flag(userId, conversationId, 'too_fast', content);
+      }
       throw new ChatRefused(sent.refused, 429, sent.usage);
     }
     else {
@@ -200,6 +220,7 @@ export class ChatsService {
     // nothing in the collection near it: our own reply, the model not asked
     // (the message still counts against the day's limit)
     if (outside) {
+      await this.flag(userId, sent.conversation.id, 'outside', content);
       emit({ type: 'text', text: OUTSIDE_COLLECTION_REPLY });
       const saved = await ChatActions.saveAnswer(this.db, {
         conversationId:   sent.conversation.id,
@@ -369,7 +390,7 @@ export class ChatsService {
         ? checkedAnswer(written, [...given, ...passages].map((p) => p.n), `${ CHAT_SYSTEM_PROMPT }\n${ CITATION_REMINDER }`)
         : { kept: written, problem: null };
       if (checked.problem !== null) {
-        console.warn(`chat answer ${ checked.problem } (conversation ${ sent.conversation.id }, user ${ userId })`);
+        await this.flag(userId, sent.conversation.id, checked.problem, content);
       }
       const saved = await ChatActions.saveAnswer(this.db, {
         conversationId:   sent.conversation.id,

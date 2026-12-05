@@ -273,9 +273,25 @@ export interface UsersTable {
   email_verified: boolean,
   name: string,
   picture_url: string | null,
+  // when an admin suspended their use of the chat (null: not), and why
+  chat_suspended_at: ColumnType<Date | null, Date | null | undefined, Date | null>,
+  chat_suspension_reason: Generated<string>,
   last_signed_in_at: Generated<Date>,
   created_at: Generated<Date>,
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
+// What a reader's chat message or its answer was stopped or marked for (see
+// migrations/0050_create_chat_flags.ts and core/chat_guardrails.ts)
+export type ChatFlagKind = 'outside' | 'leaked' | 'uncited' | 'too_fast';
+
+export interface ChatFlagsTable {
+  id: Generated<string>,          // bigserial
+  user_id: string,
+  conversation_id: string | null,
+  kind: ChatFlagKind,
+  content: Generated<string>,     // the reader's message
+  created_at: Generated<Date>,
 }
 
 // A reader's chat with an LLM about the collection, and its messages (see
@@ -492,6 +508,7 @@ export interface Database {
   llm_requests: LlmRequestsTable,
   conversations: ConversationsTable,
   conversation_messages: ConversationMessagesTable,
+  chat_flags: ChatFlagsTable,
   note_folders: NoteFoldersTable,
   notes: NotesTable,
   books: BooksTable,

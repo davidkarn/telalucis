@@ -1,7 +1,7 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query'
 import {
   fetchAdminBooks, fetchAdminCitationInsights, fetchAdminCitations, fetchAdminDashboard,
-  fetchAdminBookCopyrights, fetchAdminQueuedBooks, fetchAdminSession, fetchCurrentUser, fetchSearch,
+  fetchAdminBookCopyrights, fetchAdminQueuedBooks, fetchChatReaders, fetchChatReaderFlags, fetchAdminSession, fetchCurrentUser, fetchSearch,
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
   fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
@@ -216,6 +216,17 @@ export const adminBookCopyrightsQuery = (
   queryFn:   () => fetchAdminBookCopyrights(opts),
   staleTime: 0,
   retry:     false,
+});
+
+// The readers whose chat messages were flagged, and a reader's flags
+export const chatReadersQuery = (opts: Parameters<typeof fetchChatReaders>[0]) => queryOptions({
+  queryKey: ['admin', 'chat-readers', opts],
+  queryFn:  () => fetchChatReaders(opts),
+});
+
+export const chatReaderFlagsQuery = (userId: string) => queryOptions({
+  queryKey: ['admin', 'chat-readers', userId, 'flags'],
+  queryFn:  () => fetchChatReaderFlags(userId),
 });
 
 export const adminQueuedBooksQuery = (

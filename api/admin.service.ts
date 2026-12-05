@@ -10,6 +10,7 @@ import { byScore, isGivenToModel, MAX_PROMPT_SCORE } from '../core/footnote_extr
 import { FootnoteExtractionInsightQueries } from '../model/footnote_extraction_insights';
 import { CitationScopes, type CitationMatch } from '../model/citations';
 import { DbScopes, withScopes } from '../model/model_utils';
+import { ChatFlagActions, ChatFlagQueries } from '../model/chat_flags.ts';
 import { BookScopes, BookSelectors, type BookSort } from '../model/books';
 import {
   CopyrightStatusCheckActions, CopyrightStatusCheckQueries,
@@ -113,6 +114,23 @@ const toAdminBookCopyright = (r: BookCopyrightStatus): AdminBookCopyright => ({
 @Injectable()
 export class AdminService {
   constructor(@Inject(DB) private readonly db: Kysely<Database>) {}
+
+  // The readers whose chat messages were flagged, the latest flagged first
+  // (suspended: only those whose chat is suspended); see model/chat_flags.ts
+  chatReaders(opts: { suspended: boolean, offset: number, length: number }) {
+    return ChatFlagQueries.findFlaggedReaders(this.db, opts);
+  }
+
+  // A reader's latest flags
+  chatReaderFlags(userId: string, length: number) {
+    return ChatFlagQueries.findReaderFlags(this.db, userId, length);
+  }
+
+  // Suspend a reader's chat with the reason they're shown, or lift it (null);
+  // whether there was such a reader
+  setChatSuspension(userId: string, reason: string | null) {
+    return ChatFlagActions.setSuspension(this.db, userId, reason);
+  }
 
   async dashboard(): Promise<AdminDashboard> {
     const counts = await QueuedBookImportsQueries.countByStatus(this.db);

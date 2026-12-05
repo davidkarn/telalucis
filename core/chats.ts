@@ -57,10 +57,11 @@ export type ChatPassage = {
 
 export type ChatTurn = { role: 'user' | 'assistant', content: string };
 
-// How many messages may be sent in a day: by each reader, and by all of them
-export type ChatLimits = { perUser: number, perApp: number };
+// How many messages may be sent in a day: by each reader, and by all of them;
+// and by a reader in a minute (sending faster than a person types is a script)
+export type ChatLimits = { perUser: number, perApp: number, perMinute: number };
 
-export const DEFAULT_CHAT_LIMITS: ChatLimits = { perUser: 20, perApp: 300 };
+export const DEFAULT_CHAT_LIMITS: ChatLimits = { perUser: 20, perApp: 300, perMinute: 5 };
 
 // The messages sent today, by this reader and by all, against the limits
 export type ChatUsage = {
@@ -76,12 +77,28 @@ const limitFrom = (raw: string | undefined, fallback: number): number => {
   return raw !== undefined && raw.trim().length > 0 && Number.isInteger(n) && n >= 0 ? n : fallback;
 };
 
-// The limits, CHAT_USER_DAILY_LIMIT and CHAT_APP_DAILY_LIMIT when they're set
-// to whole numbers, else the defaults
+// The limits, CHAT_USER_DAILY_LIMIT, CHAT_APP_DAILY_LIMIT and
+// CHAT_USER_MINUTE_LIMIT when they're set to whole numbers, else the defaults
 export const chatLimits = (env: Record<string, string | undefined>): ChatLimits => ({
-  perUser: limitFrom(env['CHAT_USER_DAILY_LIMIT'], DEFAULT_CHAT_LIMITS.perUser),
-  perApp:  limitFrom(env['CHAT_APP_DAILY_LIMIT'], DEFAULT_CHAT_LIMITS.perApp),
+  perUser:   limitFrom(env['CHAT_USER_DAILY_LIMIT'], DEFAULT_CHAT_LIMITS.perUser),
+  perApp:    limitFrom(env['CHAT_APP_DAILY_LIMIT'], DEFAULT_CHAT_LIMITS.perApp),
+  perMinute: limitFrom(env['CHAT_USER_MINUTE_LIMIT'], DEFAULT_CHAT_LIMITS.perMinute),
 });
+
+// Why a reader can't send another message so soon (`lastMinute`: those they
+// sent in the minute before); null when they can
+export const tooFast = (lastMinute: number, limits: ChatLimits): string | null => (
+  lastMinute >= limits.perMinute
+    ? `You've sent ${ limits.perMinute } messages in the last minute. Wait a minute before sending another.`
+    : null
+);
+
+// What a reader whose chat is suspended is told, with the admin's reason
+export const suspendedMessage = (reason: string): string => (
+  'Your use of the research assistant has been suspended'
+    + (reason.trim().length > 0 ? `: ${ reason.trim() }` : '.')
+    + (/[.!?]$/.test(reason.trim()) || reason.trim().length === 0 ? '' : '.')
+);
 
 // The start of the UTC day `now` is in, and of the next
 export const dayStart = (now: Date): Date => (

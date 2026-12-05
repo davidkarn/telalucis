@@ -5,7 +5,7 @@ main.admin {
         padding: 2rem 1rem;
 
         // the tabs with tables need the room
-        &:has(.admin-citations, .admin-books, .admin-queued-books) {
+        &:has(.admin-citations, .admin-books, .admin-queued-books, .admin-chat) {
             max-width: 90rem;
         }
     }
