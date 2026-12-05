@@ -63,16 +63,20 @@ function Work({book}: {book: Book}) {
     __('div', {className: 'work-layout'},
       __(WorkHeader, {book, overview: data}),
       __('div', {className: 'work-columns'},
-        __('section', {className: 'work-contents'},
-          __('h2', {}, 'Contents'),
-          book.contents.length > 0
-            ? __(TableOfContents, {
-              contents:    book.contents,
-              volumes:     book.volumes,
-              volume:      book.volume,
-              hrefForPage: (pageId: number, volume?: number) => readerPath(book.id, pageId, volume),
-            })
-            : __(Link, {className: 'work-begin', to: readerPath(book.id)}, 'Begin reading'),
+        __('div', {className: 'work-main'},
+          __('section', {className: 'work-contents'},
+            __('h2', {}, 'Contents'),
+            book.contents.length > 0
+              ? __(TableOfContents, {
+                contents:    book.contents,
+                volumes:     book.volumes,
+                volume:      book.volume,
+                hrefForPage: (pageId: number, volume?: number) => readerPath(book.id, pageId, volume),
+              })
+              : __(Link, {className: 'work-begin', to: readerPath(book.id)}, 'Begin reading'),
+          ),
+          // the most cited in its subjects, under its contents, across that column
+          data !== undefined && data.related.length > 0 && __(RelatedWorks, {overview: data}),
         ),
         __('aside', {className: 'work-aside'},
           book.journalIssue !== null && __(JournalPanel, {book}),
@@ -172,12 +176,9 @@ function JournalPanel({book}: {book: Book}) {
   );
 }
 
-// The works citing it most, those it cites most, and the most cited in its
-// subjects: each list only when it has works
+// The works citing it most and those it cites most: each list only when it
+// has works
 function LinkedWorks({overview}: {overview: BookOverview}) {
-  const subjects = overview.categories
-    .filter((c) => c.group === 'Subject' || c.group === 'School of thought').map((c) => c.name);
-
   return (
     __('div', {className: 'work-linked'},
       overview.citedBy.length > 0 && __(WorkList, {
@@ -186,20 +187,30 @@ function LinkedWorks({overview}: {overview: BookOverview}) {
       overview.cites.length > 0 && __(WorkList, {
         heading: 'Cites most', books: overview.cites, count: citations,
       }),
-      overview.related.length > 0 && __(WorkList, {
-        heading: subjects.length > 0 ? `Most cited in ${subjects.join(', ')}` : 'Most cited in its subjects',
-        books:   overview.related,
-        count:   (n: number) => n === 1 ? 'cited once' : `cited ${formatCount(n)} times`,
-      }),
     )
   );
 }
 
-function WorkList({heading, books, count}: {heading: string, books: OverviewBook[], count: (n: number) => string}) {
+// The most cited works in its subjects, in as many columns as fit
+function RelatedWorks({overview}: {overview: BookOverview}) {
+  const subjects = overview.categories
+    .filter((c) => c.group === 'Subject' || c.group === 'School of thought').map((c) => c.name);
+
+  return __(WorkList, {
+    heading: subjects.length > 0 ? `Most cited in ${subjects.join(', ')}` : 'Most cited in its subjects',
+    books:   overview.related,
+    count:   (n: number) => n === 1 ? 'cited once' : `cited ${formatCount(n)} times`,
+    wide:    true,
+  });
+}
+
+function WorkList({heading, books, count, wide = false}: {
+  heading: string, books: OverviewBook[], count: (n: number) => string, wide?: boolean,
+}) {
   return (
     __('section', {className: 'work-panel'},
       __('h2', {}, heading),
-      __('ol', {className: 'work-list'},
+      __('ol', {className: 'work-list' + (wide ? ' wide' : '')},
         books.map((b) => __('li', {key: b.id},
           __(Link, {to: workPath(b.id)}, b.title),
           __('span', {className: 'work-list-author'},

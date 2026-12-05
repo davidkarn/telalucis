@@ -164,7 +164,7 @@ section.work-contents {
     }
 }
 
-aside.work-aside, .work-linked {
+.work-main, aside.work-aside, .work-linked {
     display: flex;
     flex-direction: column;
     gap: 1rem;
@@ -213,4 +213,11 @@ ol.work-list, ul.work-list {
         color: var(--text-muted);
         font-size: 0.8125rem;
     }
+}
+
+// a list across a wide column: as many columns of it as fit
+ol.work-list.wide {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.75rem 1.5rem;
 }
