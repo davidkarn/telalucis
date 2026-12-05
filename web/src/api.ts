@@ -653,6 +653,64 @@ export const deleteConversation = async (conversationId: string): Promise<void> 
   }
 };
 
+// The NoteFolder and Note schemas in ../api.yaml: a reader's folder of notes, and a note on a
+// page (the text they selected there, and what they wrote of it; folderId null for none)
+export type NoteFolder = { id: string, name: string, noteCount: number, createdAt: string };
+
+export type Note = {
+  id: string,
+  folderId: string | null,
+  bookId: string,
+  bookTitle: string,
+  bookAuthor: string,
+  pageNumber: number,
+  printedPageNumber: string,
+  quote: string,
+  body: string,
+  createdAt: string,
+  updatedAt: string,
+};
+
+// The notes listed: all of them (null), those in no folder ('unfiled'), or a folder's
+export type NotesFolder = string | null;
+
+// A request answered with nothing (204), as a DELETE is
+const requestNoContent = async (method: 'DELETE', path: string): Promise<void> => {
+  const res = await fetch(`/api${path}`, { method });
+  if (!res.ok) {
+    const message = await res.json().then((b) => b?.message, () => undefined);
+    throw new ApiError(res.status, message ?? `${method} ${path} failed: ${res.status} ${res.statusText}`);
+  }
+};
+
+export const fetchNotes = (folder: NotesFolder): Promise<{ items: Note[] }> => (
+  requestJson('GET', folder === null ? '/notes' : `/notes?folder=${encodeURIComponent(folder)}`)
+);
+
+export const createNote = (note: {
+  bookId: string, pageNumber: number, quote: string, body: string, folderId: string | null,
+}): Promise<Note> => requestJson('POST', '/notes', note);
+
+export const updateNote = (noteId: string, change: { body?: string, folderId?: string | null }): Promise<Note> => (
+  requestJson('PATCH', `/notes/${encodeURIComponent(noteId)}`, change)
+);
+
+export const deleteNote = (noteId: string): Promise<void> => (
+  requestNoContent('DELETE', `/notes/${encodeURIComponent(noteId)}`)
+);
+
+export const fetchNoteFolders = (): Promise<{ items: NoteFolder[] }> => requestJson('GET', '/note-folders');
+
+export const createNoteFolder = (name: string): Promise<NoteFolder> => requestJson('POST', '/note-folders', {name});
+
+export const renameNoteFolder = (folderId: string, name: string): Promise<NoteFolder> => (
+  requestJson('PATCH', `/note-folders/${encodeURIComponent(folderId)}`, {name})
+);
+
+export const deleteNoteFolder = (folderId: string): Promise<void> => (
+  requestNoContent('DELETE', `/note-folders/${encodeURIComponent(folderId)}`)
+);
+
 // Send a message (in a conversation, or starting one when conversationId is null), calling
 // onEvent with each event of its answer as it comes. Throws ApiError when it's refused before
 // answering (429 at a limit). signal: aborting it stops the answer.

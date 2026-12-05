@@ -1,5 +1,6 @@
-// Chatting with an LLM about the collection (/chats, /chats/<id>), for a
-// signed-in reader (signed out, they're sent to the login page): their
+// Chatting with an LLM about the collection, the conversations half of the
+// research section (/research, /research/chats/<id>: see core/research.ts;
+// the notes are pages/notes.ts), for a signed-in reader (signed out, they're sent to the login page): their
 // conversations on the left, newest first; the one open in the middle, with a
 // box to write in; and on the right, the passages of the collection the answer
 // chosen cites (the latest, or the one whose citation was last followed), then
@@ -19,7 +20,9 @@ import { conversationsQuery, conversationQuery, currentUserQuery } from '../quer
 import { loginPath } from '../core/auth'
 import { answerBlocks, citedNumbers, type Block, type Inline } from '../core/chat'
 import { openBooksPath } from '../core/open_books'
+import { conversationPath, NEW_CHAT_PATH } from '../core/research'
 import { Header } from '../components/header'
+import { ResearchTabs } from '../components/research_tabs'
 import { LoadingSpinner } from '../components/loading_spinner'
 import { formatDateTime, useDocumentTitle } from '../lib'
 import './chats.scss'
@@ -62,7 +65,7 @@ const NO_MESSAGES: ChatMessage[] = [];
 export default function ChatsPage() {
   const current  = useQuery(currentUserQuery());
   const location = useLocation();
-  useDocumentTitle('Tela Lucis - Chat');
+  useDocumentTitle('Tela Lucis - Research');
 
   return (
     __('main', {className: 'chats'},
@@ -88,7 +91,7 @@ const limitMessage = (usage: ChatUsage | undefined): string | null => {
     return `You've sent the ${usage.limit} messages you can send today. You can send more from ${resets}.`;
   }
   else if (usage.appUsed >= usage.appLimit) {
-    return `Chat has answered as many messages as it can today while it's being tried out. It will answer more from ${resets}.`;
+    return `The assistant has answered as many messages as it can today while it's being tried out. It will answer more from ${resets}.`;
   }
   else {
     return null;
@@ -163,7 +166,7 @@ function Chats() {
               old && {items: [e.conversation, ...old.items.filter((c) => c.id !== e.conversation.id)], usage: e.usage}
             ));
             if (startedIn === null) {
-              navigate(`/chats/${encodeURIComponent(e.conversation.id)}`);
+              navigate(conversationPath(e.conversation.id));
             }
           })
           .with({type: 'passages'}, (e) => setPending((p) => p && {...p, passages: e.passages, searchedByMeaning: e.searchedByMeaning}))
@@ -187,7 +190,7 @@ function Chats() {
       setDraft((d) => (d.length === 0 ? content : d));
       setFailure({conversationId: startedIn, message: failed});
       if (startedIn === null && madeId !== null) {
-        navigate('/chats', {replace: true});
+        navigate(NEW_CHAT_PATH, {replace: true});
       }
     }
     if (controller.signal.aborted) {
@@ -202,7 +205,7 @@ function Chats() {
     mutationFn: deleteConversation,
     onSuccess:  async (_, id) => {
       if (id === conversationId) {
-        navigate('/chats');
+        navigate(NEW_CHAT_PATH);
       }
       await queryClient.invalidateQueries({queryKey: ['chats']});
     },
@@ -216,7 +219,8 @@ function Chats() {
   return (
     __('div', {className: 'chats-layout' + (sidebarOpen ? ' sidebar-open' : '') + (passagesOpen ? ' passages-open' : '')},
       __('aside', {className: 'chats-sidebar'},
-        __(Link, {className: 'chats-new', to: '/chats', onClick: () => {
+        __(ResearchTabs, {shown: 'conversations', onFollow: () => setSidebarOpen(false)}),
+        __(Link, {className: 'chats-new', to: NEW_CHAT_PATH, onClick: () => {
           setFailure(null);
           setSidebarOpen(false);
         }},
@@ -307,7 +311,7 @@ function ConversationLinks({list, error, current, onOpen, onDelete}: {
       __('ul', {className: 'chats-list'},
         list.items.map((c) => (
           __('li', {key: c.id, className: c.id === current ? 'current' : undefined},
-            __(Link, {to: `/chats/${encodeURIComponent(c.id)}`, title: c.title, onClick: onOpen},
+            __(Link, {to: conversationPath(c.id), title: c.title, onClick: onOpen},
               __('span', {className: 'chats-list-title'}, c.title),
               __('span', {className: 'chats-list-date'}, formatDateTime(c.updatedAt)),
             ),

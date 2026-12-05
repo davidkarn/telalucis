@@ -17,6 +17,7 @@ import { EbooksController } from './ebooks.controller';
 import { EbooksService } from './ebooks.service';
 import { GoogleStrategy } from './google.strategy';
 import { JournalsController } from './journals.controller';
+import { NoteFoldersController, NotesController } from './notes.controller.ts';
 import { LatinController } from './latin.controller';
 import { LatinService } from './latin.service';
 import { JournalsService } from './journals.service';
@@ -31,7 +32,8 @@ import { googleAuthConfig } from '../core/user_auth';
   imports:     [DatabaseModule, PassportModule.register({ session: true })],
   controllers: [
     AdminController, AuthController, AuthorsController, BooksController, ChatsController, CitationsController, CitationSourcePagesController,
-    EbooksController, JournalsController, LatinController, PageViewsController, SearchController, SeoController,
+    EbooksController, JournalsController, LatinController, NoteFoldersController, NotesController,
+    PageViewsController, SearchController, SeoController,
   ],
   providers:   [
     AdminGuard, AdminService, AuthorsService, BooksService, ChatsService, CitationsService, EbooksService,

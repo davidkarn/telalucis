@@ -1,0 +1,188 @@
+// Readers' notes and their folders (notes, note_folders; see core/notes.ts
+// and migrations/0049_create_notes.ts): a reader's folders, with how many
+// notes each holds, and their notes, all of them, in no folder or in one;
+// making, changing and deleting them. Every query is of one reader's own: a
+// note or folder of someone else's is as good as none.
+import { sql, type Kysely } from 'kysely';
+import type { Database } from '../api/database.ts';
+import type { NewNote, Note, NoteChange, NoteFolder, NotesShown } from '../core/notes.ts';
+
+// How many notes a list shows, the latest first
+const NOTES_LISTED = 1000;
+
+type FolderRow = { id: string, name: string, note_count: number, created_at: Date };
+
+const folderOf = (r: FolderRow): NoteFolder => ({
+  id: r.id, name: r.name, noteCount: r.note_count, createdAt: r.created_at.toISOString(),
+});
+
+type NoteRow = {
+  id: string, folder_id: string | null, book_id: string, book_title: string | null,
+  book_author: string | null, page_number: number, printed_page_number: string, quote: string,
+  body: string, created_at: Date, updated_at: Date,
+};
+
+const noteOf = (r: NoteRow): Note => ({
+  id:                r.id,
+  folderId:          r.folder_id,
+  bookId:            r.book_id,
+  bookTitle:         r.book_title ?? '',
+  bookAuthor:        r.book_author ?? '',
+  pageNumber:        r.page_number,
+  printedPageNumber: r.printed_page_number,
+  quote:             r.quote,
+  body:              r.body,
+  createdAt:         r.created_at.toISOString(),
+  updatedAt:         r.updated_at.toISOString(),
+});
+
+// A reader's notes with their books' titles and authors (a book no longer
+// held: none)
+const notesWithBooks = (db: Kysely<Database>, userId: string) => (
+  db.selectFrom('notes as n')
+    .leftJoin('books as b', 'b.id', 'n.book_id')
+    .select([
+      'n.id', 'n.folder_id', 'n.book_id', 'b.title as book_title', 'b.author as book_author',
+      'n.page_number', 'n.printed_page_number', 'n.quote', 'n.body', 'n.created_at', 'n.updated_at',
+    ])
+    .where('n.user_id', '=', userId)
+);
+
+// A reader's folders, by name, with how many notes each holds
+const findFolders = async(db: Kysely<Database>, userId: string): Promise<NoteFolder[]> => {
+  const rows = await db.selectFrom('note_folders as f')
+    .select([
+      'f.id', 'f.name', 'f.created_at',
+      sql<number>`(select count(*)::int from notes n where n.folder_id = f.id)`.as('note_count'),
+    ])
+    .where('f.user_id', '=', userId)
+    .orderBy(sql`lower(f.name)`)
+    .orderBy('f.id')
+    .execute();
+
+  return rows.map(folderOf);
+};
+
+// Whether a folder is the reader's
+const ownsFolder = async(db: Kysely<Database>, userId: string, folderId: string): Promise<boolean> => (
+  await db.selectFrom('note_folders').select('id')
+    .where('id', '=', folderId).where('user_id', '=', userId)
+    .executeTakeFirst() !== undefined
+);
+
+// A reader's notes, the latest first: all of them, those in no folder, or
+// those in one of their folders
+const findNotes = async(db: Kysely<Database>, userId: string, shown: NotesShown): Promise<Note[]> => {
+  const base = notesWithBooks(db, userId);
+  const rows = await ('folderId' in shown
+    ? base.where('n.folder_id', '=', shown.folderId)
+    : 'unfiled' in shown
+      ? base.where('n.folder_id', 'is', null)
+      : base)
+    .orderBy('n.created_at', 'desc')
+    .orderBy('n.id', 'desc')
+    .limit(NOTES_LISTED)
+    .execute();
+
+  return rows.map(noteOf);
+};
+
+const findNote = async(db: Kysely<Database>, userId: string, id: string): Promise<Note | undefined> => {
+  const row = await notesWithBooks(db, userId).where('n.id', '=', id).executeTakeFirst();
+  return row === undefined ? undefined : noteOf(row);
+};
+
+export type Made<T> = { made: T } | { refused: 'no-page' | 'no-folder' };
+
+// Make a note on a page of a book held, in a folder of the reader's or none;
+// its printed page number kept as the page has it now
+const createNote = async(db: Kysely<Database>, userId: string, note: NewNote): Promise<Made<Note>> => {
+  const page = await db.selectFrom('pages').select('printed_page_number')
+    .where('book_id', '=', note.bookId).where('page_number', '=', note.pageNumber)
+    .executeTakeFirst();
+
+  if (page === undefined) {
+    return { refused: 'no-page' };
+  }
+  else if (note.folderId !== null && !await ownsFolder(db, userId, note.folderId)) {
+    return { refused: 'no-folder' };
+  }
+  else {
+    const { id } = await db.insertInto('notes')
+      .values({
+        user_id:             userId,
+        folder_id:           note.folderId,
+        book_id:             note.bookId,
+        page_number:         note.pageNumber,
+        printed_page_number: page.printed_page_number,
+        quote:               note.quote,
+        body:                note.body,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+
+    return { made: (await findNote(db, userId, id))! };
+  }
+};
+
+// Change a note's text or folder; undefined when it isn't the reader's
+const updateNote = async(
+  db: Kysely<Database>, userId: string, id: string, change: NoteChange,
+): Promise<Made<Note> | undefined> => {
+  if (change.folderId !== undefined && change.folderId !== null && !await ownsFolder(db, userId, change.folderId)) {
+    return { refused: 'no-folder' };
+  }
+  else {
+    const result = await db.updateTable('notes')
+      .set({
+        ...(change.body === undefined ? {} : { body: change.body }),
+        ...(change.folderId === undefined ? {} : { folder_id: change.folderId }),
+      })
+      .where('id', '=', id)
+      .where('user_id', '=', userId)
+      .executeTakeFirst();
+
+    return result.numUpdatedRows === 0n ? undefined : { made: (await findNote(db, userId, id))! };
+  }
+};
+
+// Delete one of a reader's notes; whether there was one to delete
+const deleteNote = async(db: Kysely<Database>, userId: string, id: string): Promise<boolean> => {
+  const result = await db.deleteFrom('notes').where('id', '=', id).where('user_id', '=', userId).executeTakeFirst();
+  return result.numDeletedRows > 0n;
+};
+
+const createFolder = async(db: Kysely<Database>, userId: string, name: string): Promise<NoteFolder> => {
+  const row = await db.insertInto('note_folders')
+    .values({ user_id: userId, name })
+    .returning(['id', 'name', 'created_at'])
+    .executeTakeFirstOrThrow();
+
+  return folderOf({ ...row, note_count: 0 });
+};
+
+// Rename one of a reader's folders; undefined when it isn't theirs
+const renameFolder = async(
+  db: Kysely<Database>, userId: string, id: string, name: string,
+): Promise<NoteFolder | undefined> => {
+  const result = await db.updateTable('note_folders').set({ name })
+    .where('id', '=', id).where('user_id', '=', userId)
+    .executeTakeFirst();
+
+  return result.numUpdatedRows === 0n
+    ? undefined
+    : (await findFolders(db, userId)).find((f) => f.id === id);
+};
+
+// Delete one of a reader's folders, its notes left in none; whether there was
+// one to delete
+const deleteFolder = async(db: Kysely<Database>, userId: string, id: string): Promise<boolean> => {
+  const result = await db.deleteFrom('note_folders').where('id', '=', id).where('user_id', '=', userId).executeTakeFirst();
+  return result.numDeletedRows > 0n;
+};
+
+export const NoteQueries = { findFolders, findNotes, findNote };
+
+export const NoteActions = {
+  createNote, updateNote, deleteNote, createFolder, renameFolder, deleteFolder,
+};

@@ -38,6 +38,9 @@ export function LatinWords({sources, children}: {
     if (word === null || word === undefined || source === undefined || sources[source] === null) {
       // not a word of a Latin source
     }
+    else if (window.getSelection()?.isCollapsed === false) {
+      // text selected, not a word clicked (see note_selection.ts)
+    }
     else if (opened?.anchor === word) {
       close();
     }

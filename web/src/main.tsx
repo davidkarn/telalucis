@@ -1,6 +1,6 @@
 import { StrictMode, createElement as __ } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Route, Routes } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './queries.ts'
 import './index.css'
@@ -16,7 +16,14 @@ import LoginPage from './pages/login.ts'
 import SearchPage from './pages/search.ts'
 import AccountPage from './pages/account.ts'
 import ChatsPage from './pages/chats.ts'
+import NotesPage from './pages/notes.ts'
+import { researchPathOf } from './core/research.ts'
 import { Footer } from './components/footer.ts'
+
+// An old /chats path, sent on to where it is now
+function OldChatPath() {
+  return __(Navigate, {to: researchPathOf(useParams()['conversationId']), replace: true});
+}
 
 createRoot(document.getElementById('root')!).render(
   __(StrictMode, {},
@@ -38,8 +45,13 @@ createRoot(document.getElementById('root')!).render(
           // signing in (with Google), and the signed-in reader's account
           __(Route, {path: '/login', element: __(LoginPage)}),
           __(Route, {path: '/account', element: __(AccountPage)}),
-          // a signed-in reader's chats with an LLM about the collection: /chats[/<conversation id>]
-          __(Route, {path: '/chats/:conversationId?', element: __(ChatsPage)}),
+          // a signed-in reader's research (see core/research.ts): their chats with an LLM about
+          // the collection, /research[/chats/<conversation id>], and their notes on its books,
+          // /research/notes[/<folder id>|/unfiled]; the chats were at /chats[/<id>] before
+          __(Route, {path: '/research', element: __(ChatsPage)}),
+          __(Route, {path: '/research/chats/:conversationId', element: __(ChatsPage)}),
+          __(Route, {path: '/research/notes/:folder?', element: __(NotesPage)}),
+          __(Route, {path: '/chats/:conversationId?', element: __(OldChatPath)}),
           // the admin panel and its tabs: /tl-admin[/<tab>]
           __(Route, {path: '/tl-admin/*', element: __(AdminPage)}),
         ),

@@ -305,6 +305,29 @@ export interface ConversationMessagesTable {
   created_at: Generated<Date>,
 }
 
+// A reader's notes on pages of the library, and their folders (see
+// core/notes.ts and migrations/0049_create_notes.ts). folder_id: null for none.
+export interface NoteFoldersTable {
+  id: Generated<string>,          // bigserial
+  user_id: string,
+  name: string,
+  created_at: Generated<Date>,
+  updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
+export interface NotesTable {
+  id: Generated<string>,          // bigserial
+  user_id: string,
+  folder_id: string | null,
+  book_id: string,
+  page_number: number,
+  printed_page_number: Generated<string>,
+  quote: string,
+  body: Generated<string>,
+  created_at: Generated<Date>,
+  updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
 // Every request the web app makes of an LLM, what it sent, what came back and what it cost (see
 // model/llm_requests.ts and migrations/0036_create_llm_requests.ts). cost: US dollars, as
 // OpenRouter reports it, read back as a string (numeric).
@@ -469,6 +492,8 @@ export interface Database {
   llm_requests: LlmRequestsTable,
   conversations: ConversationsTable,
   conversation_messages: ConversationMessagesTable,
+  note_folders: NoteFoldersTable,
+  notes: NotesTable,
   books: BooksTable,
   pages: PagesTable,
   page_blocks: PageBlocksTable,

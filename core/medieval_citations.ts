@@ -7,8 +7,8 @@ import type { FatherWork } from './fathers_citations.ts';
 
 const BOETHIUS = /^(?:st\.?\s+)?boethius\.?$/i;
 
-// "Thomas Aquinas", "St. Thomas", "S. Thom.", "Aquinas"
-export const AQUINAS = /^(?:(?:st\.?|s\.|saint)\s+)?(?:thom(?:as|\.)?(?:\s+(?:of\s+)?aquinas)?|aquinas)\.?$/i;
+// "Thomas Aquinas", "St. Thomas", "S. Thom.", "D. Thomas" (Divus), "Aquinas"
+export const AQUINAS = /^(?:(?:st\.?|s\.|saint|d\.|divus|sanctus)\s+)?(?:thom(?:as|\.)?(?:\s+(?:of\s+)?aquinas)?|aquinas)\.?$/i;
 
 // The Consolation, cited by book, and by prose section ("iii, 11": book 3, prose 11, the scholastics
 // numbering its prose sections); its pages are its prose sections and metres (poems), so the
@@ -55,6 +55,27 @@ const ANSELM = /^(?:st\.?\s+|s\.\s+|saint\s+)?anselm(?:us)?\.?(?:\s+of\s+canterb
 // core/anselm_works.ts): the Proslogium and Monologium cited by chapter ("Monolog. 7"), Cur Deus
 // Homo by book and chapter ("Cur Deus Homo, II, 6"). Webb's Proslogion translates the same work;
 // citations of it are pointed at Deane's.
+// Aquinas's disputed questions, cited by their Latin titles ("De Veritate,
+// q. 22, a. 5", "Q. D. de Potentia, q. 3, a. 7", "Quaest. disp. de
+// spiritualibus creaturis, a. 2") by question and article (De Anima and De
+// Spiritualibus Creaturis by article): "De Anima" alone may be his
+// commentary on Aristotle's, so only with "quaestio(nes)" before it
+const DISPUTED = String.raw`^(?:q(?:q|uaest\w*|u)?\.?\s*(?:d(?:isp\w*)?\.?\s*)?,?\s*)?`;
+
+export const AQUINAS_DISPUTED_WORKS: FatherWork[] = [
+  { bookId: 'aquinas-de-veritate', author: AQUINAS, title: new RegExp(DISPUTED + String.raw`de\s+verit`, 'i'), types: ['question', 'article'], labelled: true },
+  { bookId: 'aquinas-de-potentia', author: AQUINAS, title: new RegExp(DISPUTED + String.raw`de\s+pot`, 'i'), types: ['question', 'article'], labelled: true },
+  { bookId: 'aquinas-de-virtutibus', author: AQUINAS, title: new RegExp(DISPUTED + String.raw`de\s+virt`, 'i'), types: ['question', 'article'], labelled: true },
+  {
+    bookId: 'aquinas-de-spiritualibus-creaturis', author: AQUINAS,
+    title:  new RegExp(DISPUTED + String.raw`de\s+spirit\w*\.?\s+creat`, 'i'), types: ['article'], labelled: true,
+  },
+  {
+    bookId: 'aquinas-de-anima-disputed-questions', author: AQUINAS,
+    title:  /^q(?:q|uaest\w*|u)?\.?\s*(?:d(?:isp\w*)?\.?\s*)?,?\s*de\s+anima/i, types: ['article'], labelled: true,
+  },
+];
+
 export const ANSELM_ALIAS_WORKS: FatherWork[] = [
   { bookId: 'anselm-proslogium', author: ANSELM, title: /^proslog/i, types: ['chapter'] },
   { bookId: 'anselm-monologium', author: ANSELM, title: /^monol/i, types: ['chapter'] },

@@ -25,6 +25,9 @@ export type FatherWork = {
   location?: RegExp,
   prefix?: CitationPart[],
   types?: string[],
+  // its places read by their labels ("q. 22, a. 5", "a. 2"): a scholastic's
+  // disputed questions (see labelledPlaces)
+  labelled?: true,
 };
 
 // Augustine ("Aug." too), not "Pseudo-Augustine" or Aemilius de Augustinis
@@ -70,7 +73,15 @@ export const FATHER_WORKS: FatherWork[] = [
   { bookId: 'npnf103-the-enchiridion', author: AUGUSTINE, title: /^enchir/i },
   { bookId: 'npnf106-our-lord-s-sermon-on-the-mount', author: AUGUSTINE, title: /^de serm\.? dom/i },
   // by their Benedictine numbers, as the CCEL volume numbers them
-  { bookId: 'npnf101-letters-of-st-augustin', author: AUGUSTINE, title: /^ep(?:ist)?\.?(?: ad\b.*)?$/i },
+  { bookId: 'npnf101-letters-of-st-augustin', author: AUGUSTINE, title: /^ep(?:ist)?\.?(?: ad\b.*)?$|^epist(?:ulae|olae|ola|ula)$/i },
+  // "In Ioannis Evangelium (Tractatus)", "Tractatus in Ioannis Evangelium"
+  {
+    bookId: 'npnf107-lectures-or-tractates-on-the-gospel-according-to-st-john',
+    author: AUGUSTINE,
+    title:  /^(?:tract\w*\.?\s+)?in\s+(?:ioann?|joann?)\w*\.?\s+evang/i,
+  },
+  { bookId: 'npnf105-a-treatise-on-the-predestination-of-the-saints', author: AUGUSTINE, title: /^de praed(?:est)?\w*\.? sanct/i },
+  { bookId: 'npnf104-the-correction-of-the-donatists', author: AUGUSTINE, title: /^de correct\w*\.? donat/i },
   { bookId: 'npnf103-on-the-good-of-marriage', author: AUGUSTINE, title: /^de bono conj/i },
   { bookId: 'npnf103-on-the-good-of-widowhood', author: AUGUSTINE, title: /^de bono vid/i },
   { bookId: 'npnf103-on-care-to-be-had-for-the-dead', author: AUGUSTINE, title: /^de cura/i },
@@ -309,3 +320,37 @@ export const isOnSomePage = (place: CitationPart[], rows: { parts: CitationPart[
     place[i]?.type === p.type && place[i]?.value === p.value
   )))
 );
+
+const LABELLED_VALUE = String.raw`\s*(\d{1,3}|[ivxlc]{1,7})\b`;
+
+const labelledNumber = (label: string, text: string): number | undefined => {
+  const m = new RegExp(String.raw`\b(?:${ label })\.?` + LABELLED_VALUE, 'i').exec(text);
+  if (m === null) {
+    return undefined;
+  }
+  else if (/^\d+$/.test(m[1]!)) {
+    return Number(m[1]);
+  }
+  else {
+    const r = { i: 1, v: 5, x: 10, l: 50, c: 100 } as Record<string, number>;
+    return [...m[1]!.toLowerCase()].reduce((n, ch, k, all) => n + (r[ch]! < (r[all[k + 1] ?? ''] ?? 0) ? -r[ch]! : r[ch]!), 0);
+  }
+};
+
+// A disputed question's place by its labels, in the work's types
+// (question and article, or article): "q. 22, a. 5", "qu. xxii, art. 5",
+// "a. 2" (or a bare number for a work of articles only); [] when a type
+// isn't given
+export const labelledPlaces = (location: string, raw: string, types: string[]): CitationPart[][] => {
+  const text    = `${ location } ${ raw }`;
+  const bare    = /^\s*(\d{1,3})\b/.exec(location);
+  const values  = types.map((type) => (
+    type === 'question'
+      ? labelledNumber('q|qu|quaest|quæst|quaestio|question', text)
+      : labelledNumber('a|ar|art|artic|articulus|article', text)
+        ?? (types.length === 1 && bare !== null ? Number(bare[1]) : undefined)
+  ));
+  return values.every((v) => v !== undefined)
+    ? [types.map((type, i) => ({ type, value: values[i]! }))]
+    : [];
+};

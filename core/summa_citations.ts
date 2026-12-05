@@ -14,7 +14,7 @@ import type { CitationPart } from './summa_thml.ts';
 // broken over a line) by Thomas Aquinas. Other Summae ("Summa Contra Gentiles", "Summa Philosophica",
 // "Summa Theol. Mor.") and commentaries "in Summam" are not.
 export const isSummaCitation = (title: string, author: string): boolean => (
-  /^summa\s+theol(?:ogica|ogiae)?\.?$/i.test(title.replace(/-\s+/g, '').trim())
+  /^(?:summa\s+theol(?:ogica|ogiae)?\.?|s\.\s*th?(?:eol)?\.?|s\.\s*t\.?)$/i.test(title.replace(/-\s+/g, '').trim())
     && /thomas|aquinas/i.test(author)
 );
 

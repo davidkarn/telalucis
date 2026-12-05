@@ -73,6 +73,8 @@ export type CitationLocation = {
      | 'quaestiuncula' | 'member' | 'particula' | 'treatise'
      // John of St. Thomas's disputations (Cursus Theologicus)
      | 'disputation'
+     // the causes of Gratian's Decretum
+     | 'cause'
   ),
   values: number[]
 };

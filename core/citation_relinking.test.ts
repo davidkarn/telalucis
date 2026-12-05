@@ -175,3 +175,45 @@ describe('relinkPlan, citations of Aquinas\'s commentary on the Sentences', () =
     expect(plan.links).toEqual([{ citationId: bare.id, bookId: 'aquinas-commentary-on-the-sentences' }]);
   });
 });
+
+describe('relinkPlan, works held in the Patrologia Latina and Aquinas\'s disputed questions', () => {
+  const books = [
+    ...BOOKS,
+    { id: 'pl-192-519-sententiarum-libri-quatuor', title: 'Sententiarum libri quatuor', author: 'Peter Lombard' },
+    { id: 'pl-187-29-decretum-gratiani-emendatum-et-notationibus-illustratum', title: 'Decretum Gratiani', author: 'Gratian' },
+    { id: 'aquinas-de-veritate', title: 'Quaestiones Disputatae de Veritate', author: 'Thomas Aquinas' },
+  ];
+  const pages: WorkPages = new Map([
+    ['pl-192-519-sententiarum-libri-quatuor', [{ pageId: 1, parts: [{ type: 'book', value: 4 }, { type: 'distinction', value: 2 }] }]],
+    ['aquinas-de-veritate', [{ pageId: 1, parts: [{ type: 'question', value: 22 }, { type: 'article', value: 5 }] }]],
+    ['summa-theologiae', [{ pageId: 1, parts: [{ type: 'book', value: 1 }, { type: 'question', value: 2 }, { type: 'article', value: 3 }] }]],
+  ]);
+
+  it('points the Sentences at PL 192, at the distinction on a page of them, else the work', () => {
+    const plan = relinkPlan([
+      cite('a', 'Peter Lombard', 'Sentences', 'IV Sent., d. 2', { location: 'IV, d. 2' }),
+      cite('a', 'Peter Lombard', 'Sententiae', 'Sent. I, d. 17'),
+    ], books, pages);
+
+    expect(plan.located.map((l) => [l.bookId, l.citations.length])).toEqual([['pl-192-519-sententiarum-libri-quatuor', 1]]);
+    expect(plan.links.map((l) => l.bookId)).toEqual(['pl-192-519-sententiarum-libri-quatuor']);
+  });
+
+  it('points Gratian\'s Decretum at PL 187, not the Decretals', () => {
+    const plan = relinkPlan([
+      cite('a', 'Gratian', 'Decretum', 'Decretum, D. 50, c. 3'),
+      cite('a', 'Corpus Juris Canonici', 'Decretales', 'Decretales, V, 39, 2'),
+    ], books, pages);
+
+    expect(plan.links.map((l) => l.bookId)).toEqual(['pl-187-29-decretum-gratiani-emendatum-et-notationibus-illustratum']);
+  });
+
+  it('reads Aquinas\'s De Veritate by its Latin title, and "S.T." as the Summa', () => {
+    const plan = relinkPlan([
+      cite('a', 'St. Thomas', 'De Veritate', 'De Veritate, q. 22, a. 5', { location: 'q. 22, a. 5' }),
+      cite('a', 'St. Thomas Aquinas', 'S.T.', 'S.T. I, q. 2, a. 3'),
+    ], books, pages);
+
+    expect(plan.located.map((l) => l.bookId).sort()).toEqual(['aquinas-de-veritate', 'summa-theologiae']);
+  });
+});

@@ -5,7 +5,8 @@ import {
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
   fetchBook, fetchBooks, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
-  fetchConversations, fetchConversation, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
+  fetchConversations, fetchConversation, fetchNoteFolders, fetchNotes, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
+  type NotesFolder,
 } from './api'
 
 // The app's one QueryClient (see main.tsx). Books and pages don't change while they're open, so
@@ -214,5 +215,19 @@ export const conversationsQuery = () => queryOptions({
 export const conversationQuery = (conversationId: string) => queryOptions({
   queryKey:  ['chats', conversationId],
   queryFn:   () => fetchConversation(conversationId),
+  staleTime: 0,
+});
+
+// The signed-in reader's notes: all of them (null), those in no folder ('unfiled'), or a
+// folder's; and their folders. Everything about notes is under ['notes'], to refetch at once.
+export const notesQuery = (folder: NotesFolder) => queryOptions({
+  queryKey:  ['notes', 'list', folder],
+  queryFn:   () => fetchNotes(folder),
+  staleTime: 0,
+});
+
+export const noteFoldersQuery = () => queryOptions({
+  queryKey:  ['notes', 'folders'],
+  queryFn:   fetchNoteFolders,
   staleTime: 0,
 });

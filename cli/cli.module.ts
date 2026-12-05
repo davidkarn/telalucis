@@ -27,6 +27,7 @@ import { ImportQuaracchiCommand } from './commands/import_quaracchi.command.ts';
 import { ImportPatrologiaCommand } from './commands/import_patrologia.command.ts';
 import { ImportLiguoriCommand } from './commands/import_liguori.command.ts';
 import { ImportPoinsotCommand } from './commands/import_poinsot.command.ts';
+import { PlaceDecretumCommand } from './commands/place_decretum.command.ts';
 import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.command.ts';
 import { ImportLatinDictionaryCommand } from './commands/import_latin_dictionary.command.ts';
 import { DetectBookLanguagesCommand } from './commands/detect_book_languages.command.ts';
@@ -61,6 +62,7 @@ import { DetectBookLanguagesCommand } from './commands/detect_book_languages.com
     ImportPatrologiaCommand,
     ImportLiguoriCommand,
     ImportPoinsotCommand,
+    PlaceDecretumCommand,
     ImportAquinasLatinCommand,
     ImportLatinDictionaryCommand,
     DetectBookLanguagesCommand,

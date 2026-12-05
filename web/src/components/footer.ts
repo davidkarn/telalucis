@@ -19,7 +19,7 @@ const githubMark = () => (
   )
 );
 
-const HIDDEN_ON = ['/books/', '/tl-admin', '/chats'];
+const HIDDEN_ON = ['/books/', '/tl-admin', '/research', '/chats'];
 
 export const Footer = () => {
   const { pathname } = useLocation();

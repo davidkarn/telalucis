@@ -928,6 +928,203 @@ paths:
                     $ref: '#/components/schemas/ChatUsage'
         '503':
           description: the model isn't set up (no OPENROUTER_KEY)
+  /notes:
+    get:
+      tags:
+        - Notes
+      summary: >-
+        The signed-in reader's notes, the latest first (at most 1000): all of them, those in a
+        folder of theirs, or those in none.
+      parameters:
+        - name: folder
+          in: query
+          required: false
+          description: a folder's id, or "unfiled" for the notes in none; all of them when left out
+          schema:
+            type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Note'
+        '401':
+          description: not signed in
+        '404':
+          description: no such folder of theirs
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Make a note on a page: the text selected there, what the reader wrote of it, and the
+        folder it's in (null or left out for none).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - bookId
+                - pageNumber
+                - quote
+              properties:
+                bookId:
+                  type: string
+                pageNumber:
+                  type: integer
+                quote:
+                  description: at most 10,000 characters
+                  type: string
+                body:
+                  description: at most 20,000 characters
+                  type: string
+                folderId:
+                  type: string
+                  nullable: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          description: no quote, a note too long, or no such page or folder of theirs
+        '401':
+          description: not signed in
+  /notes/{noteId}:
+    parameters:
+      - name: noteId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      tags:
+        - Notes
+      summary: Change a note's text, its folder (null for none), or both.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body:
+                  type: string
+                folderId:
+                  type: string
+                  nullable: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          description: nothing to change, a note too long, or no such folder of theirs
+        '401':
+          description: not signed in
+        '404':
+          description: no such note of theirs
+    delete:
+      tags:
+        - Notes
+      summary: Delete one of the reader's notes.
+      responses:
+        '204':
+          description: deleted
+        '401':
+          description: not signed in
+        '404':
+          description: no such note of theirs
+  /note-folders:
+    get:
+      tags:
+        - Notes
+      summary: The signed-in reader's folders of notes, by name, with how many notes each holds.
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoteFolder'
+        '401':
+          description: not signed in
+    post:
+      tags:
+        - Notes
+      summary: Make a folder for notes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteFolderName'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteFolder'
+        '400':
+          description: no name, or one too long
+        '401':
+          description: not signed in
+  /note-folders/{folderId}:
+    parameters:
+      - name: folderId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      tags:
+        - Notes
+      summary: Rename one of the reader's folders.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteFolderName'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteFolder'
+        '400':
+          description: no name, or one too long
+        '401':
+          description: not signed in
+        '404':
+          description: no such folder of theirs
+    delete:
+      tags:
+        - Notes
+      summary: Delete one of the reader's folders; its notes are left in none.
+      responses:
+        '204':
+          description: deleted
+        '401':
+          description: not signed in
+        '404':
+          description: no such folder of theirs
   /views:
     post:
       tags:
@@ -1698,6 +1895,77 @@ components:
         googleSignIn:
           description: signing in with a Google account in ADMIN_GOOGLE_EMAILS is set up
           type: boolean
+    NoteFolderName:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          description: on one line, at most 100 characters
+          type: string
+    NoteFolder:
+      type: object
+      required:
+        - id
+        - name
+        - noteCount
+        - createdAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        noteCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    Note:
+      description: >-
+        a reader's note on a page: the text they selected there and what they wrote of it
+      type: object
+      required:
+        - id
+        - folderId
+        - bookId
+        - bookTitle
+        - bookAuthor
+        - pageNumber
+        - printedPageNumber
+        - quote
+        - body
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        folderId:
+          description: null when it's in no folder
+          type: string
+          nullable: true
+        bookId:
+          type: string
+        bookTitle:
+          description: empty for a book no longer held
+          type: string
+        bookAuthor:
+          type: string
+        pageNumber:
+          type: integer
+        printedPageNumber:
+          description: the page's printed number when the note was made
+          type: string
+        quote:
+          description: the text selected, paragraphs apart by a blank line
+          type: string
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     ConversationSummary:
       type: object
       required:

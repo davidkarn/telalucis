@@ -22,6 +22,7 @@ import { safeHtml } from '../core/safe_html'
 import { SourceLink } from './source_link'
 import { languageName, ParallelPageView, parallelTextLabel } from './parallel_page'
 import { LatinWords } from './latin_words'
+import { NoteSelection } from './note_selection'
 import { markWords } from '../../../core/latin_words'
 import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
 
@@ -302,6 +303,8 @@ export const BookPageView = ({
               __('div', {className: 'book-author'}, book.author),
               !sideColumn && bookLinks,
             ),
+            // text selected on the page can be kept as a note (see note_selection.ts)
+            __(NoteSelection, {bookId: book.id, pageNumber: page.pageNumber},
             match({isBible: book.isBible, empty: page.blocks.length === 0})
               .with({empty: true}, () => (
                 __('article', {className: 'page'},
@@ -335,6 +338,7 @@ export const BookPageView = ({
                   )
                 )
               ))
+            ),
           ),
           sideColumn && __('aside', {className: 'cited-by'},
             bookLinks,

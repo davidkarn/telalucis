@@ -1,0 +1,166 @@
+// "Save note" just above text selected on a page, and the form it opens, over
+// the page (see note_selection.ts)
+button.note-selection-offer {
+    position: fixed;
+    z-index: 50;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 34px;
+    padding: 0 0.75rem;
+    border: none;
+    border-radius: 17px;
+    background: var(--primary-color);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    color: white;
+    font-family: pt sans, sans-serif;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transform: translateX(-50%);
+
+    &:hover, &:focus-visible {
+        background: var(--deep-purple);
+    }
+}
+
+.note-form-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(20, 20, 30, 0.35);
+}
+
+.note-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+    width: min(34rem, 100%);
+    max-height: calc(100dvh - 2rem);
+    box-sizing: border-box;
+    padding: 1.25rem 1.5rem;
+    overflow-y: auto;
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+    font-family: pt sans, sans-serif;
+
+    .note-form-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+
+        h2 {
+            margin: 0;
+            font-family: playfair display, serif;
+            font-size: 1.25rem;
+            color: var(--primary-color);
+        }
+    }
+
+    .note-form-close {
+        display: inline-flex;
+        padding: 0.25rem;
+        border: none;
+        border-radius: 4px;
+        background: none;
+        color: var(--gray-purple);
+        cursor: pointer;
+
+        &:hover {
+            background: var(--light-accent);
+        }
+    }
+
+    blockquote.note-form-quote {
+        max-height: 12rem;
+        margin: 0;
+        padding: 0.125rem 0 0.125rem 0.75rem;
+        overflow-y: auto;
+        border-left: 3px solid var(--pale-oak);
+        font-size: 0.9375rem;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+
+        p {
+            margin: 0 0 0.5rem;
+
+            &:last-child {
+                margin-bottom: 0;
+            }
+        }
+    }
+
+    form {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        font-size: 0.875rem;
+        color: var(--gray-purple);
+
+        select, textarea {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 0.4375rem 0.5rem;
+            border: 1px solid var(--light-accent);
+            border-radius: 4px;
+            background: white;
+            color: var(--text);
+            font: inherit;
+            font-size: 0.9375rem;
+        }
+
+        textarea {
+            resize: vertical;
+        }
+    }
+
+    .note-form-actions, .note-form-done {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.5rem;
+    }
+
+    .note-form-done a {
+        margin-right: auto;
+        color: var(--primary-color);
+    }
+
+    .note-form-actions button, .note-form-done button {
+        padding: 0.4375rem 1rem;
+        border: 1px solid var(--light-accent);
+        border-radius: 4px;
+        background: white;
+        color: var(--text);
+        font: inherit;
+        font-size: 0.875rem;
+        cursor: pointer;
+
+        &.primary {
+            border-color: var(--primary-color);
+            background: var(--primary-color);
+            color: white;
+
+            &:disabled {
+                opacity: 0.6;
+                cursor: default;
+            }
+        }
+    }
+
+    p.error {
+        margin: 0;
+        font-size: 0.875rem;
+    }
+}

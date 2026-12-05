@@ -34,12 +34,16 @@
 // 5a. if it cites the Patrologia Latina by volume and column, is pointed at
 //    the work there, held as a book of the collection (see
 //    core/patrologia_citations.ts), before all but those above;
+// 5b. if it cites Gratian's Decretum, is pointed at it, held in the Patrologia
+//    Latina, at its distinction, or cause and question, and canon (see
+//    core/decretum_citations.ts);
 // 6. if it cites the Sentences (Peter Lombard, "the Master": see
 //    core/scholastic_epithets.ts), has its place read again, in a
 //    commentary on them from the distinction it comments on where the place
-//    is left out (see core/lombard_citations.ts), and is matched as the
-//    others are, below (none may be held: the place is kept for when one
-//    is);
+//    is left out (see core/lombard_citations.ts), and is pointed at them,
+//    held in the Patrologia Latina (PL 192), at that place when it's on a
+//    page of them; else (not held) matched as the others are, below, the
+//    place kept for when they are;
 // 7. else (and then) is matched by author and title (matchCitedBooks), keeping its
 //    locations.
 //
@@ -51,12 +55,12 @@ import { matchCitedBooks } from './cited_books.ts';
 import { ARISTOTLE_WORKS } from './aristotle_citations.ts';
 import { DIONYSIUS_WORKS } from './dionysius_citations.ts';
 import {
-  citedFatherWork, divisionTypes, FATHER_WORKS, locationText, parseFatherLocation, placeOnPage,
+  citedFatherWork, divisionTypes, FATHER_WORKS, labelledPlaces, locationText, parseFatherLocation, placeOnPage,
   scholasticLocation,
   type FatherWork,
 } from './fathers_citations.ts';
 import {
-  ANSELM_ALIAS_WORKS, BOETHIUS_WORKS, CONTRA_GENTILES_WORKS, HUGH_WORKS,
+  ANSELM_ALIAS_WORKS, AQUINAS_DISPUTED_WORKS, BOETHIUS_WORKS, CONTRA_GENTILES_WORKS, HUGH_WORKS,
 } from './medieval_citations.ts';
 import { isIbid, isSummaCitation, lastPlace, parseSummaCitation, type SummaPlace } from './summa_citations.ts';
 import { SUMMA_BOOK_ID, type CitationPart } from './summa_thml.ts';
@@ -65,6 +69,7 @@ import { albertPlace } from './albert_citations.ts';
 import { ALBERT_WORKS } from './albert_works.ts';
 import { bellarminePlace, bellarmineWorkNamed } from './bellarmine_citations.ts';
 import { BELLARMINE_WORKS } from './bellarmine_works.ts';
+import { decretumPlaces } from './decretum_citations.ts';
 import { liguoriPlaces, liguoriWork } from './liguori_citations.ts';
 import { poinsotPlaces, poinsotWork } from './poinsot_citations.ts';
 import { patrologiaPlace, type CollectedWork } from './patrologia_citations.ts';
@@ -82,7 +87,7 @@ import {
 // The works cited by aliases, tried in this order
 export const ALIAS_WORKS: FatherWork[] = [
   ...FATHER_WORKS, ...ARISTOTLE_WORKS, ...BOETHIUS_WORKS, ...CONTRA_GENTILES_WORKS, ...DIONYSIUS_WORKS,
-  ...HUGH_WORKS, ...ANSELM_ALIAS_WORKS,
+  ...HUGH_WORKS, ...ANSELM_ALIAS_WORKS, ...AQUINAS_DISPUTED_WORKS,
 ];
 
 export type RelinkCitation = {
@@ -142,7 +147,10 @@ const aliasPlaces = (c: RelinkCitation, work: FatherWork, pages: WorkPages): Pla
   const types  = (work.types ?? divisionTypes(rows)).slice(prefix.length);
   const raw    = c.location || c.raw;
 
-  return parseFatherLocation(scholasticLocation(locationText(c, work.title), c.raw), types)
+  const read   = work.labelled === true
+    ? labelledPlaces(c.location, c.raw, types)
+    : parseFatherLocation(scholasticLocation(locationText(c, work.title), c.raw), types);
+  return read
     .map((parts) => placeOnPage([...prefix, ...parts], rows))
     .flatMap((parts) => (parts === undefined ? [] : [{ raw, parts }]));
 };
@@ -169,6 +177,18 @@ const samePlace = (parts: CitationPart[], place: CitationPart[]): boolean => (
   parts.length === place.length && parts.every((p, i) => p.type === place[i]!.type && p.value === place[i]!.value)
 );
 
+// Lombard's Sentences and Gratian's Decretum, held in the Patrologia Latina
+export const LOMBARD_SENTENCES_ID = 'pl-192-519-sententiarum-libri-quatuor';
+export const GRATIAN_DECRETUM_ID  = 'pl-187-29-decretum-gratiani-emendatum-et-notationibus-illustratum';
+
+// A citation of Gratian's Decretum: by Gratian, or by its title alone (its
+// author left out, or given as the Corpus Juris Canonici); not the
+// Decretals, nor "Decret." (either)
+const isGratianDecretum = (c: { author: string, title: string }): boolean => (
+  (/^gratian(?:us|i)?\.?$/i.test(c.author.trim()) && /\bdecret(?!al)/i.test(c.title))
+  || (/^(?:|corpus\s+juris\s+canonici)$/i.test(c.author.trim()) && /^decretum(?:\s+gratiani)?\.?$/i.test(c.title.trim()))
+);
+
 // Whether a page's place row is among a group's parts, as model/cited_pages.ts
 // matches them: its first part the group's first, each of its parts one of
 // the group's
@@ -192,6 +212,8 @@ export const relinkPlan = (
   const poinsotHeld      = new Set([...linking].filter((id) => id.startsWith('poinsot-')));
   const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
   const aquinasSentences = linking.has(AQUINAS_SENTENCES_ID);
+  const lombard          = linking.has(LOMBARD_SENTENCES_ID);
+  const gratian          = linking.has(GRATIAN_DECRETUM_ID);
   // the commentaries on the Sentences, whose pages say what they comment on
   const commentaries = new Set([
     ...SENTENCES_COMMENTARIES, ...QUARACCHI_WORKS.filter((w) => w.places.kind === 'sentences').map((w) => w.id),
@@ -404,9 +426,39 @@ export const relinkPlan = (
         unplaced++;
       }
     }
+    else if (lombard && isSentencesCitation(c) && c.source_book_id !== LOMBARD_SENTENCES_ID) {
+      // the Sentences held (in the Patrologia Latina), at the distinction
+      // cited when it's on a page of them, else the work
+      const raw    = c.location || c.raw;
+      const place  = sentences(c);
+      const groups = place.length > 0 && (pages.get(LOMBARD_SENTENCES_ID) ?? []).some((p) => rowInGroup(p.parts, place))
+        ? [{ raw, parts: place }]
+        : [];
+      if (groups.length > 0) {
+        located.set(LOMBARD_SENTENCES_ID, [...(located.get(LOMBARD_SENTENCES_ID) ?? []), { id: c.id, groups }]);
+      }
+      else {
+        unread.push({ citationId: c.id, bookId: LOMBARD_SENTENCES_ID });
+      }
+    }
     else if (isSentencesCitation(c) && sentences(c).length > 0) {
       regrouped.push({ id: c.id, groups: [{ raw: c.location || c.raw, parts: sentences(c) }] });
       byTitle.push(c);
+    }
+    else if (gratian && isGratianDecretum(c) && c.source_book_id !== GRATIAN_DECRETUM_ID) {
+      // Gratian's Decretum held (in the Patrologia Latina), at the
+      // distinction, or cause and question, cited when it's on a page of it
+      // (see core/decretum_citations.ts), else the work
+      const raw    = c.location || c.raw;
+      const groups = decretumPlaces(c)
+        .filter((place) => (pages.get(GRATIAN_DECRETUM_ID) ?? []).some((p) => rowInGroup(p.parts, place)))
+        .map((parts) => ({ raw, parts }));
+      if (groups.length > 0) {
+        located.set(GRATIAN_DECRETUM_ID, [...(located.get(GRATIAN_DECRETUM_ID) ?? []), { id: c.id, groups }]);
+      }
+      else {
+        unread.push({ citationId: c.id, bookId: GRATIAN_DECRETUM_ID });
+      }
     }
     else {
       byTitle.push(c);

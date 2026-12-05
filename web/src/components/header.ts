@@ -17,7 +17,7 @@ const SECTIONS: NavLink[] = [
 ];
 
 // For a signed-in reader, after the sections
-const CHAT: NavLink = { href: '/chats', label: 'Chat' };
+const RESEARCH: NavLink = { href: '/research', label: 'Research' };
 
 // Works and authors to go straight to, on the right. The ids are the authors table's rows for
 // Aristotle and Thomas Aquinas (migrations/0020_create_authors.ts).
@@ -39,7 +39,7 @@ export const Header = () => {
   const menu                    = useRef<HTMLDivElement>(null);
   const menuLabel               = menuOpen ? 'Close menu' : 'Open menu';
   const current                 = useQuery(currentUserQuery());
-  const sections                = current.data?.user ? [...SECTIONS, CHAT] : SECTIONS;
+  const sections                = current.data?.user ? [...SECTIONS, RESEARCH] : SECTIONS;
 
   useEffect(() => {
     if (!menuOpen) {

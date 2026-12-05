@@ -1,0 +1,249 @@
+// The notes page: the layout of the chats page (chats.scss), with no column of
+// passages: the folders, and the notes listed.
+.chats-layout.notes-layout {
+    grid-template-columns: 16rem minmax(0, 1fr);
+}
+
+aside.chats-sidebar {
+    button.notes-new-folder {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem 0.75rem;
+        border: 1px solid var(--primary-color);
+        border-radius: 4px;
+        background: white;
+        color: var(--primary-color);
+        font-size: 0.875rem;
+        cursor: pointer;
+
+        &:hover, &:focus-visible {
+            background: var(--primary-color);
+            color: white;
+        }
+    }
+
+    ul.notes-folders {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        gap: 0.125rem;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        overflow-y: auto;
+        list-style: none;
+
+        li {
+            display: flex;
+            align-items: center;
+            gap: 0.125rem;
+            border-radius: 4px;
+
+            a {
+                display: flex;
+                flex: 1;
+                align-items: center;
+                gap: 0.5rem;
+                min-width: 0;
+                padding: 0.4375rem 0.5rem;
+                color: var(--text);
+                font-size: 0.875rem;
+
+                svg {
+                    flex: none;
+                    color: var(--gray-purple);
+                }
+            }
+
+            .notes-folder-name {
+                flex: 1;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+
+            .notes-folder-count {
+                font-size: 0.75rem;
+                color: var(--gray-purple);
+            }
+
+            button {
+                visibility: hidden;
+            }
+
+            &:hover, &:focus-within {
+                background: var(--light-background);
+
+                button {
+                    visibility: visible;
+                }
+            }
+
+            &.current {
+                background: var(--light-accent);
+            }
+        }
+    }
+}
+
+section.notes-main > .loading-spinner {
+    margin: 2rem auto;
+}
+
+.notes-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1rem;
+    min-height: 0;
+    margin: 0;
+    padding: 1.5rem;
+    overflow-y: auto;
+    list-style: none;
+
+    &.notes-empty {
+        justify-content: center;
+        max-width: 34rem;
+        margin: 0 auto;
+
+        h2 {
+            margin: 0;
+            font-family: playfair display, serif;
+            color: var(--primary-color);
+        }
+    }
+}
+
+li.note-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    width: 100%;
+    max-width: 46rem;
+    margin: 0 auto;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--light-accent);
+    border-radius: 6px;
+    background: white;
+
+    .note-source {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.25rem 0.625rem;
+        font-size: 0.875rem;
+
+        a.note-book {
+            color: var(--primary-color);
+            font-style: italic;
+            font-weight: 600;
+        }
+    }
+
+    blockquote.note-quote {
+        margin: 0;
+        padding: 0.125rem 0 0.125rem 0.875rem;
+        border-left: 3px solid var(--pale-oak);
+        font-size: 0.9375rem;
+        line-height: 1.55;
+        color: var(--text);
+        overflow-wrap: anywhere;
+
+        p {
+            margin: 0 0 0.5rem;
+
+            &:last-child {
+                margin-bottom: 0;
+            }
+        }
+    }
+
+    .note-body p {
+        margin: 0 0 0.5rem;
+        white-space: pre-wrap;
+
+        &:last-child {
+            margin-bottom: 0;
+        }
+    }
+
+    form.note-edit {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+
+        textarea {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.5rem;
+            border: 1px solid var(--light-accent);
+            border-radius: 4px;
+            background: white;
+            color: var(--text);
+            font: inherit;
+            resize: vertical;
+        }
+    }
+
+    .note-edit-actions, .note-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .note-edit-actions button {
+        padding: 0.3125rem 0.875rem;
+        border: 1px solid var(--light-accent);
+        border-radius: 4px;
+        background: white;
+        color: var(--text);
+        cursor: pointer;
+
+        &.primary {
+            border-color: var(--primary-color);
+            background: var(--primary-color);
+            color: white;
+        }
+    }
+
+    .note-actions {
+        font-size: 0.8125rem;
+
+        a {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            color: var(--primary-color);
+        }
+
+        .spacer {
+            flex: 1;
+        }
+
+        select {
+            max-width: 12rem;
+            padding: 0.1875rem 0.375rem;
+            border: 1px solid var(--light-accent);
+            border-radius: 4px;
+            background: white;
+            color: var(--text);
+            font-size: 0.8125rem;
+        }
+    }
+}
+
+@media (max-width: 720px) {
+    .chats-layout.notes-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .notes-list {
+        padding: 1rem;
+    }
+
+    aside.chats-sidebar ul.notes-folders li button {
+        visibility: visible;
+    }
+}
