@@ -764,6 +764,25 @@ export type Note = {
 export type NotesFolder = string | null;
 
 // A request answered with nothing (204), as a DELETE is
+// POST /contact: a message to the site's owner, or a report of an error on a page (its words
+// quoted, its book's id and page number); website: the form's hidden field, empty but for robots
+export type ContactForm = {
+  name: string, email: string, message: string, website: string,
+  report: { quote: string, bookId: string, pageNumber: number } | null,
+};
+
+export const sendContactMessage = async (form: ContactForm): Promise<void> => {
+  const res = await fetch('/api/contact', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(form.report === null ? { ...form, report: undefined } : form),
+  });
+  if (!res.ok) {
+    const message = await res.json().then((b) => b?.message, () => undefined);
+    throw new ApiError(res.status, message ?? `Couldn't send the message: ${res.status} ${res.statusText}`);
+  }
+};
+
 const requestNoContent = async (method: 'DELETE', path: string): Promise<void> => {
   const res = await fetch(`/api${path}`, { method });
   if (!res.ok) {

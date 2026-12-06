@@ -10,6 +10,7 @@ import { ChatsController } from './chats.controller.ts';
 import { ChatsService } from './chats.service.ts';
 import { BooksController } from './books.controller';
 import { CategoriesController } from './categories.controller.ts';
+import { ContactController } from './contact.controller.ts';
 import { BooksService } from './books.service';
 import { CitationSourcePagesController, CitationsController } from './citations.controller';
 import { CitationsService } from './citations.service';
@@ -33,6 +34,7 @@ import { googleAuthConfig } from '../core/user_auth';
   imports:     [DatabaseModule, PassportModule.register({ session: true })],
   controllers: [
     CategoriesController,
+    ContactController,
     AdminController, AuthController, AuthorsController, BooksController, ChatsController, CitationsController, CitationSourcePagesController,
     EbooksController, JournalsController, LatinController, NoteFoldersController, NotesController,
     PageViewsController, SearchController, SeoController,

@@ -10,7 +10,9 @@ footer.site-footer {
     font-size: 0.75rem;
     text-transform: lowercase;
 
+    // (on the links themselves: the library's styles set theirs to none)
     a {
+        text-transform: lowercase;
         display: inline-flex;
         align-items: center;
         gap: 0.375rem;

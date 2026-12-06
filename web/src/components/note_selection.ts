@@ -1,18 +1,20 @@
-// Making a note of text selected on a book's page, for a signed-in reader:
-// around the page's text, a selection made in it offers "Save note" just
-// above it; that opens a form with the text quoted, a choice of the reader's
-// folders (or a new one), and a box for what they want to write of it. The
-// note is kept with its page (see pages/notes.ts). Signed out, the page is as
-// it was.
+// Text selected on a book's page: around the page's text, a selection made
+// in it offers, just above it, "Report an error" (to anyone: the contact
+// page, the text quoted, with the book and page; see pages/contact.ts) and,
+// to a signed-in reader, "Save note", which opens a form with the text
+// quoted, a choice of the reader's folders (or a new one), and a box for
+// what they want to write of it. The note is kept with its page (see
+// pages/notes.ts).
 import { createElement as __, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { NotebookPen, X } from 'lucide-react'
+import { Flag, NotebookPen, X } from 'lucide-react'
 import { createNote, createNoteFolder } from '../api'
 import { currentUserQuery, noteFoldersQuery } from '../queries'
 import { MAX_QUOTE_LENGTH, selectedQuote } from '../core/notes'
 import { notesPath, UNFILED } from '../core/research'
+import { CONTACT_PATH, type ReportDraft } from '../core/contact'
 import './note_selection.scss'
 
 // The text selected, and where it is in the window
@@ -41,26 +43,19 @@ const offerIn = (container: HTMLElement): Offer | null => {
   }
 };
 
-export function NoteSelection({bookId, pageNumber, children}: {
+// The longest quote a report of an error sends (see core/contact.ts in the API)
+const MAX_REPORT_QUOTE = 5000;
+
+export function NoteSelection({bookId, pageNumber, bookTitle = bookId, printedPageNumber = '', children}: {
   bookId: string,
   pageNumber: number,
+  // the book's title and the page's printed number, for a report of an error
+  bookTitle?: string,
+  printedPageNumber?: string,
   children?: ReactNode,
 }) {
-  const signedIn = useQuery(currentUserQuery()).data?.user != null;
-
-  if (!signedIn) {
-    return __('div', {className: 'note-selection'}, children);
-  }
-  else {
-    return __(SelectionNotes, {bookId, pageNumber}, children);
-  }
-}
-
-function SelectionNotes({bookId, pageNumber, children}: {
-  bookId: string,
-  pageNumber: number,
-  children?: ReactNode,
-}) {
+  const signedIn            = useQuery(currentUserQuery()).data?.user != null;
+  const navigate            = useNavigate();
   const container           = useRef<HTMLDivElement>(null);
   const [offer, setOffer]   = useState<Offer | null>(null);
   const [making, setMaking] = useState<string | null>(null);
@@ -117,20 +112,33 @@ function SelectionNotes({bookId, pageNumber, children}: {
     __('div', {className: 'note-selection', ref: container},
       children,
       offer !== null && making === null && createPortal(
-        __('button', {
-          type:      'button',
+        __('div', {
           className: 'note-selection-offer',
           style:     {
             top:  above ? offer.top - BUTTON_HEIGHT - BUTTON_GAP : offer.bottom + BUTTON_GAP,
-            left: Math.min(Math.max(offer.left, 70), window.innerWidth - 70),
+            left: Math.min(Math.max(offer.left, signedIn ? 130 : 75), window.innerWidth - (signedIn ? 130 : 75)),
           },
           // (a press here mustn't clear the selection before it's read)
           onPointerDown: (e: React.PointerEvent) => e.preventDefault(),
-          onClick:       () => {
-            setMaking(offer.quote);
-            setOffer(null);
-          },
-        }, __(NotebookPen, {size: 15, 'aria-hidden': true}), 'Save note'),
+        },
+          signedIn && __('button', {
+            type:    'button',
+            onClick: () => {
+              setMaking(offer.quote);
+              setOffer(null);
+            },
+          }, __(NotebookPen, {size: 15, 'aria-hidden': true}), 'Save note'),
+          __('button', {
+            type:    'button',
+            onClick: () => {
+              const report: ReportDraft = {
+                quote: offer.quote.slice(0, MAX_REPORT_QUOTE), bookId, bookTitle, pageNumber, printedPageNumber,
+              };
+              setOffer(null);
+              navigate(CONTACT_PATH, {state: {report}});
+            },
+          }, __(Flag, {size: 15, 'aria-hidden': true}), 'Report an error'),
+        ),
         document.body,
       ),
       making !== null && createPortal(

@@ -1,0 +1,121 @@
+// The contact page (contact.ts): a column with the form, and a report's
+// quote above it
+main.contact-page {
+    background: var(--light-background);
+    min-height: 100%;
+
+    article.contact {
+        display: flex;
+        flex-direction: column;
+        gap: 1.25rem;
+        width: 100%;
+        max-width: 40rem;
+        margin: 0 auto;
+        padding: 2.5rem 1rem 3rem;
+        font-family: pt sans, sans-serif;
+
+        h1 {
+            margin: 0;
+            color: var(--primary-color);
+            font-size: 2.25rem;
+        }
+
+        p {
+            margin: 0;
+        }
+
+        .error {
+            color: var(--error);
+        }
+    }
+
+    .contact-report {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        padding: 1rem 1.25rem;
+        border: 1px solid var(--light-accent);
+        border-radius: 6px;
+        background: white;
+
+        blockquote {
+            max-height: 12rem;
+            margin: 0;
+            padding-left: 0.75rem;
+            overflow-y: auto;
+            border-left: 3px solid var(--pale-oak);
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .muted {
+            font-size: 0.875rem;
+        }
+    }
+
+    form.contact-form {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+
+        label {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            color: var(--gray-purple);
+            font-size: 0.875rem;
+        }
+
+        input, textarea {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 0.5rem 0.625rem;
+            border: 1px solid var(--light-accent);
+            border-radius: 4px;
+            background: white;
+            color: var(--text);
+            font: inherit;
+            font-size: 1rem;
+
+            &:focus {
+                outline: none;
+                border-color: var(--deep-blue);
+            }
+        }
+
+        textarea {
+            resize: vertical;
+        }
+
+        // the hidden field robots fill in, off the screen
+        .contact-website {
+            position: absolute;
+            left: -10000px;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+        }
+    }
+
+    .contact-actions button {
+        padding: 0.5rem 1.25rem;
+        border: 1px solid var(--primary-color);
+        border-radius: 6px;
+        background: var(--primary-color);
+        color: white;
+        font: inherit;
+        font-weight: bold;
+        cursor: pointer;
+
+        &:disabled {
+            opacity: 0.6;
+            cursor: default;
+        }
+    }
+
+    .contact-sent {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+}

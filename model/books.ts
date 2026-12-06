@@ -307,6 +307,21 @@ export const BookScopes = {
 export const BookSql = { citedCountsSql };
 export const BookActions = { saveBook, setCoverPhotoPath, setLanguage, deleteBook };
 export const BookSelectors = { citedByCount, citationsFromCount, unmatchedFromCount, pageCount };
+// A page with its book's title and author; undefined for one not held
+const findPageWithBook = async(
+  db: Kysely<Database>, bookId: string, pageNumber: number,
+): Promise<{ title: string, author: string, printedPageNumber: string } | undefined> => {
+  const row = await db.selectFrom('pages')
+    .innerJoin('books', 'books.id', 'pages.book_id')
+    .select(['books.title', 'books.author', 'pages.printed_page_number'])
+    .where('pages.book_id', '=', bookId)
+    .where('pages.page_number', '=', pageNumber)
+    .executeTakeFirst();
+  return row === undefined
+    ? undefined
+    : { title: row.title, author: row.author, printedPageNumber: row.printed_page_number };
+};
+
 export const BookQueries = {
-  findOtherBookNames, findBookNames, findBookIds, findIdsWithoutLanguage, findBlocksText,
+  findOtherBookNames, findBookNames, findBookIds, findIdsWithoutLanguage, findBlocksText, findPageWithBook,
 };

@@ -310,7 +310,9 @@ export const BookPageView = ({
               !sideColumn && bookLinks,
             ),
             // text selected on the page can be kept as a note (see note_selection.ts)
-            __(NoteSelection, {bookId: book.id, pageNumber: page.pageNumber},
+            __(NoteSelection, {
+              bookId: book.id, pageNumber: page.pageNumber, bookTitle: book.title, printedPageNumber: page.printedPageNumber,
+            },
             match({isBible: book.isBible, empty: page.blocks.length === 0})
               .with({empty: true}, () => (
                 __('article', {className: 'page'},
