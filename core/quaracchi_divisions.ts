@@ -21,7 +21,10 @@ export type DivisionType = 'part' | 'chapter' | 'question' | 'article' | 'collat
   // St. Albert's Summae (core/albert_works.ts): "MEMBRUM II.", "PARTICULA I."
   | 'member' | 'particula'
   // his commentaries on Aristotle: "LIBER II", "TRACTATUS PRIMUS"
-  | 'book' | 'treatise';
+  | 'book' | 'treatise'
+  // Suárez's (core/suarez_works.ts): "DISPUTATIO XXII.", "SECTIO III.",
+  // "PROLEGOMENUM PRIMUM."
+  | 'disputation' | 'section' | 'prolegomenon';
 
 const ORDINALS = [
   'PRIMA', 'SECUNDA', 'TERTIA', 'QUARTA', 'QUINTA', 'SEXTA', 'SEPTIMA', 'OCTAVA', 'NONA', 'DECIMA',
@@ -54,7 +57,12 @@ const HEADINGS: [RegExp, DivisionType][] = [
   [new RegExp(String.raw`^LIBER\.?\s*(${ NUMERAL })(?![AEOUÆa-z])`), 'book'],
   // after the title run into it ("DE SOMNO ET VIGILIALIBER PRIMUS")
   [new RegExp(String.raw`^[A-ZÆŒ][A-ZÆŒ ,.]*LIBER\s*(${ NUMERAL })\b`), 'book'],
-  [new RegExp(String.raw`^TRACTATUS\.?\s+(${ NUMERAL })\b`), 'treatise'],
+  // its numeral run into its title as OCR reads it ("TRACTATUS PRIMUSDE
+  // NATURA"), but not a word after it ("TRACTATUS CONTRA")
+  [new RegExp(String.raw`^TRACTATUS\.?\s+(${ NUMERAL })(?![AEOUÆa-z])`), 'treatise'],
+  [new RegExp(String.raw`^DISPUTATIO\.?\s*(${ NUMERAL })(?![AEOUÆa-z])`), 'disputation'],
+  [new RegExp(String.raw`^SECTIO\.?\s*(${ NUMERAL })(?![AEOUÆa-z])`), 'section'],
+  [new RegExp(String.raw`^PROLEGOMEN\w*\.?\s*(${ NUMERAL })(?![AEOUÆa-z])`), 'prolegomenon'],
 ];
 
 // A heading begins the prologue, ends it, begins or ends a list of chapters
@@ -137,8 +145,31 @@ type State = {
 // numbered as read (a volume beginning at "QUAESTIO LXVIII."); sparse, a
 // division whose enclosing one has no heading left out of its place
 // ("QUAESTIO XX." then "ARTICULUS I.", with no member: question 20,
-// article 1), not taken to be in the first of it
-export type DivisionOptions = { asRead?: boolean, sparse?: boolean };
+// article 1), not taken to be in the first of it; indexes, a list of
+// divisions ("ELENCHUS TRACTATUS QUARTI.", "INDEX DISPUTATIONUM ET
+// SECTIONUM", "INDEX CAPITUM LIBRI SECUNDI": Suárez's) passed over, from its
+// heading (or a running head naming it) to its page's end or the first
+// heading of a division of a kind it doesn't list ("LIBER SECUNDUS." after
+// the list of its chapters), its entries not taken for headings
+export type DivisionOptions = { asRead?: boolean, sparse?: boolean, indexes?: boolean };
+
+const ALL: DivisionType[]                           = [
+  'part', 'chapter', 'question', 'article', 'collation', 'sermon', 'member', 'particula', 'book', 'treatise',
+  'disputation', 'section', 'prolegomenon',
+];
+// A list's heading, and the kinds of division it lists
+const INDEXES: [RegExp, DivisionType[]][]          = [
+  [/^INDEX\s*CAPITUM\b/, ['chapter']],
+  [/^(?:ELENCHUS|INDEX\s*(?:DISPUTATIONUM|SECTIONUM))\b/, ['disputation', 'section']],
+  [/^INDEX\s*QU(?:Æ|AE)STIONUM\b/, ['question', 'article']],
+  [/^INDEX\s*(?:TRACTATUUM|LIBRORUM)\b/, ALL],
+];
+
+const listOf = (block: Page['blocks'][number]): DivisionType[] | undefined => (
+  ['SectionHeader', 'PageHeader'].includes(block.label)
+    ? INDEXES.find(([p]) => p.test(squash(strip_tags(block.html))))?.[1]
+    : undefined
+);
 
 // The state after a heading, of a work divided by `levels`
 const after = (
@@ -230,31 +261,52 @@ const headQuestion = (page: Page): number | undefined => {
   return n !== undefined && n >= 400 && n < 500 ? n - 300 : n;
 };
 
+// The section a page's running head names ("DISPUTAT. I, SECT. II.", "SECT.
+// III. AN PRÆSUMPTIO SIT ...": Suárez's)
+const headSection = (page: Page): number | undefined => {
+  const heads = page.blocks.filter((b) => b.label === 'PageHeader').map((b) => squash(strip_tags(b.html)));
+  const m     = heads.map((h) => h.match(/\bSECT\.\s*([IVXL]+|\d+)\b/)).find((x) => x !== null);
+  return m === undefined || m === null ? undefined
+    : /^\d+$/.test(m[1]!) ? Number(m[1]) : romanValue(m[1]!) ?? undefined;
+};
+
 // The division a page's running head names, of the kind it's read for: a
-// chapter, or (where there are no chapters) a question
+// chapter, or (where there are no chapters) a question, or a section
 const headDivision = (levels: DivisionType[], page: Page): { kind: DivisionType, read: number } | undefined => {
-  const kind = levels.includes('chapter') ? 'chapter' : levels.includes('question') ? 'question' : undefined;
-  const read = kind === 'chapter' ? headChapter(page) : kind === 'question' ? headQuestion(page) : undefined;
+  const kind = levels.includes('chapter') ? 'chapter' : levels.includes('question') ? 'question'
+    : levels.includes('section') ? 'section' : undefined;
+  const read = kind === 'chapter' ? headChapter(page) : kind === 'question' ? headQuestion(page)
+    : kind === 'section' ? headSection(page) : undefined;
   return kind === undefined || read === undefined ? undefined : { kind, read };
 };
 
 // The book and treatise a page's running head names ("LIBER II DE ANIMA,
 // TRACT. IV", "LIB. XIII DE ANIMALIBUS, TRACT. I", "LIBER QUARTUS")
-const HEAD_BOOK = new RegExp(String.raw`^LI[BJ]\w*\.?\s+(${ NUMERAL })(?![A-Z])`);
-const headBookTreatise = (page: Page | undefined): { book?: number, treatise?: number } => {
+// (after an opusculum's number: "OPUSC. I, LIB. III. DE AUXILIIS", Suárez's)
+const HEAD_BOOK = new RegExp(String.raw`^(?:OPUSC\.?\s*[IVX]+\s*[.,]\s*)?LI[BJ]\w*\.?\s+(${ NUMERAL })(?![A-Z])`);
+// (and Suárez's disputation, "DISPUTAT. XXV. SECT. III.", "DISP. XXIV. DE
+// EXCOMMUNICATIONE", and prolegomenon, "PROLEGOM. VI. DE SCRIPTIS")
+type HeadDivisions = { book?: number, treatise?: number, disputation?: number, prolegomenon?: number };
+const HEAD_PROLEGOMENON = new RegExp(String.raw`^PROLEGOM\w*\.?\s*(${ NUMERAL })(?![A-Z])`);
+const headBookTreatise = (page: Page | undefined): HeadDivisions => {
   const heads    = (page?.blocks ?? []).filter((b) => b.label === 'PageHeader').map((b) => squash(strip_tags(b.html)));
   const book     = heads.map((h) => h.match(HEAD_BOOK)).find((m) => m !== null);
   const treatise = heads.map((h) => h.match(/\bTRACT\.\s*([IVXL]+)\b/)).find((m) => m !== null);
+  const disputed = heads.map((h) => h.match(/^DISP\w*\.?,?\s*([IVXL]+)\b/)).find((m) => m !== null);
+  const prolegom = heads.map((h) => h.match(HEAD_PROLEGOMENON)).find((m) => m !== null);
   const value    = (m: RegExpMatchArray | null | undefined) => (
     m === undefined || m === null ? undefined : numeralValue(m[1]!) ?? undefined
   );
   return {
     ...(value(book) === undefined ? {} : { book: value(book)! }),
     ...(value(treatise) === undefined ? {} : { treatise: value(treatise)! }),
+    ...(value(disputed) === undefined ? {} : { disputation: value(disputed)! }),
+    ...(value(prolegom) === undefined ? {} : { prolegomenon: value(prolegom)! }),
   };
 };
 
-// The state after the books and treatises a page's running head names that
+// The state after the books and treatises (Suárez's disputations and
+// prolegomena) a page's running head names that
 // begin there, their headings missed (or run into the line before): the
 // next one of each (or the first book, a volume's, read as it is), when the
 // next page's running head names it too (a head misread names another)
@@ -264,10 +316,10 @@ const asHeadsBegin = (
   const page  = pages[i]!;
   const ahead = [pages[i + 1], pages[i + 2]].map(headBookTreatise);
   // the next page's head that names one of the kind
-  const next  = (kind: 'book' | 'treatise') => ahead.find((h) => h[kind] !== undefined)?.[kind];
+  const next  = (kind: keyof HeadDivisions) => ahead.find((h) => h[kind] !== undefined)?.[kind];
   const head  = headBookTreatise(page);
 
-  return (['book', 'treatise'] as const).reduce((s, kind) => {
+  return (['book', 'treatise', 'disputation', 'prolegomenon'] as const).reduce((s, kind) => {
     const level  = levels.indexOf(kind);
     const read   = head[kind];
     const now    = level < 0 ? null : s.numbers[level] ?? null;
@@ -334,9 +386,19 @@ export const divisionPlaces = (
       }
     };
 
+    // (the kinds a list of divisions being passed over lists: see
+    // DivisionOptions)
+    let listing: DivisionType[] | undefined = undefined;
+
     for (const block of page.blocks) {
       const heading = divisionHeading(block);
-      if (heading !== undefined) {
+      const list    = options.indexes === true ? listOf(block) : undefined;
+      listing       = list ?? (listing !== undefined && heading !== undefined && ALL.includes(heading.kind as DivisionType)
+        && !listing.includes(heading.kind as DivisionType) ? undefined : listing);
+      if (listing !== undefined) {
+        continue;
+      }
+      else if (heading !== undefined) {
         state = after(levels, state, asHeadsSay(levels, state, heading, [page, pages[i + 1]]), options);
       }
       else if (isText(block, width)) {
@@ -344,7 +406,9 @@ export const divisionPlaces = (
       }
     }
     // a page whose last heading has no text after it is at it too
-    read();
+    if (listing === undefined) {
+      read();
+    }
 
     here.forEach((parts) => rows.push({ pageNumber: page.pageNumber, parts }));
   }

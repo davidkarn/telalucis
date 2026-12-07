@@ -98,19 +98,23 @@ services:
     environment:
       <<: *database-url
       PORT: "3000"
+      EBOOK_CACHE_DIR: /app/ebooks
     volumes:
       # where save-cover writes covers, which the web service serves
       - ./web/public/covers:/app/web/public/covers
       # downloads and OCR output of the import commands
       - ./output:/app/output
+      # the .mobi e-books the ebook-worker makes, served from here
+      - ebooks:/app/ebooks
     depends_on:
       migrate:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
 
-  # makes the .mobi e-books the API's readers ask for, into ./output/ebooks, which the api service
-  # serves them from (the ebook-worker command; Calibre is in this image only)
+  # makes the .mobi e-books the API's readers ask for, into the ebooks volume, which the api
+  # service serves them from (the ebook-worker command; Calibre is in this image only). A volume,
+  # not a folder of the host's: the image makes it the node user's, whom both run as.
   ebook-worker:
     image: tela-lucis-worker
     build:
@@ -119,8 +123,9 @@ services:
     restart: unless-stopped
     environment:
       <<: *database-url
+      EBOOK_CACHE_DIR: /app/ebooks
     volumes:
-      - ./output:/app/output
+      - ebooks:/app/ebooks
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -143,4 +148,5 @@ services:
 volumes:
   db-data:
   redis-data:
+  ebooks:
   embeddings-models:

@@ -139,14 +139,19 @@ const strip = (name: string): string => name.normalize('NFD').replace(/[\u0300-\
 // The authorities' names in full, by their surnames without accents
 // ("sanchez") and as abbreviated ("laym"): the model gives some as cited
 // ("Sanchez", "Laym."), others in full; an author's name in full when it's
-// one of theirs ("Sanchez", "Tomás Sánchez" -> "Tomás Sánchez")
+// one of theirs ("Sanchez", "Tomás Sánchez" -> "Tomás Sánchez"). Not by
+// an epithet ("Basil the Great": not "Gregory the Great" too), nor a
+// numeral ("Pope Innocent IV": not "Alexander IV"); nor an authority
+// described rather than named ("canon law: the Decretals", "the Lateran,
+// Florentine ... councils"): none of its names
 export const fullNamer = (abbreviations: [string, string][]): (author: string) => string => {
   const names = new Map(abbreviations.flatMap(([abbreviated, who]) => {
     const name    = who.split(/,| \(/)[0]!.trim();
-    const surname = strip(name).split(/\s+/).at(-1)!;
+    const words   = strip(name).split(/\s+/);
+    const surname = words.includes('the') || /^[ivxlc]+$/.test(words.at(-1)!) ? [] : [words.at(-1)!];
     const also    = [...who.matchAll(/\((\w+)\)/g)].map((m) => strip(m[1]!));
     const cited   = abbreviated.split(/,\s*/).map((a) => strip(a).replace(/\.$/, '')).filter((a) => /^\p{L}{4,}$/u.test(a));
-    return [surname, ...also, ...cited].map((key) => [key, name] as const);
+    return /^\p{Lu}/u.test(name) ? [...surname, ...also, ...cited].map((key) => [key, name] as const) : [];
   }));
   return (author) => {
     const key = strip(author).replace(/\.$/, '');

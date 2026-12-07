@@ -44,6 +44,10 @@ COPY model ./model
 # and content for search engines (api/seo.service.ts)
 COPY --from=web-build /app/web/dist/index.html ./web/dist/index.html
 
+# the .mobi files (lib/ebook_files.ts, EBOOK_CACHE_DIR): a folder the node user owns, so the
+# ebooks volume mounted there (docker-compose.yml) is made writable by it
+RUN mkdir -p /app/ebooks && chown node:node /app/ebooks
+
 USER node
 EXPOSE 3000
 CMD ["npx", "tsx", "api/main.ts"]
@@ -62,6 +66,7 @@ RUN apt-get update \
 ENV QT_QPA_PLATFORM=offscreen NODE_ENV=production NPM_CONFIG_UPDATE_NOTIFIER=false
 
 COPY --from=api /app /app
+RUN mkdir -p /app/ebooks && chown node:node /app/ebooks
 
 USER node
 CMD ["npx", "tsx", "cli/main.ts", "ebook-worker"]

@@ -14,8 +14,9 @@
 // the Latin names of the Fathers' and Aristotle's works, the Bible's with
 // their places), and other books' citations of it to it (see
 // lib/citation_relinking.ts).
-//   npm run cli -- import-quaracchi [workIds...] [--edition quaracchi|borgnet|bellarmine|scotus] [--dir <folder>]
+//   npm run cli -- import-quaracchi [workIds...] [--edition quaracchi|borgnet|bellarmine|scotus|suarez] [--dir <folder>]
 //     [--dry-run] [--pages-only] [--reuse-answers] [--model <model>] [--examples] [--batch [--batch-size <n>]]
+//     [--inline]
 // workIds: the works (all when none are given). --dry-run: number the pages
 // and read their places, reporting the running heads that disagree with
 // them, without extracting or saving. --pages-only: save the pages and
@@ -24,7 +25,11 @@
 // places again, their citations from the Batch API's answers saved before
 // (sending nothing: see savedBatchAnswers), the OCR corrected since or not;
 // a batch of pages none answers has none. (Saving a work's pages deletes
-// the citations of its footnotes, which are its blocks'.) Needs
+// the citations of its footnotes, which are its blocks'.) --inline: read
+// the citations in the works' own text too, as the edition's profile finds
+// them (Suárez's: core/suarez_excerpts.ts), through the Batch API (answers
+// kept in INLINE_DIR, never asked again), saved with their footnotes'
+// (with --pages-only, alone; with --dry-run, the requests counted). Needs
 // OPENROUTER_KEY to extract.
 import { Inject } from '@nestjs/common';
 import fs from 'node:fs/promises';
@@ -37,6 +42,12 @@ import type { Database } from '../../api/database.ts';
 import { ALBERT_DIR, ALBERT_WORKS } from '../../core/albert_works.ts';
 import { BELLARMINE_DIR, BELLARMINE_WORKS } from '../../core/bellarmine_works.ts';
 import { SCOTUS_DIR, SCOTUS_WORKS } from '../../core/scotus_works.ts';
+import { SUAREZ_DIR, SUAREZ_WORKS } from '../../core/suarez_works.ts';
+import { SUAREZ_PROFILE } from '../../core/suarez_excerpts.ts';
+import type { CitationProfile } from '../../core/inline_citations.ts';
+import type { PlacedCitation } from '../../core/footnote_extraction.ts';
+import { footnoteBatches } from '../../core/footnote_batches.ts';
+import { extractInlineCitations } from '../../lib/inline_citations.ts';
 import { scotusSentencesPlaces } from '../../core/scotus_sentences.ts';
 import { build_pages } from '../../core/book_pages.ts';
 import { borgnetSentencesPlaces } from '../../core/borgnet_sentences.ts';
@@ -71,10 +82,13 @@ const DEFAULT_DIR = '../latin_pdfs/221_Bonaventura';
 // tesseract, in margin_notes.json beside results.json), the quaestiunculae's
 // kept as headings (its footnotes as surya labels them: the paragraphs it
 // read beginning with a footnote's number are of the text)
+// (profile: how the citations in its works' own text are found and read,
+// for --inline: see core/inline_citations.ts)
 type Edition = {
   works: QuaracchiWork[],
   dir: string,
   scans: (scans: SuryaPage[], folder: string) => Promise<SuryaPage[]>,
+  profile?: CitationProfile,
 };
 
 const EDITIONS: Record<string, Edition> = {
@@ -92,6 +106,8 @@ const EDITIONS: Record<string, Edition> = {
   bellarmine: { works: BELLARMINE_WORKS, dir: BELLARMINE_DIR, scans: async(scans) => scans },
   // Scotus's, in the Vivès edition, without the summaries in their margins
   scotus:     { works: SCOTUS_WORKS, dir: SCOTUS_DIR, scans: async(scans) => scans.map(withoutMarginBlocks) },
+  // Suárez's, in the Vivès edition, as surya read them
+  suarez:     { works: SUAREZ_WORKS, dir: SUAREZ_DIR, scans: async(scans) => scans, profile: SUAREZ_PROFILE },
 };
 
 // The name of a shorter work's prologue, in its contents
@@ -105,12 +121,14 @@ const prefixed = (prefix: CitationPart[], places: SentencesPlaces): SentencesPla
   names: places.names.map((n) => ({ ...n, parts: [...prefix, ...n.parts] })),
 });
 
-// Where the works' batches of footnotes are kept while the Batch API answers
-const BATCH_DIR = 'output/footnote_batches/quaracchi';
+// Where the works' batches of footnotes are kept while the Batch API answers,
+// and the answers of the requests reading the citations in their text
+const BATCH_DIR  = 'output/footnote_batches/quaracchi';
+const INLINE_DIR = 'output/citation_batches/quaracchi';
 
 type Options = {
   edition?: string, dir?: string, dryRun?: boolean, reuseAnswers?: boolean, model?: string, examples?: boolean,
-  batch?: boolean, batchSize?: number, pagesOnly?: boolean,
+  batch?: boolean, batchSize?: number, pagesOnly?: boolean, inline?: boolean,
 };
 
 // A work ready to save: its pages, places, and its scans as surya read them,
@@ -132,7 +150,7 @@ export class ImportQuaracchiCommand extends CommandRunner {
     super();
   }
 
-  @Option({ flags: '--edition <edition>', description: 'quaracchi (Bonaventure\'s, the default), borgnet (Albert\'s), bellarmine or scotus (Vivès)' })
+  @Option({ flags: '--edition <edition>', description: 'quaracchi (Bonaventure\'s, the default), borgnet (Albert\'s), bellarmine, scotus or suarez (Vivès)' })
   parseEdition(value: string): string {
     return value;
   }
@@ -172,6 +190,11 @@ export class ImportQuaracchiCommand extends CommandRunner {
     return true;
   }
 
+  @Option({ flags: '--inline', description: 'read the citations in the works\' own text too (Suárez\'s), through the Batch API, saved with their footnotes\'' })
+  parseInline(): boolean {
+    return true;
+  }
+
   @Option({ flags: '--batch-size <n>', description: `pages' footnotes per request with --batch (${ DEFAULT_BATCH_SIZE })` })
   parseBatchSize(value: string): number {
     return Number(value);
@@ -198,7 +221,17 @@ export class ImportQuaracchiCommand extends CommandRunner {
       disagreements.forEach((d) => console.log(`  p. ${ d.pageNumber }: "${ d.head }", read as ${ d.places }`));
     }
 
+    if (options.inline === true && edition.profile === undefined) {
+      throw new Error(`The ${ options.edition ?? 'quaracchi' } edition has no profile for the citations in its text`);
+    }
     if (options.dryRun === true) {
+      if (options.inline === true) {
+        const batches = prepared.reduce((n, p) => n + footnoteBatches(p.scans).length, 0);
+        console.log(`footnotes: ${ batches } batches of pages with citable footnotes`);
+        await extractInlineCitations(
+          prepared.map((p) => ({ id: p.work.id, pages: p.pages })), edition.profile!, { dir: INLINE_DIR, dryRun: true },
+        );
+      }
       return;
     }
 
@@ -207,9 +240,21 @@ export class ImportQuaracchiCommand extends CommandRunner {
       how.examples = await CitationExampleQueries.findExampleIndex(this.db);
     }
 
+    // the citations in the works' own text, read before their footnotes'
+    // (both saved together: saving a work's citations replaces them all)
+    const inline = options.inline === true
+      ? await extractInlineCitations(prepared.map((p) => ({ id: p.work.id, pages: p.pages })), edition.profile!, {
+        dir:       INLINE_DIR,
+        ...(options.model === undefined ? {} : { model: options.model }),
+        // (with --reuse-answers, the answers saved before only: none sent)
+        savedOnly: options.reuseAnswers === true,
+      })
+      : null;
+    const inlineOf = (id: string): PlacedCitation[] | null => (inline === null ? null : inline.get(id) ?? []);
+
     if (options.pagesOnly === true) {
       for (const p of prepared) {
-        await this.save(p, null);
+        await this.save(p, null, inlineOf(p.work.id));
       }
     }
     else if (options.reuseAnswers === true) {
@@ -221,7 +266,7 @@ export class ImportQuaracchiCommand extends CommandRunner {
         if (unanswered > 0) {
           console.log(`${ p.work.id }: ${ unanswered } batches of pages with no answer saved: no citations`);
         }
-        await this.save(p, saved.citationsOf(p.work.id));
+        await this.save(p, saved.citationsOf(p.work.id), inlineOf(p.work.id));
       }
     }
     else if (options.batch === true) {
@@ -230,13 +275,13 @@ export class ImportQuaracchiCommand extends CommandRunner {
         { ...how, dir: BATCH_DIR, ...(options.batchSize === undefined ? {} : { batchSize: options.batchSize }) },
       );
       for (const p of prepared) {
-        await this.save(p, await extraction.citationsOf(p.work.id));
+        await this.save(p, await extraction.citationsOf(p.work.id), inlineOf(p.work.id));
       }
     }
     else {
       for (const p of prepared) {
         console.log(`${ p.work.id }: extracting its footnotes' citations...`);
-        await this.save(p, await extractFootnoteCitations(p.work.id, p.scans, how));
+        await this.save(p, await extractFootnoteCitations(p.work.id, p.scans, how), inlineOf(p.work.id));
       }
     }
   }
@@ -278,9 +323,9 @@ export class ImportQuaracchiCommand extends CommandRunner {
     });
   }
 
-  private async save(p: Prepared, extracted: ExtractedCitations | null): Promise<void> {
+  private async save(p: Prepared, extracted: ExtractedCitations | null, inline: PlacedCitation[] | null): Promise<void> {
     const results = await executeActions(this.db, importQuaracchiWorkActions(
-      p.work, p.pages, p.places.rows, p.places.names, extracted,
+      p.work, p.pages, p.places.rows, p.places.names, extracted, inline,
     ));
 
     if (results['saveBook']?.success === true) {

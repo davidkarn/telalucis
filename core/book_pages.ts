@@ -14,6 +14,22 @@ export const strip_tags = (html: string) => decode(html.replace(/<br\s*\/?>/gi, 
 export const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 export const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
+// A block's html without the model's tokens it sometimes writes out as text:
+// the chat markers where it should stop ("</p><|im_end|>\n<|im_start|>
+// |im_end|>..." to the token limit: its text ends at the first), and a
+// region's label and box ("<|Footnote<|88|><|895|><|275|><|909|>", before
+// the region's text, kept; or what of them was written, "<|Text|><|92");
+// escaped or not
+const TURN_MARKER = /\s*(?:<|&lt;)?\|im_(?:end|start)[\s\S]*$/;
+const BOX_TOKEN   = new RegExp(
+  '(?:<|&lt;)\\|(?:[A-Z][A-Za-z-]*\\|?(?:>|&gt;)?(?=(?:<|&lt;)\\|)|[A-Z][A-Za-z-]*\\|(?:>|&gt;)'
+  + '|\\d+\\|*(?:>|&gt;)?|\\|+(?:>|&gt;)?)|<\\|',
+  'g',
+);
+export const withoutModelTokens = (html: string): string => (
+  html.replace(TURN_MARKER, '').replace(BOX_TOKEN, '')
+);
+
 // ---------------------------------------------------------------------------
 // Pages and blocks
 // ---------------------------------------------------------------------------
@@ -26,7 +42,8 @@ const IMAGE_LABELS = new Set(['Picture', 'Figure', 'Diagram']);
 export type BuildStats = { blocks: number, relabelled: Record<string, number>, dropped: Record<string, number> };
 
 const to_block = (b: SuryaBlock, stats: BuildStats): PageBlock | null => {
-  const text = squash(strip_tags(b.html ?? ''));
+  const html = withoutModelTokens(b.html ?? '');
+  const text = squash(strip_tags(html));
   const drop = (why: string) => { stats.dropped[why] = (stats.dropped[why] ?? 0) + 1; return null; };
   if (IMAGE_LABELS.has(b.label)) {return drop(b.label);}
   if (!text) {return drop(`empty ${ b.label }`);}
@@ -37,7 +54,7 @@ const to_block = (b: SuryaBlock, stats: BuildStats): PageBlock | null => {
   }
   const [x0, y0, x1, y1] = b.bbox;
   stats.blocks++;
-  return { bbox: [x0, y0, x1, y1], label, html: b.html, citations: [] };
+  return { bbox: [x0, y0, x1, y1], label, html, citations: [] };
 };
 
 // ---------------------------------------------------------------------------

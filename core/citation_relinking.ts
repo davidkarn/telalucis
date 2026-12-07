@@ -27,7 +27,8 @@
 //    work there (see core/bonaventure_citations.ts); and St. Albert's, in
 //    Borgnet's, likewise (see core/albert_citations.ts), and St. Robert
 //    Bellarmine's, in the Naples edition (see core/bellarmine_citations.ts),
-//    and Scotus's, in the Vivès (see core/scotus_citations.ts);
+//    Scotus's, in the Vivès (see core/scotus_citations.ts), and Suárez's,
+//    in the Vivès (see core/suarez_citations.ts);
 //    John of St. Thomas's, by part, question, disputation, article and
 //    paragraph, or Vivès's tome and page (see core/poinsot_citations.ts),
 //    and St. Alphonsus's, by book and paragraph number (see
@@ -70,6 +71,8 @@ import { albertPlace } from './albert_citations.ts';
 import { ALBERT_WORKS } from './albert_works.ts';
 import { scotusPlace } from './scotus_citations.ts';
 import { SCOTUS_WORKS } from './scotus_works.ts';
+import { suarezPlace, suarezWorkNamed } from './suarez_citations.ts';
+import { SUAREZ_WORKS } from './suarez_works.ts';
 import { bellarminePlace, bellarmineWorkNamed } from './bellarmine_citations.ts';
 import { BELLARMINE_WORKS } from './bellarmine_works.ts';
 import { decretumPlaces } from './decretum_citations.ts';
@@ -212,6 +215,7 @@ export const relinkPlan = (
   const albertWorks      = ALBERT_WORKS.filter((w) => linking.has(w.id));
   const bellarmineWorks  = BELLARMINE_WORKS.filter((w) => linking.has(w.id));
   const scotusWorks      = SCOTUS_WORKS.filter((w) => linking.has(w.id));
+  const suarezWorks      = SUAREZ_WORKS.filter((w) => linking.has(w.id));
   const liguoriHeld      = new Set([...linking].filter((id) => id.startsWith('liguori-')));
   const poinsotHeld      = new Set([...linking].filter((id) => id.startsWith('poinsot-')));
   const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
@@ -262,6 +266,17 @@ export const relinkPlan = (
   const scotus = (c: RelinkCitation) => {
     const found = scotusWorks.length === 0 ? undefined : scotusPlace(c, scotusWorks, (id) => pages.get(id) ?? []);
     return found?.bookId === c.source_book_id ? undefined : found;
+  };
+
+  // a citation of Suárez's works in the Vivès edition (see
+  // core/suarez_citations.ts)
+  const suarez = (c: RelinkCitation) => {
+    const found = suarezWorks.length === 0 ? undefined : suarezPlace(c, suarezWorks, (id) => pages.get(id) ?? []);
+    return found?.bookId === c.source_book_id ? undefined : found;
+  };
+  const suarezNamed = (c: RelinkCitation) => {
+    const named = suarezWorkNamed(c, suarezWorks);
+    return named === c.source_book_id ? undefined : named;
   };
 
   // a citation of the Patrologia Latina by volume and column (see
@@ -342,6 +357,16 @@ export const relinkPlan = (
         unread.push({ citationId: c.id, bookId: AQUINAS_SENTENCES_ID });
       }
     }
+    else if (c.reference_book_id !== null && c.reference_book_id.startsWith('suarez-') && suarez(c) !== undefined) {
+      // linked to one of Suárez's works by title before ("Disputationes
+      // metaphysicae", its first volume's): pointed at the volume with
+      // its place, its place read
+      const { bookId, places } = suarez(c)!;
+      const raw                = c.location || c.raw;
+      located.set(bookId, [
+        ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
+      ]);
+    }
     else if (c.reference_book_id !== null) {
       // linked already
     }
@@ -387,6 +412,17 @@ export const relinkPlan = (
       located.set(bookId, [
         ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
       ]);
+    }
+    else if (suarez(c) !== undefined) {
+      const { bookId, places } = suarez(c)!;
+      const raw                = c.location || c.raw;
+      located.set(bookId, [
+        ...(located.get(bookId) ?? []), { id: c.id, groups: places.map((parts) => ({ raw, parts })) },
+      ]);
+    }
+    else if (suarezNamed(c) !== undefined) {
+      // Suárez's work, though no place in it read (its first volume)
+      unread.push({ citationId: c.id, bookId: suarezNamed(c)! });
     }
     else if (bellarmine(c) !== undefined) {
       const { bookId, places } = bellarmine(c)!;

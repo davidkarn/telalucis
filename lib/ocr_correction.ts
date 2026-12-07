@@ -8,7 +8,7 @@ import path from 'node:path';
 import { latinFilePath, latinRows } from '../core/aquinas_latin.ts';
 import { AQUINAS_WORKS } from '../core/aquinas_works.ts';
 import { countWords, emptyCounts, type Lexicon, type WordCounts } from '../core/ocr_correction.ts';
-import type { SuryaPage } from '../core/book_pages.ts';
+import { withoutModelTokens, type SuryaPage } from '../core/book_pages.ts';
 
 export const AQUINAS_DIR = '../AquinasOperaOmnia';
 
@@ -63,14 +63,22 @@ export const latinForms = async(file: string): Promise<Lexicon> => {
   return { words, names };
 };
 
-// A surya results file's book: its name and pages (the file has one)
+// A surya results file's book: its name and pages (the file has one), the
+// model's tokens written out as text taken from its blocks'
 export const suryaBook = (json: string): { name: string, pages: SuryaPage[] } => {
   const books = Object.entries(JSON.parse(json) as Record<string, SuryaPage[]>);
   if (books.length !== 1) {
     throw new Error(`Expected one book in the results, found ${ books.length }`);
   }
   else {
-    return { name: books[0]![0], pages: books[0]![1] };
+    const [name, pages] = books[0]!;
+    return {
+      name,
+      pages: pages.map((p) => ({
+        ...p,
+        blocks: p.blocks.map((b) => ({ ...b, html: withoutModelTokens(b.html ?? '') })),
+      })),
+    };
   }
 };
 

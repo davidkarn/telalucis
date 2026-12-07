@@ -9,6 +9,7 @@ import { SUMMA_BOOK_ID } from '../core/summa_thml.ts';
 import { ALBERT_WORKS } from '../core/albert_works.ts';
 import { SCOTUS_WORKS } from '../core/scotus_works.ts';
 import { BELLARMINE_WORKS } from '../core/bellarmine_works.ts';
+import { SUAREZ_WORKS } from '../core/suarez_works.ts';
 import { LIGUORI_WORKS } from '../core/liguori_works.ts';
 import { POINSOT_WORKS } from '../core/poinsot_works.ts';
 import { QUARACCHI_WORKS } from '../core/quaracchi_works.ts';
@@ -49,7 +50,7 @@ export const linkUnlinkedCitations = async(
   const workIds   = [
     SUMMA_BOOK_ID, ...new Set(ALIAS_WORKS.map((w) => w.bookId)), ...QUARACCHI_WORKS.map((w) => w.id),
     ...ALBERT_WORKS.map((w) => w.id), ...SCOTUS_WORKS.map((w) => w.id),
-    ...BELLARMINE_WORKS.map((w) => w.id), ...LIGUORI_WORKS.map((w) => w.id),
+    ...BELLARMINE_WORKS.map((w) => w.id), ...SUAREZ_WORKS.map((w) => w.id), ...LIGUORI_WORKS.map((w) => w.id),
     ...POINSOT_WORKS.map((w) => w.id),
     DOUAY_BOOK_ID, ...SENTENCES_COMMENTARIES, ...collected.map((w) => w.id),
   ].filter((id) => held.has(id));

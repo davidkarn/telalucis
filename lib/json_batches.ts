@@ -69,9 +69,12 @@ const submitting = async<T>(submit: () => Promise<T>, attempt = 1): Promise<T> =
 
 // The answers to these request bodies (by their keys: see requestKey), those
 // answered before read from `dir`, the others asked of `model` in API
-// batches, each waited for; null for a request that failed
+// batches, each waited for; null for a request that failed. With
+// savedOnly, nothing is sent nor collected: the answers saved before, null
+// for the others (a request that failed was asked again in halves, whose
+// answers are saved: see lib/inline_citations.ts)
 export const answerInBatches = async<T>(
-  bodies: object[], options: { dir: string, model: string },
+  bodies: object[], options: { dir: string, model: string, savedOnly?: boolean },
 ): Promise<Map<string, T | null>> => {
   const answersFile = path.join(options.dir, 'answers.jsonl');
   const pendingFile = path.join(options.dir, 'pending.json');
@@ -97,13 +100,13 @@ export const answerInBatches = async<T>(
     console.log(`  batch ${ p.id }: ${ got.filter((a) => a.result !== null).length }/${ got.length } answered`);
   };
 
-  for (const p of [...pending]) {
+  for (const p of options.savedOnly === true ? [] : [...pending]) {
     console.log(`collecting batch ${ p.id }, submitted before`);
     await collect(p);
   }
 
   const asks   = [...new Map(bodies.map((body) => [requestKey(body), body])).entries()];
-  const todo   = asks.filter(([key]) => answers.get(key)?.result == null);
+  const todo   = options.savedOnly === true ? [] : asks.filter(([key]) => answers.get(key)?.result == null);
   const chunks = Array.from({ length: Math.ceil(todo.length / BATCH_SIZE) }, (_, i) => (
     todo.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
   ));

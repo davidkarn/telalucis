@@ -75,6 +75,8 @@ export type CitationLocation = {
      | 'disputation'
      // the causes of Gratian's Decretum
      | 'cause'
+     // Suárez's disputations' sections, and De gratia's prolegomena
+     | 'section' | 'prolegomenon'
   ),
   values: number[]
 };

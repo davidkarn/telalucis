@@ -19,7 +19,9 @@ const MAX_TOKENS = 24000;
 // How many times the requests that failed are asked again, in halves
 const RETRY_ROUNDS = 2;
 
-export type InlineOptions = { dir: string, model?: string, dryRun?: boolean };
+// (savedOnly: the answers saved before only, nothing sent: see
+// answerInBatches)
+export type InlineOptions = { dir: string, model?: string, dryRun?: boolean, savedOnly?: boolean };
 
 // The citations in each book's pages' text, by the book's id, as its
 // author's profile finds and reads them; with dryRun, none, the excerpts
@@ -44,7 +46,9 @@ export const extractInlineCitations = async(
   }
 
   for (let round = 0; round <= RETRY_ROUNDS && asks.length > 0; round++) {
-    const answers = await answerInBatches<ExcerptAnswer>(asks.map((a) => a.body), { dir: options.dir, model });
+    const answers = await answerInBatches<ExcerptAnswer>(asks.map((a) => a.body), {
+      dir: options.dir, model, ...(options.savedOnly === true ? { savedOnly: true } : {}),
+    });
     const failed  = asks.filter((a) => (answers.get(requestKey(a.body)) ?? null) === null);
     for (const a of asks) {
       const answer = answers.get(requestKey(a.body)) ?? null;
