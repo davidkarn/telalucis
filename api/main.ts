@@ -16,6 +16,8 @@ import { configureSessions } from './sessions';
 const bootstrap = async() => {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   configureSessions(app);
+  // a Kindle's clippings file, sent as text (POST /notes/kindle-import)
+  app.useBodyParser('text', { limit: '20mb' });
   app.enableShutdownHooks();
   await app.listen(Number(process.env.PORT ?? 3000));
 };

@@ -17,9 +17,11 @@ const folderOf = (r: FolderRow): NoteFolder => ({
 });
 
 type NoteRow = {
-  id: string, folder_id: string | null, book_id: string, book_title: string | null,
-  book_author: string | null, page_number: number, printed_page_number: string, quote: string,
-  body: string, created_at: Date, updated_at: Date,
+  id: string, folder_id: string | null, book_id: string | null, book_title: string | null,
+  book_author: string | null, page_number: number | null, printed_page_number: string, quote: string,
+  body: string, created_at: Date, updated_at: Date, kindle_title: string | null,
+  kindle_author: string | null, kindle_page: string | null, location_start: number | null,
+  location_end: number | null,
 };
 
 const noteOf = (r: NoteRow): Note => ({
@@ -30,6 +32,13 @@ const noteOf = (r: NoteRow): Note => ({
   bookAuthor:        r.book_author ?? '',
   pageNumber:        r.page_number,
   printedPageNumber: r.printed_page_number,
+  kindle:            r.kindle_title === null ? null : {
+    title:         r.kindle_title,
+    author:        r.kindle_author ?? '',
+    page:          r.kindle_page,
+    locationStart: r.location_start,
+    locationEnd:   r.location_end,
+  },
   quote:             r.quote,
   body:              r.body,
   createdAt:         r.created_at.toISOString(),
@@ -37,13 +46,15 @@ const noteOf = (r: NoteRow): Note => ({
 });
 
 // A reader's notes with their books' titles and authors (a book no longer
-// held: none)
+// held: none), and where on a Kindle those from its clippings are
 const notesWithBooks = (db: Kysely<Database>, userId: string) => (
   db.selectFrom('notes as n')
     .leftJoin('books as b', 'b.id', 'n.book_id')
+    .leftJoin('kindle_clippings as k', 'k.note_id', 'n.id')
     .select([
       'n.id', 'n.folder_id', 'n.book_id', 'b.title as book_title', 'b.author as book_author',
       'n.page_number', 'n.printed_page_number', 'n.quote', 'n.body', 'n.created_at', 'n.updated_at',
+      'k.kindle_title', 'k.kindle_author', 'k.kindle_page', 'k.location_start', 'k.location_end',
     ])
     .where('n.user_id', '=', userId)
 );

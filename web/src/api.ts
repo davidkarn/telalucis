@@ -783,14 +783,23 @@ export const deleteConversation = async (conversationId: string): Promise<void> 
 // page (the text they selected there, and what they wrote of it; folderId null for none)
 export type NoteFolder = { id: string, name: string, noteCount: number, createdAt: string };
 
+// The KindlePlace schema: a Kindle clipping's book as the Kindle names it, and its place there
+export type KindlePlace = {
+  title: string, author: string, page: string | null, locationStart: number | null,
+  locationEnd: number | null,
+};
+
+// bookId and pageNumber: null for a Kindle clipping's not found in a book held; kindle: null for
+// a note made here
 export type Note = {
   id: string,
   folderId: string | null,
-  bookId: string,
+  bookId: string | null,
   bookTitle: string,
   bookAuthor: string,
-  pageNumber: number,
+  pageNumber: number | null,
   printedPageNumber: string,
+  kindle: KindlePlace | null,
   quote: string,
   body: string,
   createdAt: string,
@@ -842,6 +851,36 @@ export const updateNote = (noteId: string, change: { body?: string, folderId?: s
 
 export const deleteNote = (noteId: string): Promise<void> => (
   requestNoContent('DELETE', `/notes/${encodeURIComponent(noteId)}`)
+);
+
+// The KindleImport schema: what syncing a Kindle's clippings file did
+export type KindleImport = {
+  clippings: number, unread: number, created: number, updated: number, unchanged: number,
+  deleted: number, matched: number, unmatched: number,
+};
+
+// POST /notes/kindle-import: a Kindle's "My Clippings.txt" synced into the reader's notes, those
+// made put in a folder (null: their folder "Kindle")
+export const importKindleClippings = async (text: string, folderId: string | null): Promise<KindleImport> => {
+  const path = folderId === null ? '/notes/kindle-import' : `/notes/kindle-import?folder=${encodeURIComponent(folderId)}`;
+  const res  = await fetch(`/api${path}`, {
+    method:  'POST',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body:    text,
+  });
+
+  if (!res.ok) {
+    const message = await res.json().then((b) => b?.message, () => undefined);
+    throw new ApiError(res.status, message ?? `Couldn't import the clippings: ${res.status} ${res.statusText}`);
+  }
+  else {
+    return res.json();
+  }
+};
+
+// POST /notes/kindle-rematch: the pages of the reader's Kindle notes on no book looked for again
+export const rematchKindleClippings = (): Promise<{ matched: number, unmatched: number }> => (
+  requestJson('POST', '/notes/kindle-rematch')
 );
 
 export const fetchNoteFolders = (): Promise<{ items: NoteFolder[] }> => requestJson('GET', '/note-folders');

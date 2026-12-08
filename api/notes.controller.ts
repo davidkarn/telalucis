@@ -11,6 +11,7 @@ import type { Request } from 'express';
 import { folderNameOf, idOf, newNoteOf, noteChangeOf, notesShownOf } from '../core/notes.ts';
 import { NoteActions, NoteQueries, type Made } from '../model/notes.ts';
 import type { SessionUser } from '../model/users.ts';
+import { KindleImportService } from './kindle_import.service.ts';
 import { DB } from './database.module.ts';
 import type { Database } from './database.ts';
 
@@ -62,7 +63,10 @@ const madeOrRefused = <T>(result: Made<T> | undefined, what: string): T => {
 
 @Controller('notes')
 export class NotesController {
-  constructor(@Inject(DB) private readonly db: Kysely<Database>) {}
+  constructor(
+    @Inject(DB) private readonly db: Kysely<Database>,
+    @Inject(KindleImportService) private readonly kindle: KindleImportService,
+  ) {}
 
   // ?folder=<id> for a folder's, ?folder=unfiled for those in none; all of them
   // without
@@ -83,6 +87,33 @@ export class NotesController {
   async create(@Req() req: Request, @Body() body: unknown) {
     const userId = userIdOf(req);
     return madeOrRefused(await NoteActions.createNote(this.db, userId, checked(newNoteOf(body))), 'page');
+  }
+
+  // A Kindle's "My Clippings.txt", sent as text/plain, synced into the
+  // reader's notes (see api/kindle_import.service.ts): those made go in the
+  // folder ?folder=<id>, else their folder "Kindle"
+  @Post('kindle-import')
+  @HttpCode(200)
+  async importKindle(@Req() req: Request, @Body() body: unknown, @Query('folder') folder: unknown) {
+    const userId   = userIdOf(req);
+    const folderId = folder === undefined || folder === '' ? null : idOrNotFound(folder, 'folder');
+
+    if (typeof body !== 'string' || body.trim().length === 0) {
+      throw new BadRequestException('Send the clippings file as text/plain');
+    }
+    else if (folderId !== null && !(await NoteQueries.findFolders(this.db, userId)).some((f) => f.id === folderId)) {
+      throw new NotFoundException('No such folder');
+    }
+    else {
+      return this.kindle.importClippings(userId, body, folderId);
+    }
+  }
+
+  // Look again for the pages of the reader's Kindle notes on no book
+  @Post('kindle-rematch')
+  @HttpCode(200)
+  async rematchKindle(@Req() req: Request) {
+    return this.kindle.rematch(userIdOf(req));
   }
 
   @Patch(':noteId')

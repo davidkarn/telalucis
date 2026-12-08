@@ -1224,6 +1224,62 @@ paths:
           description: no quote, a note too long, or no such page or folder of theirs
         '401':
           description: not signed in
+  /notes/kindle-import:
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Sync a Kindle's "My Clippings.txt" into the reader's notes. Each highlight (with the note
+        typed on it) is a note, on the page of a book held where its text is found, else on no
+        book. Sending the same file again changes nothing; a clipping changed on the Kindle
+        changes its note; a note deleted here isn't made again.
+      parameters:
+        - name: folder
+          in: query
+          required: false
+          description: the folder of theirs notes made go in; their folder "Kindle" when left out
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              description: the file, at most 20 MB
+              type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KindleImport'
+        '400':
+          description: no file sent
+        '401':
+          description: not signed in
+        '404':
+          description: no such folder of theirs
+  /notes/kindle-rematch:
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Look again for the pages of the reader's notes from Kindle clippings on no book (a book
+        imported since).
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matched, unmatched]
+                properties:
+                  matched:
+                    type: integer
+                  unmatched:
+                    type: integer
+        '401':
+          description: not signed in
   /notes/{noteId}:
     parameters:
       - name: noteId
@@ -2467,6 +2523,7 @@ components:
         - bookAuthor
         - pageNumber
         - printedPageNumber
+        - kindle
         - quote
         - body
         - createdAt
@@ -2479,17 +2536,25 @@ components:
           type: string
           nullable: true
         bookId:
+          description: null for a Kindle clipping's not found in a book held
           type: string
+          nullable: true
         bookTitle:
-          description: empty for a book no longer held
+          description: empty for a book no longer held, or none
           type: string
         bookAuthor:
           type: string
         pageNumber:
           type: integer
+          nullable: true
         printedPageNumber:
           description: the page's printed number when the note was made
           type: string
+        kindle:
+          description: where a note from a Kindle clipping is on the Kindle; null for one made here
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/KindlePlace'
         quote:
           description: the text selected, paragraphs apart by a blank line
           type: string
@@ -2501,6 +2566,52 @@ components:
         updatedAt:
           type: string
           format: date-time
+    KindlePlace:
+      description: a Kindle clipping's book, as the Kindle names it, and its place there
+      type: object
+      required: [title, author, page, locationStart, locationEnd]
+      properties:
+        title:
+          type: string
+        author:
+          type: string
+        page:
+          description: the Kindle's page; null when it gives none
+          type: string
+          nullable: true
+        locationStart:
+          type: integer
+          nullable: true
+        locationEnd:
+          type: integer
+          nullable: true
+    KindleImport:
+      description: what syncing a Kindle's clippings file did
+      type: object
+      required: [clippings, unread, created, updated, unchanged, deleted, matched, unmatched]
+      properties:
+        clippings:
+          description: the clippings read (highlights with the notes typed on them, notes on their own)
+          type: integer
+        unread:
+          description: the entries that couldn't be read
+          type: integer
+        created:
+          type: integer
+        updated:
+          description: changed on the Kindle since the last sync
+          type: integer
+        unchanged:
+          type: integer
+        deleted:
+          description: whose notes were deleted here, not made again
+          type: integer
+        matched:
+          description: of those made or changed, found on a page of a book held
+          type: integer
+        unmatched:
+          description: of those made or changed, not found (kept on no book)
+          type: integer
     ConversationSummary:
       type: object
       required:

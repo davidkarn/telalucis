@@ -6,7 +6,9 @@
 // notes left in none). In the middle, the notes listed, the latest first: each
 // the text quoted, a link to its page, and what they wrote of it, which can
 // be changed, moved to another folder, or deleted. Notes are made on a book's
-// page, by selecting its text (see components/note_selection.ts).
+// page, by selecting its text (see components/note_selection.ts), or from a
+// Kindle's clippings (components/kindle_import.ts): those not found in a book
+// held show the book as the Kindle names it, and where they are on it.
 import { createElement as __, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -20,8 +22,9 @@ import { currentUserQuery, noteFoldersQuery, notesQuery } from '../queries'
 import { loginPath } from '../core/auth'
 import { openBooksPath } from '../core/open_books'
 import { notesPath, UNFILED } from '../core/research'
-import { pagePlace } from '../core/notes'
+import { kindlePlace, pagePlace } from '../core/notes'
 import { Header } from '../components/header'
+import { KindleImport } from '../components/kindle_import'
 import { LoadingSpinner } from '../components/loading_spinner'
 import { ResearchTabs } from '../components/research_tabs'
 import { formatDateTime, useDocumentTitle } from '../lib'
@@ -118,6 +121,10 @@ function Notes() {
             }
           },
         }, __(FolderPlus, {size: 16, 'aria-hidden': true}), 'New folder'),
+        __(KindleImport, {
+          folderId:     folder === null || folder === UNFILED ? null : folder,
+          hasUnmatched: notes.data?.items.some((n) => n.kindle !== null && n.bookId === null) ?? false,
+        }),
         __('ul', {className: 'notes-folders'},
           __('li', {className: folder === null ? 'current' : undefined}, folderLink(null, 'All notes', Library)),
           __('li', {className: folder === UNFILED ? 'current' : undefined}, folderLink(UNFILED, 'Not in a folder', Inbox)),
@@ -184,7 +191,10 @@ function NoteList({notes, folders}: {notes: Note[], folders: NoteFolder[]}) {
 function NoteCard({note, folders}: {note: Note, folders: NoteFolder[]}) {
   const refetch               = useRefetchNotes();
   const [editing, setEditing] = useState<string | null>(null);
-  const pagePath              = openBooksPath([{bookId: note.bookId, pageId: note.pageNumber}]);
+  const page                  = note.bookId === null || note.pageNumber === null
+    ? null
+    : {bookId: note.bookId, pageNumber: note.pageNumber};
+  const pagePath              = page === null ? null : openBooksPath([{bookId: page.bookId, pageId: page.pageNumber}]);
   const change                = useMutation({
     mutationFn: (c: {body?: string, folderId?: string | null}) => updateNote(note.id, c),
     onSuccess:  async () => {
@@ -196,10 +206,16 @@ function NoteCard({note, folders}: {note: Note, folders: NoteFolder[]}) {
 
   return (
     __('li', {className: 'note-card'},
-      __('div', {className: 'note-source'},
-        __(Link, {className: 'note-book', to: pagePath}, note.bookTitle.length > 0 ? note.bookTitle : note.bookId),
-        note.bookAuthor.length > 0 && __('span', {className: 'muted'}, note.bookAuthor),
-      ),
+      match({pagePath, kindle: note.kindle})
+        .with({pagePath: P.string}, ({pagePath: to}) => __('div', {className: 'note-source'},
+          __(Link, {className: 'note-book', to}, note.bookTitle.length > 0 ? note.bookTitle : note.bookId),
+          note.bookAuthor.length > 0 && __('span', {className: 'muted'}, note.bookAuthor),
+        ))
+        .with({kindle: P.nonNullable}, ({kindle}) => __('div', {className: 'note-source', title: 'Not found in the library'},
+          __('cite', {className: 'note-book'}, kindle.title),
+          kindle.author.length > 0 && __('span', {className: 'muted'}, kindle.author),
+        ))
+        .otherwise(() => null),
       __('blockquote', {className: 'note-quote'},
         note.quote.split(/\n\s*\n/).map((para, i) => __('p', {key: i}, para))
       ),
@@ -225,8 +241,11 @@ function NoteCard({note, folders}: {note: Note, folders: NoteFolder[]}) {
         ),
       change.isError && __('p', {className: 'error'}, change.error.message),
       __('div', {className: 'note-actions'},
-        __(Link, {to: pagePath}, __(BookOpen, {size: 14, 'aria-hidden': true}), pagePlace(note)),
-        __('span', {className: 'muted'}, formatDateTime(note.createdAt)),
+        pagePath !== null && page !== null
+          ? __(Link, {to: pagePath}, __(BookOpen, {size: 14, 'aria-hidden': true}), pagePlace({...note, ...page}))
+          : note.kindle !== null && __('span', {className: 'muted'}, kindlePlace(note.kindle)),
+        __('span', {className: 'muted', title: note.kindle === null ? undefined : 'Added on the Kindle'},
+          formatDateTime(note.createdAt)),
         __('span', {className: 'spacer'}),
         __('select', {
           value:        note.folderId ?? '',

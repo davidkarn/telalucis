@@ -1,5 +1,6 @@
 // A reader's notes on pages of the library (see pages/notes.ts and
 // components/note_selection.ts). Pure functions.
+import { match } from 'ts-pattern'
 
 // The longest quote a note keeps (MAX_QUOTE_LENGTH in the API's core/notes.ts)
 export const MAX_QUOTE_LENGTH = 10_000;
@@ -30,3 +31,31 @@ export const selectedQuote = (text: string): string => (
     .filter((para) => para.length > 0)
     .join('\n\n')
 );
+
+// Where a Kindle clipping is on the Kindle: "Kindle page 20, location 206-211"
+export const kindlePlace = (k: {
+  page: string | null, locationStart: number | null, locationEnd: number | null,
+}): string => {
+  const location = match(k)
+    .with({locationStart: null}, () => null)
+    .when((x) => x.locationEnd === null || x.locationEnd === x.locationStart, (x) => `location ${x.locationStart}`)
+    .otherwise((x) => `location ${x.locationStart}–${x.locationEnd}`);
+  const parts    = [k.page === null ? null : `page ${k.page}`, location].filter((p) => p !== null);
+
+  return parts.length === 0 ? 'Kindle' : `Kindle ${parts.join(', ')}`;
+};
+
+// What syncing a Kindle's clippings did, said briefly: "12 notes added, 1 changed; 498 not
+// found in the library"
+export const kindleImportSummary = (r: {
+  created: number, updated: number, unchanged: number, deleted: number, unmatched: number,
+}): string => {
+  const changes = [
+    r.created > 0 ? `${r.created} ${r.created === 1 ? 'note' : 'notes'} added` : null,
+    r.updated > 0 ? `${r.updated} changed` : null,
+  ].filter((c) => c !== null);
+  const done    = changes.length > 0 ? changes.join(', ') : 'Nothing new';
+  const missing = r.unmatched > 0 ? `; ${r.unmatched} not found in the library (kept on no book)` : '';
+
+  return `${done}${missing}.`;
+};

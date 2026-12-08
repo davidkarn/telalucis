@@ -9,15 +9,26 @@ export const MAX_FOLDER_NAME_LENGTH = 100;
 // The NoteFolder and Note schemas in api.yaml
 export type NoteFolder = { id: string, name: string, noteCount: number, createdAt: string };
 
+// Where a note from a Kindle clipping is on the Kindle (see
+// core/kindle_clippings.ts): its book as the Kindle names it, its page there
+// (null when it gives none) and its locations
+export type KindlePlace = {
+  title: string, author: string, page: string | null, locationStart: number | null,
+  locationEnd: number | null,
+};
+
 export type Note = {
   id: string,
   folderId: string | null,
-  bookId: string,
+  // null for a Kindle clipping's not found in a book held
+  bookId: string | null,
   // the book's title and author, as they are now; '' for a book no longer held
   bookTitle: string,
   bookAuthor: string,
-  pageNumber: number,
+  pageNumber: number | null,
   printedPageNumber: string,
+  // null for a note made in the app
+  kindle: KindlePlace | null,
   quote: string,
   body: string,
   createdAt: string,

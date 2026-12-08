@@ -335,11 +335,32 @@ export interface NotesTable {
   id: Generated<string>,          // bigserial
   user_id: string,
   folder_id: string | null,
-  book_id: string,
-  page_number: number,
+  book_id: string | null,         // null for a Kindle clipping's not found in a book held
+  page_number: number | null,
   printed_page_number: Generated<string>,
   quote: string,
   body: Generated<string>,
+  created_at: Generated<Date>,
+  updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
+// A reader's Kindle clippings, each kept as a note (see
+// core/kindle_clippings.ts and migrations/0052_create_kindle_clippings.ts).
+// note_id: null once the reader deleted its note.
+export interface KindleClippingsTable {
+  id: Generated<string>,          // bigserial
+  user_id: string,
+  key: string,
+  kindle_title: string,
+  kindle_author: Generated<string>,
+  location_start: number | null,
+  location_end: number | null,
+  kindle_page: string | null,
+  quote: Generated<string>,
+  body: Generated<string>,
+  added_at: Date | null,
+  note_id: string | null,
+  matched_by: string | null,      // 'title' | 'text'; null when not found
   created_at: Generated<Date>,
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
 }
@@ -511,6 +532,7 @@ export interface Database {
   chat_flags: ChatFlagsTable,
   note_folders: NoteFoldersTable,
   notes: NotesTable,
+  kindle_clippings: KindleClippingsTable,
   books: BooksTable,
   pages: PagesTable,
   page_blocks: PageBlocksTable,
