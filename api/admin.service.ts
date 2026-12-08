@@ -17,6 +17,12 @@ import {
   type BookCopyrightStatus, type CopyrightFilter, type CopyrightSort,
 } from '../model/copyright_status_checks';
 import { shownInSearches, type CopyrightStatus } from '../core/copyright_status';
+import {
+  analyticsDays, analyticsSince, dailyAnalytics, periodTotals, SESSION_GAP_MINUTES, sessionBuckets,
+  spread, type AnalyticsDay, type PeriodTotals, type SessionBucket, type Spread,
+} from '../core/analytics.ts';
+import { AnalyticsQueries, type MadeTotals } from '../model/analytics.ts';
+import { PageViewQueries } from '../model/page_views.ts';
 
 // How many of the books next up the dashboard lists
 const NEXT_UP_COUNT = 10;
@@ -31,6 +37,27 @@ export type AdminDashboard = {
     archiveUrl: string | null,
     pdfUrl: string | null,
     status: QueueStatus,
+  }[],
+};
+
+// How many of the most read books and pages the analytics lists
+const TOP_COUNT = 20;
+
+// The AdminAnalytics schema in api.yaml (see core/analytics.ts). period:
+// the sessions, views and things made over the days; totals: the accounts,
+// conversations and notes there are now
+export type AdminAnalytics = {
+  days: number,
+  sessionGapMinutes: number,
+  totals: MadeTotals,
+  period: PeriodTotals,
+  perSession: { pages: Spread, books: Spread },
+  pagesPerSession: SessionBucket[],
+  daily: AnalyticsDay[],
+  topBooks: { bookId: string, title: string, author: string, views: number, visitors: number }[],
+  topPages: {
+    bookId: string, title: string, pageNumber: number, printedPageNumber: string | null,
+    views: number, visitors: number,
   }[],
 };
 
@@ -130,6 +157,51 @@ export class AdminService {
   // whether there was such a reader
   setChatSuspension(userId: string, reason: string | null) {
     return ChatFlagActions.setSuspension(this.db, userId, reason);
+  }
+
+  // The analytics of the last `days` days, today (UTC) the last
+  async analytics(days: number): Promise<AdminAnalytics> {
+    const dayList = analyticsDays(new Date(), days);
+    const since   = analyticsSince(dayList);
+
+    const [sessions, views, accounts, conversations, notes] = await Promise.all([
+      PageViewQueries.findSessions(this.db, since, SESSION_GAP_MINUTES),
+      PageViewQueries.findDailyViews(this.db, since),
+      AnalyticsQueries.findDailyMade(this.db, 'users', since),
+      AnalyticsQueries.findDailyMade(this.db, 'conversations', since),
+      AnalyticsQueries.findDailyMade(this.db, 'notes', since),
+    ]);
+    const [totals, topBooks, topPages]                      = await Promise.all([
+      AnalyticsQueries.countMade(this.db),
+      PageViewQueries.findTopBooks(this.db, since, TOP_COUNT),
+      PageViewQueries.findTopPages(this.db, since, TOP_COUNT),
+    ]);
+    const visitors                                          = views.map((v) => ({ day: v.day, count: v.visitors }));
+    const daily                                             = dailyAnalytics(dayList, { sessions, visitors, accounts, conversations, notes });
+
+    return {
+      days,
+      sessionGapMinutes: SESSION_GAP_MINUTES,
+      totals,
+      period:            periodTotals(daily),
+      perSession:        {
+        pages: spread(sessions.map((s) => s.pages)),
+        books: spread(sessions.map((s) => s.books)),
+      },
+      pagesPerSession: sessionBuckets(sessions),
+      daily,
+      topBooks:        topBooks.map((b) => ({
+        bookId: b.book_id, title: b.title, author: b.author, views: b.views, visitors: b.visitors,
+      })),
+      topPages: topPages.map((p) => ({
+        bookId:            p.book_id,
+        title:             p.title,
+        pageNumber:        p.page_number,
+        printedPageNumber: p.printed_page_number,
+        views:             p.views,
+        visitors:          p.visitors,
+      })),
+    };
   }
 
   async dashboard(): Promise<AdminDashboard> {

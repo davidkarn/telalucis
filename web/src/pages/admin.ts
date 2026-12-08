@@ -1,12 +1,12 @@
 // The admin panel at /tl-admin: a sign-in form, then its tabs: the dashboard
 // of the import queue (/tl-admin), the queued books (/tl-admin/queued-books),
-// the books (/tl-admin/books), their copyright statuses (/tl-admin/copyright),
-// the citations (/tl-admin/citations), the citation extraction insights
+// the analytics (/tl-admin/analytics), the books (/tl-admin/books), their
+// copyright statuses (/tl-admin/copyright), the citations (/tl-admin/citations), the citation extraction insights
 // (/tl-admin/citation-insights) and the readers whose research chat messages
 // were flagged (/tl-admin/chat). Signing in, with the admin password or a
 // Google account listed in ADMIN_GOOGLE_EMAILS, sets an HttpOnly session cookie
 // (see core/admin_auth.ts and core/user_auth.ts in the API).
-import { createElement as __, useState } from 'react'
+import { createElement as __, lazy, Suspense, useState } from 'react'
 import { NavLink, Route, Routes, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { match, P } from 'ts-pattern'
@@ -27,6 +27,12 @@ import { AdminQueuedBooks } from '../components/admin_queued_books'
 import { AdminCopyright } from '../components/admin_copyright'
 import './admin.scss'
 import { LoadingSpinner } from '../components/loading_spinner'
+
+// The Analytics tab, loaded when opened: its charts (recharts) are too much
+// to give every reader of the site
+const AdminAnalytics = lazy(() => (
+  import('../components/admin_analytics').then((m) => ({default: m.AdminAnalytics}))
+));
 
 export default function AdminPage() {
   const session = useQuery(adminSessionQuery());
@@ -135,6 +141,7 @@ function PasswordFields({username, setUsername, password, setPassword}: Password
 // The tabs, a tab's content below them; paths relative to /tl-admin
 const TABS = [
   { path: '', label: 'Dashboard' },
+  { path: 'analytics', label: 'Analytics' },
   { path: 'queued-books', label: 'Queued books' },
   { path: 'books', label: 'Books' },
   { path: 'copyright', label: 'Copyright' },
@@ -170,6 +177,10 @@ function AdminTabs() {
       ),
       __(Routes, {},
         __(Route, {index: true, element: __(Dashboard)}),
+        __(Route, {
+          path:    'analytics',
+          element: __(Suspense, {fallback: __(LoadingSpinner, {})}, __(AdminAnalytics)),
+        }),
         __(Route, {path: 'queued-books', element: __(AdminQueuedBooks)}),
         __(Route, {path: 'books', element: __(AdminBooks)}),
         __(Route, {path: 'copyright', element: __(AdminCopyright)}),

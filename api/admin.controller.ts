@@ -9,6 +9,7 @@ import { COPYRIGHT_STATUSES } from '../core/copyright_status';
 import { CITATION_MATCHES } from '../model/citations';
 import { BOOK_SORTS } from '../model/books';
 import { QUEUE_STATUSES } from '../core/queued_books';
+import { DEFAULT_ANALYTICS_DAYS, MAX_ANALYTICS_DAYS } from '../core/analytics.ts';
 import { QUEUED_BOOK_SORTS } from '../model/queued_book_imports';
 import { enum_param, int_param, string_param } from './params';
 import {
@@ -210,6 +211,14 @@ export class AdminController {
         return book;
       }
     }
+  }
+
+  // Readers' sessions, the books and pages read, and the accounts,
+  // conversations and notes made, over the last ?days= days (30)
+  @Get('analytics')
+  @UseGuards(AdminGuard)
+  analytics(@Query('days') days?: unknown) {
+    return this.admin.analytics(int_param('days', days, DEFAULT_ANALYTICS_DAYS, 1, MAX_ANALYTICS_DAYS));
   }
 
   // The footnote extraction insights with their scores

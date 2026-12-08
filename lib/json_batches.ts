@@ -106,13 +106,20 @@ export const answerInBatches = async<T>(
   }
 
   const asks   = [...new Map(bodies.map((body) => [requestKey(body), body])).entries()];
-  const todo   = options.savedOnly === true ? [] : asks.filter(([key]) => answers.get(key)?.result == null);
-  const chunks = Array.from({ length: Math.ceil(todo.length / BATCH_SIZE) }, (_, i) => (
+  const unasked = asks.filter(([key]) => answers.get(key)?.result == null);
+  const todo    = options.savedOnly === true ? [] : unasked;
+  const chunks  = Array.from({ length: Math.ceil(todo.length / BATCH_SIZE) }, (_, i) => (
     todo.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE)
   ));
 
-  console.log(`${ asks.length } requests: ${ asks.length - todo.length } answered before, `
-    + `${ todo.length } to send in ${ chunks.length } batches to ${ options.model }`);
+  if (options.savedOnly === true) {
+    console.log(`${ asks.length } requests: ${ asks.length - unasked.length } answered before, `
+      + `${ unasked.length } not (none sent)`);
+  }
+  else {
+    console.log(`${ asks.length } requests: ${ asks.length - todo.length } answered before, `
+      + `${ todo.length } to send in ${ chunks.length } batches to ${ options.model }`);
+  }
 
   const sent: Pending[] = [];
   for (const chunk of chunks) {

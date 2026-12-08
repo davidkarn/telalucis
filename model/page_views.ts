@@ -4,6 +4,7 @@
 // migrations/0039_create_page_views.ts).
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
+import type { Session } from '../core/analytics.ts';
 
 // The day's salt (`day`: "2026-11-28"): the one kept, else `fresh`, kept now.
 // The salts of other days are deleted, so ids from before can't be made again.
@@ -90,4 +91,35 @@ const findTopPages = (db: Kysely<Database>, since: Date, limit: number): Promise
   `.execute(db).then((r) => r.rows)
 );
 
-export const PageViewQueries = { findDailyViews, findTopBooks, findTopPages };
+// The sessions since `since` (see core/analytics.ts): each visitor's views
+// cut where more than `gapMinutes` pass between two, each with the day it
+// began, its views and the distinct pages and books it saw
+const findSessions = (
+  db: Kysely<Database>, since: Date, gapMinutes: number,
+): Promise<Session[]> => (
+  sql<Session>`
+    with marked as (
+      select v.*,
+        case
+          when v.viewed_at - lag(v.viewed_at) over w <= make_interval(mins => ${ gapMinutes }) then 0
+          else 1
+        end as starts
+      from page_views v
+      where ${ isSince(since) }
+      window w as (partition by v.visitor_id order by v.viewed_at, v.id)
+    ),
+    numbered as (
+      select m.*,
+        sum(m.starts) over (partition by m.visitor_id order by m.viewed_at, m.id) as session
+      from marked m
+    )
+    select to_char(min(n.viewed_at) at time zone 'UTC', 'YYYY-MM-DD') as day,
+      count(*)::int as views,
+      count(distinct (n.book_id, n.page_number))::int as pages,
+      count(distinct n.book_id)::int as books
+    from numbered n
+    group by n.visitor_id, n.session
+  `.execute(db).then((r) => r.rows)
+);
+
+export const PageViewQueries = { findDailyViews, findTopBooks, findTopPages, findSessions };

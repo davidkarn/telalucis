@@ -1851,6 +1851,36 @@ paths:
           description: not signed in
         '503':
           description: the admin panel is closed (ADMIN_USERNAME and ADMIN_PASSWORD are not set)
+  /admin/analytics:
+    get:
+      tags:
+        - Admin
+      summary: >-
+        Readers' sessions (a visitor's page views with no gap over 30 minutes; visitors' ids change
+        each day, so a session ends at midnight UTC), the books and pages most read, and the
+        accounts, conversations and notes made, a day at a time over the last days, today (UTC)
+        the last. Needs the session cookie from POST /admin/login.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: how many days back, 1 to 365 (30)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAnalytics'
+        '400':
+          description: days isn't a number from 1 to 365
+        '401':
+          description: not signed in
+        '503':
+          description: the admin panel is closed (ADMIN_USERNAME and ADMIN_PASSWORD are not set)
   /admin/chat-readers:
     get:
       tags:
@@ -2209,6 +2239,149 @@ components:
         referenceBookTitle:
           description: null when not matched, or matched to an alternate id rather than a book
           type: [string, 'null']
+    AnalyticsSpread:
+      type: object
+      required: [mean, median]
+      properties:
+        mean:
+          type: [number, 'null']
+        median:
+          type: [number, 'null']
+    AdminAnalytics:
+      type: object
+      required:
+        - days
+        - sessionGapMinutes
+        - totals
+        - period
+        - perSession
+        - pagesPerSession
+        - daily
+        - topBooks
+        - topPages
+      properties:
+        days:
+          type: integer
+        sessionGapMinutes:
+          description: the longest gap between a session's views
+          type: integer
+        totals:
+          description: the accounts, conversations (not deleted) and notes there are now
+          type: object
+          required: [accounts, conversations, notes]
+          properties:
+            accounts:
+              type: integer
+            conversations:
+              type: integer
+            notes:
+              type: integer
+        period:
+          description: the sessions, views, and accounts, conversations and notes made over the days
+          type: object
+          required: [sessions, views, accounts, conversations, notes]
+          properties:
+            sessions:
+              type: integer
+            views:
+              type: integer
+            accounts:
+              type: integer
+            conversations:
+              type: integer
+            notes:
+              type: integer
+        perSession:
+          description: the distinct pages and books a session saw, their mean and median (null with no sessions)
+          type: object
+          required: [pages, books]
+          properties:
+            pages:
+              $ref: '#/components/schemas/AnalyticsSpread'
+            books:
+              $ref: '#/components/schemas/AnalyticsSpread'
+        pagesPerSession:
+          description: how many sessions saw so many pages ("1", "2", ..., "5–9", "20+")
+          type: array
+          items:
+            type: object
+            required: [label, sessions]
+            properties:
+              label:
+                type: string
+              sessions:
+                type: integer
+        daily:
+          description: every day, the earliest first; a day with no sessions has null pages and books per session
+          type: array
+          items:
+            type: object
+            required:
+              - day
+              - sessions
+              - views
+              - visitors
+              - pagesPerSession
+              - booksPerSession
+              - accounts
+              - conversations
+              - notes
+            properties:
+              day:
+                type: string
+                description: '"2026-12-08", UTC'
+              sessions:
+                type: integer
+              views:
+                type: integer
+              visitors:
+                type: integer
+              pagesPerSession:
+                type: [number, 'null']
+              booksPerSession:
+                type: [number, 'null']
+              accounts:
+                type: integer
+              conversations:
+                type: integer
+              notes:
+                type: integer
+        topBooks:
+          description: the 20 books most viewed; visitors counts a visitor once a day
+          type: array
+          items:
+            type: object
+            required: [bookId, title, author, views, visitors]
+            properties:
+              bookId:
+                type: string
+              title:
+                type: string
+              author:
+                type: string
+              views:
+                type: integer
+              visitors:
+                type: integer
+        topPages:
+          description: the 20 pages most viewed
+          type: array
+          items:
+            type: object
+            required: [bookId, title, pageNumber, printedPageNumber, views, visitors]
+            properties:
+              bookId:
+                type: string
+              title:
+                type: string
+              pageNumber:
+                type: integer
+              printedPageNumber:
+                type: [string, 'null']
+              views:
+                type: integer
+              visitors:
+                type: integer
     CitationInsights:
       type: object
       required:

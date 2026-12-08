@@ -489,6 +489,43 @@ export const adminLogout = (): Promise<AdminSession> => requestJson('POST', '/ad
 
 export const fetchAdminDashboard = (): Promise<AdminDashboard> => requestJson('GET', '/admin/dashboard');
 
+// The AdminAnalytics schema: readers' sessions (a visitor's views with no gap over
+// sessionGapMinutes, ending at midnight UTC at the latest), the books and pages most read, and
+// the accounts, conversations and notes made, over the last `days` days. daily: every day, the
+// earliest first. totals: those there are now; period: those of the days.
+export type AnalyticsSpread = { mean: number | null, median: number | null };
+
+export type AnalyticsDay = {
+  day: string,
+  sessions: number,
+  views: number,
+  visitors: number,
+  pagesPerSession: number | null,
+  booksPerSession: number | null,
+  accounts: number,
+  conversations: number,
+  notes: number,
+};
+
+export type AdminAnalytics = {
+  days: number,
+  sessionGapMinutes: number,
+  totals: { accounts: number, conversations: number, notes: number },
+  period: { sessions: number, views: number, accounts: number, conversations: number, notes: number },
+  perSession: { pages: AnalyticsSpread, books: AnalyticsSpread },
+  pagesPerSession: { label: string, sessions: number }[],
+  daily: AnalyticsDay[],
+  topBooks: { bookId: string, title: string, author: string, views: number, visitors: number }[],
+  topPages: {
+    bookId: string, title: string, pageNumber: number, printedPageNumber: string | null,
+    views: number, visitors: number,
+  }[],
+};
+
+export const fetchAdminAnalytics = (days: number): Promise<AdminAnalytics> => (
+  requestJson('GET', `/admin/analytics?days=${days}`)
+);
+
 // The CitationInsights schema: the footnote extraction insights, most widely applying (score 1)
 // first, then the unscored. givenToModel: scored up to maxPromptScore, or not scored yet.
 export type CitationInsights = {
