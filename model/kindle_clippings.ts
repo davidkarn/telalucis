@@ -7,6 +7,7 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import type { Clipping, PageText, StoredClipping } from '../core/kindle_clippings.ts';
 import { strip_tags } from '../core/book_pages.ts';
+import { textHtml } from '../core/rich_text.ts';
 
 type ClippingRow = {
   id: string, key: string, kindle_title: string, kindle_author: string, kindle_page: string | null,
@@ -191,6 +192,7 @@ const createClipping = async(
       ...placeValues(place),
       quote:     c.quote,
       body:      c.body,
+      body_html: textHtml(c.body),
       ...(c.addedAt === null ? {} : { created_at: new Date(c.addedAt) }),
     })
     .returning('id')
@@ -220,7 +222,7 @@ const updateClipping = async(
     await db.updateTable('notes')
       .set({
         ...(changed.quote ? { quote: c.quote } : {}),
-        ...(changed.body ? { body: c.body } : {}),
+        ...(changed.body ? { body: c.body, body_html: textHtml(c.body) } : {}),
         ...(place === undefined ? {} : placeValues(place ?? undefined)),
       })
       .where('id', '=', noteId)

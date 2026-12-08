@@ -24,7 +24,7 @@ type NoteRow = {
   book_author: string | null, page_number: number | null, printed_page_number: string, quote: string,
   body: string, created_at: Date, updated_at: Date, kindle_title: string | null,
   kindle_author: string | null, kindle_page: string | null, location_start: number | null,
-  location_end: number | null,
+  location_end: number | null, title: string, body_html: string, tags: string[],
 };
 
 const noteOf = (r: NoteRow): Note => ({
@@ -42,8 +42,11 @@ const noteOf = (r: NoteRow): Note => ({
     locationStart: r.location_start,
     locationEnd:   r.location_end,
   },
+  title:             r.title,
   quote:             r.quote,
   body:              r.body,
+  bodyHtml:          r.body_html,
+  tags:              r.tags,
   createdAt:         r.created_at.toISOString(),
   updatedAt:         r.updated_at.toISOString(),
 });
@@ -58,6 +61,7 @@ const notesWithBooks = (db: Kysely<Database>, userId: string) => (
       'n.id', 'n.folder_id', 'n.book_id', 'b.title as book_title', 'b.author as book_author',
       'n.page_number', 'n.printed_page_number', 'n.quote', 'n.body', 'n.created_at', 'n.updated_at',
       'k.kindle_title', 'k.kindle_author', 'k.kindle_page', 'k.location_start', 'k.location_end',
+      'n.title', 'n.body_html', 'n.tags',
     ])
     .where('n.user_id', '=', userId)
 );
@@ -88,13 +92,19 @@ const ownsFolder = async(db: Kysely<Database>, userId: string, folderId: string)
 const bookTitleSql  = sql<string>`coalesce(b.title, k.kindle_title, '')`;
 const bookAuthorSql = sql<string>`coalesce(b.author, k.kindle_author, '')`;
 
-// SQL: the note has this word in its quote, its text, or its book's title or
-// author
+// SQL: the note has this word in its title, quote, text, tags, or its book's
+// title or author
 const hasWordSql = (word: string) => {
   const pattern = containsPattern(word);
-  return sql<boolean>`(n.quote ilike ${ pattern } or n.body ilike ${ pattern }
-    or ${ bookTitleSql } ilike ${ pattern } or ${ bookAuthorSql } ilike ${ pattern })`;
+  return sql<boolean>`(n.title ilike ${ pattern } or n.quote ilike ${ pattern } or n.body ilike ${ pattern }
+    or ${ bookTitleSql } ilike ${ pattern } or ${ bookAuthorSql } ilike ${ pattern }
+    or array_to_string(n.tags, ' ') ilike ${ pattern })`;
 };
+
+// SQL: the note has this tag (case aside)
+const hasTagSql = (tag: string) => sql<boolean>`exists (
+  select 1 from unnest(n.tags) as t(tag) where lower(t.tag) = lower(${ tag })
+)`;
 
 // SQL: the note is of those filtered for (see NotesFilter)
 const filteredSql = (filter: NotesFilter) => sql.join([
@@ -102,6 +112,7 @@ const filteredSql = (filter: NotesFilter) => sql.join([
   ...filter.words.map(hasWordSql),
   ...(filter.title === null ? [] : [sql`${ bookTitleSql } ilike ${ containsPattern(filter.title) }`]),
   ...(filter.author === null ? [] : [sql`${ bookAuthorSql } ilike ${ containsPattern(filter.author) }`]),
+  ...(filter.tag === null ? [] : [hasTagSql(filter.tag)]),
 ], sql` and `);
 
 export type NotesFound = { items: Note[], total: number };
@@ -177,6 +188,7 @@ const createNote = async(db: Kysely<Database>, userId: string, note: NewNote): P
         printed_page_number: page.printed_page_number,
         quote:               note.quote,
         body:                note.body,
+        body_html:           note.bodyHtml,
       })
       .returning('id')
       .executeTakeFirstOrThrow();
@@ -185,7 +197,8 @@ const createNote = async(db: Kysely<Database>, userId: string, note: NewNote): P
   }
 };
 
-// Change a note's text or folder; undefined when it isn't the reader's
+// Change a note's text, title, tags or folder; undefined when it isn't the
+// reader's
 const updateNote = async(
   db: Kysely<Database>, userId: string, id: string, change: NoteChange,
 ): Promise<Made<Note> | undefined> => {
@@ -196,6 +209,9 @@ const updateNote = async(
     const result = await db.updateTable('notes')
       .set({
         ...(change.body === undefined ? {} : { body: change.body }),
+        ...(change.bodyHtml === undefined ? {} : { body_html: change.bodyHtml }),
+        ...(change.title === undefined ? {} : { title: change.title }),
+        ...(change.tags === undefined ? {} : { tags: change.tags }),
         ...(change.folderId === undefined ? {} : { folder_id: change.folderId }),
       })
       .where('id', '=', id)
@@ -270,7 +286,23 @@ const deleteFolder = async(db: Kysely<Database>, userId: string, id: string): Pr
   return result.numDeletedRows > 0n;
 };
 
-export const NoteQueries = { findFolders, findNotes, findNote, findNotesBooks };
+export type NotesTag = { tag: string, noteCount: number };
+
+// The tags of a reader's notes, by name (case aside; as first written), with
+// how many notes have each
+const findTags = async(db: Kysely<Database>, userId: string): Promise<NotesTag[]> => {
+  const rows = await sql<{ tag: string, note_count: number }>`
+    select min(t.tag) as tag, count(distinct n.id)::int as note_count
+    from notes n cross join unnest(n.tags) as t(tag)
+    where n.user_id = ${ userId }
+    group by lower(t.tag)
+    order by lower(min(t.tag))
+  `.execute(db);
+
+  return rows.rows.map((r) => ({ tag: r.tag, noteCount: r.note_count }));
+};
+
+export const NoteQueries = { findFolders, findNotes, findNote, findNotesBooks, findTags, ownsFolder };
 
 export const NoteActions = {
   createNote, updateNote, deleteNote, moveNotes, deleteNotes, createFolder, renameFolder, deleteFolder,

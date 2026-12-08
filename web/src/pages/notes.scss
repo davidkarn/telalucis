@@ -183,13 +183,22 @@ li.note-card {
         }
     }
 
-    .note-body p {
-        margin: 0 0 0.5rem;
-        white-space: pre-wrap;
+    h3.note-title {
+        margin: 0;
+        font-family: playfair display, serif;
+        font-size: 1.125rem;
+        color: var(--primary-color);
+    }
 
-        &:last-child {
-            margin-bottom: 0;
-        }
+    input.note-title-input {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 0.375rem 0.5rem;
+        border: 1px solid var(--light-accent);
+        border-radius: 4px;
+        font-family: playfair display, serif;
+        font-size: 1.0625rem;
+        color: var(--primary-color);
     }
 
     form.note-edit {

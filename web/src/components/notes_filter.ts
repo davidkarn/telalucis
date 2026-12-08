@@ -3,11 +3,14 @@
 // and text their book's title and author must have, each suggested from the
 // books the reader's notes are on. Kept in the page's URL (?q=, ?title=,
 // ?author=), written once typing stops; a note's filter icons set them too.
+// The tag the notes are shown for (?tag=, chosen on a note or in the sidebar)
+// is shown here, to remove.
 import { createElement as __ } from 'react'
+import { useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Search, X } from 'lucide-react'
+import { Search, Tag, X } from 'lucide-react'
 import { notesBooksQuery } from '../queries'
-import { hasNotesFilter } from '../core/notes'
+import { hasNotesFilter, withParam } from '../core/notes'
 import { useDebouncedSearchParam } from '../lib'
 import './notes_filter.scss'
 
@@ -18,6 +21,8 @@ export function NotesFilterBar() {
   const [q, setQ]           = useDebouncedSearchParam('q', TYPING_MS);
   const [title, setTitle]   = useDebouncedSearchParam('title', TYPING_MS);
   const [author, setAuthor] = useDebouncedSearchParam('author', TYPING_MS);
+  const [params, setParams] = useSearchParams();
+  const tag                 = params.get('tag') ?? '';
   const books               = useQuery(notesBooksQuery());
   const titles              = [...new Set(books.data?.items.map((b) => b.title) ?? [])];
   const authors             = [...new Set(books.data?.items.map((b) => b.author) ?? [])]
@@ -46,13 +51,21 @@ export function NotesFilterBar() {
       field('notes-filter-author', 'Author', author, setAuthor, 'notes-filter-authors'),
       __('datalist', {id: 'notes-filter-titles'}, titles.map((t) => __('option', {key: t, value: t}))),
       __('datalist', {id: 'notes-filter-authors'}, authors.map((a) => __('option', {key: a, value: a}))),
-      hasNotesFilter({q, title, author}) && __('button', {
+      tag.length > 0 && __('span', {className: 'notes-filter-tag'},
+        __(Tag, {size: 12, 'aria-hidden': true}), tag,
+        __('button', {
+          type: 'button', title: 'Show notes with any tags', 'aria-label': `Stop showing only notes tagged ${tag}`,
+          onClick: () => setParams((p) => withParam(p, 'tag', null)),
+        }, __(X, {size: 12})),
+      ),
+      hasNotesFilter({q, title, author, tag}) && __('button', {
         type:      'button',
         className: 'notes-filter-clear',
         onClick:   () => {
           setQ('');
           setTitle('');
           setAuthor('');
+          setParams((p) => withParam(p, 'tag', null));
         },
       }, __(X, {size: 14, 'aria-hidden': true}), 'Clear'),
     )

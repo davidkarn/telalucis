@@ -1,0 +1,127 @@
+// A note's tags, and the sidebar's list of them
+.note-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+
+    .note-tag {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 999px;
+        background: var(--light-accent);
+        color: var(--deep-purple);
+
+        button {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            border: none;
+            background: none;
+            color: inherit;
+            font-size: inherit;
+            cursor: pointer;
+        }
+
+        .note-tag-name {
+            padding: 0.125rem 0.125rem 0.125rem 0.5rem;
+
+            &:hover, &:focus-visible {
+                text-decoration: underline;
+            }
+        }
+
+        .note-tag-remove {
+            padding: 0.125rem 0.375rem 0.125rem 0.125rem;
+            opacity: 0.6;
+
+            &:hover, &:focus-visible {
+                opacity: 1;
+            }
+        }
+    }
+
+    button.note-tag-add {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.125rem;
+        padding: 0.125rem 0.375rem;
+        border: 1px dashed var(--light-accent);
+        border-radius: 999px;
+        background: none;
+        color: var(--gray-purple);
+        font-size: inherit;
+        cursor: pointer;
+
+        &:hover, &:focus-visible {
+            border-color: var(--primary-color);
+            color: var(--primary-color);
+        }
+    }
+
+    form.note-tag-form input {
+        width: 8rem;
+        padding: 0.125rem 0.5rem;
+        border: 1px solid var(--primary-color);
+        border-radius: 999px;
+        font-size: inherit;
+    }
+}
+
+.notes-tag-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-height: 0;
+
+    h2 {
+        margin: 0.5rem 0 0;
+        padding: 0 0.5rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--gray-purple);
+    }
+
+    ul {
+        margin: 0;
+        padding: 0;
+        overflow-y: auto;
+        list-style: none;
+    }
+
+    li {
+        border-radius: 4px;
+
+        a {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.3125rem 0.5rem;
+            color: var(--text);
+            font-size: 0.8125rem;
+
+            svg {
+                flex: none;
+                color: var(--gray-purple);
+            }
+        }
+
+        .notes-tag-name {
+            flex: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        &:hover {
+            background: var(--light-background);
+        }
+
+        &.current {
+            background: var(--light-accent);
+        }
+    }
+}

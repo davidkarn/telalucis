@@ -23,6 +23,8 @@ import { NoteFoldersController, NotesController } from './notes.controller.ts';
 import { LatinController } from './latin.controller';
 import { LatinService } from './latin.service';
 import { KindleImportService } from './kindle_import.service.ts';
+import { EvernoteImportService } from './evernote_import.service.ts';
+import { NoteAssetsService } from './note_assets.service.ts';
 import { JournalsService } from './journals.service';
 import { PageViewsController, PageViewsService } from './page_views.controller.ts';
 import { SearchController } from './search.controller';
@@ -42,7 +44,7 @@ import { googleAuthConfig } from '../core/user_auth';
   ],
   providers:   [
     AdminGuard, AdminService, AuthorsService, BooksService, ChatsService, CitationsService, EbooksService,
-    JournalsService, KindleImportService, LatinService, PageViewsService, SeoService, SessionSerializer,
+    EvernoteImportService, JournalsService, KindleImportService, LatinService, NoteAssetsService, PageViewsService, SeoService, SessionSerializer,
     // signing in with Google, when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set
     ...(googleAuthConfig(process.env) === undefined ? [] : [GoogleStrategy]),
   ],

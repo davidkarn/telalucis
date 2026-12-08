@@ -800,8 +800,14 @@ export type Note = {
   pageNumber: number | null,
   printedPageNumber: string,
   kindle: KindlePlace | null,
+  // '' for none
+  title: string,
   quote: string,
+  // what the reader wrote: as plain text, and as HTML (cleaned by the API; cleaned again before
+  // it's shown: core/note_html.ts)
   body: string,
+  bodyHtml: string,
+  tags: string[],
   createdAt: string,
   updatedAt: string,
 };
@@ -839,7 +845,7 @@ const requestNoContent = async (method: 'DELETE', path: string): Promise<void> =
 
 // What the notes listed are narrowed to ('' for nothing): words each must have (in its quote,
 // text, or its book's title or author), and text its book's title and author must have
-export type NotesFilter = { q: string, title: string, author: string };
+export type NotesFilter = { q: string, title: string, author: string, tag: string };
 
 // GET /notes: the notes of a folder (see NotesFolder) filtered, at most 1000, the latest first,
 // and how many there are in all
@@ -857,6 +863,39 @@ export type NotesBook = { title: string, author: string, noteCount: number };
 
 export const fetchNotesBooks = (): Promise<{ items: NotesBook[] }> => requestJson('GET', '/notes/books');
 
+// GET /notes/tags: the tags of the reader's notes, with how many notes have each
+export type NotesTag = { tag: string, noteCount: number };
+
+export const fetchNotesTags = (): Promise<{ items: NotesTag[] }> => requestJson('GET', '/notes/tags');
+
+// The EvernoteImport schema: an Evernote export being imported, and how it's gone so far
+export type EvernoteImport = {
+  id: string, fileName: string, status: 'running' | 'done' | 'failed', notes: number,
+  created: number, updated: number, unchanged: number, deleted: number, skippedFiles: number,
+  error: string | null, createdAt: string,
+};
+
+// POST /notes/evernote-import: an .enex file imported, in the background, into a folder (null:
+// one named after the file); GET /notes/evernote-imports/{id}: how it's going
+export const importEvernote = async (file: File, folderId: string | null): Promise<EvernoteImport> => {
+  const form = new FormData();
+  form.append('file', file);
+  const path = folderId === null ? '/notes/evernote-import' : `/notes/evernote-import?folder=${encodeURIComponent(folderId)}`;
+  const res  = await fetch(`/api${path}`, { method: 'POST', body: form });
+
+  if (!res.ok) {
+    const message = await res.json().then((b) => b?.message, () => undefined);
+    throw new ApiError(res.status, message ?? `Couldn't import the file: ${res.status} ${res.statusText}`);
+  }
+  else {
+    return res.json();
+  }
+};
+
+export const fetchEvernoteImport = (importId: string): Promise<EvernoteImport> => (
+  requestJson('GET', `/notes/evernote-imports/${encodeURIComponent(importId)}`)
+);
+
 // POST /notes/move and /notes/delete: some of the reader's notes moved to a folder (null: none),
 // or deleted
 export const moveNotes = (noteIds: string[], folderId: string | null): Promise<{ moved: number }> => (
@@ -871,7 +910,11 @@ export const createNote = (note: {
   bookId: string, pageNumber: number, quote: string, body: string, folderId: string | null,
 }): Promise<Note> => requestJson('POST', '/notes', note);
 
-export const updateNote = (noteId: string, change: { body?: string, folderId?: string | null }): Promise<Note> => (
+export type NoteChange = {
+  body?: string, bodyHtml?: string, title?: string, tags?: string[], folderId?: string | null,
+};
+
+export const updateNote = (noteId: string, change: NoteChange): Promise<Note> => (
   requestJson('PATCH', `/notes/${encodeURIComponent(noteId)}`, change)
 );
 

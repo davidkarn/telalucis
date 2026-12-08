@@ -1,0 +1,124 @@
+// A note's formatted text, as shown and as edited (components/rich_text_editor.ts)
+.rich-text, .rich-text-editor .ProseMirror {
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+
+    p, ul, ol, blockquote, pre, table {
+        margin: 0 0 0.5rem;
+
+        &:last-child {
+            margin-bottom: 0;
+        }
+    }
+
+    h1, h2, h3, h4, h5, h6 {
+        margin: 0.75rem 0 0.375rem;
+        font-family: playfair display, serif;
+        color: var(--primary-color);
+        line-height: 1.25;
+
+        &:first-child {
+            margin-top: 0;
+        }
+    }
+
+    h1 { font-size: 1.375rem; }
+    h2 { font-size: 1.1875rem; }
+    h3, h4, h5, h6 { font-size: 1.0625rem; }
+
+    ul, ol {
+        padding-left: 1.5rem;
+    }
+
+    ul[data-type="taskList"] {
+        padding-left: 0.25rem;
+        list-style: none;
+
+        li {
+            display: flex;
+            gap: 0.5rem;
+
+            > label {
+                flex: none;
+            }
+
+            > div {
+                flex: 1;
+            }
+        }
+    }
+
+    blockquote {
+        padding-left: 0.875rem;
+        border-left: 3px solid var(--pale-oak);
+        color: var(--text-muted);
+    }
+
+    code {
+        padding: 0 0.25rem;
+        border-radius: 3px;
+        background: var(--light-background);
+        font-size: 0.875em;
+    }
+
+    pre {
+        padding: 0.5rem 0.75rem;
+        border-radius: 4px;
+        background: var(--light-background);
+        overflow-x: auto;
+
+        code {
+            padding: 0;
+            background: none;
+        }
+    }
+
+    a {
+        color: var(--primary-color);
+        text-decoration: underline;
+    }
+
+    img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        margin: 0.25rem 0;
+        border-radius: 4px;
+    }
+
+    hr {
+        border: none;
+        border-top: 1px solid var(--light-accent);
+    }
+
+    table {
+        border-collapse: collapse;
+        width: 100%;
+
+        th, td {
+            padding: 0.25rem 0.5rem;
+            border: 1px solid var(--light-accent);
+            vertical-align: top;
+            text-align: left;
+
+            p {
+                margin: 0;
+            }
+        }
+
+        th {
+            background: var(--light-background);
+        }
+    }
+}
+
+// a task list as shown (not editing): its items marked done or not
+.rich-text ul[data-type="taskList"] li::before {
+    content: "☐";
+    flex: none;
+}
+
+.rich-text ul[data-type="taskList"] li[data-checked="true"]::before {
+    content: "☑";
+}

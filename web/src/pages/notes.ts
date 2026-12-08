@@ -12,15 +12,19 @@
 // the notes, filters (components/notes_filter.ts: words searched for, a book's
 // title and author, kept in the URL and kept from folder to folder; each
 // note's title and author have an icon filtering by them), and checking notes
-// to move or delete them together (components/notes_bulk_actions.ts).
-import { createElement as __, useState } from 'react'
+// to move or delete them together (components/notes_bulk_actions.ts). A note
+// has a title (those from Evernote; components/evernote_import.ts), its text
+// formatted (shown cleaned: components/rich_text.ts; edited in
+// components/rich_text_editor.ts) and tags (components/note_tags.ts; the
+// sidebar lists them, each showing only its notes).
+import { createElement as __, lazy, Suspense, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { match, P } from 'ts-pattern'
 import { BookOpen, Folder, FolderPlus, Inbox, Library, ListFilter, PanelLeft, Pencil, Trash2 } from 'lucide-react'
 import {
   ApiError, createNoteFolder, deleteNote, deleteNoteFolder, renameNoteFolder, updateNote,
-  type Note, type NoteFolder,
+  type Note, type NoteChange, type NoteFolder,
 } from '../api'
 import { currentUserQuery, noteFoldersQuery, notesQuery } from '../queries'
 import { loginPath } from '../core/auth'
@@ -29,6 +33,9 @@ import { notesPath, UNFILED } from '../core/research'
 import { hasNotesFilter, kindlePlace, noteBookOf, notesFilterFrom, pagePlace } from '../core/notes'
 import { Header } from '../components/header'
 import { KindleImport } from '../components/kindle_import'
+import { EvernoteImport } from '../components/evernote_import'
+import { NoteTags, TagList } from '../components/note_tags'
+import { RichText } from '../components/rich_text'
 import { NotesBulkActions } from '../components/notes_bulk_actions'
 import { NotesFilterBar } from '../components/notes_filter'
 import { LoadingSpinner } from '../components/loading_spinner'
@@ -36,6 +43,9 @@ import { ResearchTabs } from '../components/research_tabs'
 import { formatDateTime, useDocumentTitle } from '../lib'
 import './chats.scss'
 import './notes.scss'
+
+// The note editor, loaded when a note is first edited
+const RichTextEditor = lazy(() => import('../components/rich_text_editor'));
 
 export default function NotesPage() {
   const current  = useQuery(currentUserQuery());
@@ -143,6 +153,7 @@ function Notes() {
           folderId:     folder === null || folder === UNFILED ? null : folder,
           hasUnmatched: notes.data?.items.some((n) => n.kindle !== null && n.bookId === null) ?? false,
         }),
+        __(EvernoteImport, {folderId: folder === null || folder === UNFILED ? null : folder}),
         __('ul', {className: 'notes-folders'},
           __('li', {className: folder === null ? 'current' : undefined}, folderLink(null, 'All notes', Library)),
           __('li', {className: folder === UNFILED ? 'current' : undefined}, folderLink(UNFILED, 'Not in a folder', Inbox)),
@@ -170,6 +181,7 @@ function Notes() {
           )),
         ),
         folders.isError && __('p', {className: 'error'}, "Couldn't load your folders: ", folders.error.message),
+        __(TagList, {onFollow: () => setSidebarOpen(false)}),
       ),
       __('section', {className: 'chats-conversation notes-main'},
         __('div', {className: 'chats-conversation-header'},
@@ -244,13 +256,13 @@ function NoteCard({note, folders, checked, toggle}: NoteCardProps) {
   const refetch               = useRefetchNotes();
   const [, setSearchParams]   = useSearchParams();
   const book                  = noteBookOf(note);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{title: string, html: string} | null>(null);
   const page                  = note.bookId === null || note.pageNumber === null
     ? null
     : {bookId: note.bookId, pageNumber: note.pageNumber};
   const pagePath              = page === null ? null : openBooksPath([{bookId: page.bookId, pageId: page.pageNumber}]);
   const change                = useMutation({
-    mutationFn: (c: {body?: string, folderId?: string | null}) => updateNote(note.id, c),
+    mutationFn: (c: NoteChange) => updateNote(note.id, c),
     onSuccess:  async () => {
       setEditing(null);
       await refetch();
@@ -268,8 +280,11 @@ function NoteCard({note, folders, checked, toggle}: NoteCardProps) {
           'aria-label': 'Select this note',
           onChange:     toggle,
         }),
-        match(pagePath)
-          .with(P.string, (to) => __(Link, {className: 'note-book', to}, book.title.length > 0 ? book.title : note.bookId))
+        match({pagePath, title: book.title})
+          .with({pagePath: P.string}, ({pagePath: to}) => (
+            __(Link, {className: 'note-book', to}, book.title.length > 0 ? book.title : note.bookId)
+          ))
+          .with({title: ''}, () => editing === null && note.title.length > 0 && __('h3', {className: 'note-title'}, note.title))
           .otherwise(() => __('cite', {className: 'note-book', title: 'Not found in the library'}, book.title)),
         book.title.length > 0 && __(FilterBy, {
           label: `Show only notes on ${book.title}`,
@@ -281,30 +296,37 @@ function NoteCard({note, folders, checked, toggle}: NoteCardProps) {
           onClick: () => setSearchParams((p) => filteredBy(p, 'author', book.author)),
         }),
       ),
-      __('blockquote', {className: 'note-quote'},
+      editing === null && book.title.length > 0 && note.title.length > 0 && __('h3', {className: 'note-title'}, note.title),
+      note.quote.length > 0 && __('blockquote', {className: 'note-quote'},
         note.quote.split(/\n\s*\n/).map((para, i) => __('p', {key: i}, para))
       ),
       editing === null
-        ? note.body.length > 0 && __('div', {className: 'note-body'},
-          note.body.split(/\n\s*\n/).map((para, i) => __('p', {key: i}, para))
-        )
+        ? note.bodyHtml.length > 0 && __(RichText, {html: note.bodyHtml, className: 'note-body'})
         : __('form', {
           className: 'note-edit',
           onSubmit:  (e: React.FormEvent) => {
             e.preventDefault();
-            change.mutate({body: editing});
+            change.mutate({title: editing.title, bodyHtml: editing.html});
           },
         },
-          __('textarea', {
-            value: editing, rows: 4, autoFocus: true, 'aria-label': 'Your note',
-            onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setEditing(e.target.value),
+          __('input', {
+            className:    'note-title-input',
+            value:        editing.title,
+            placeholder:  'Title',
+            maxLength:    300,
+            'aria-label': 'Title',
+            onChange:     (e: React.ChangeEvent<HTMLInputElement>) => setEditing({...editing, title: e.target.value}),
           }),
+          __(Suspense, {fallback: __(LoadingSpinner, {})},
+            __(RichTextEditor, {html: editing.html, onChange: (html: string) => setEditing((e) => e === null ? e : {...e, html})}),
+          ),
           __('div', {className: 'note-edit-actions'},
             __('button', {type: 'submit', className: 'primary', disabled: change.isPending}, 'Save'),
             __('button', {type: 'button', onClick: () => setEditing(null)}, 'Cancel'),
           ),
         ),
       change.isError && __('p', {className: 'error'}, change.error.message),
+      __(NoteTags, {noteId: note.id, tags: note.tags}),
       __('div', {className: 'note-actions'},
         pagePath !== null && page !== null
           ? __(Link, {to: pagePath}, __(BookOpen, {size: 14, 'aria-hidden': true}), pagePlace({...note, ...page}))
@@ -323,7 +345,7 @@ function NoteCard({note, folders, checked, toggle}: NoteCardProps) {
         ),
         editing === null && __('button', {
           type: 'button', className: 'chats-icon-button', title: note.body.length > 0 ? 'Edit note' : 'Add a note',
-          'aria-label': 'Edit note', onClick: () => setEditing(note.body),
+          'aria-label': 'Edit note', onClick: () => setEditing({title: note.title, html: note.bodyHtml}),
         }, __(Pencil, {size: 14})),
         __('button', {
           type: 'button', className: 'chats-icon-button', title: 'Delete', 'aria-label': 'Delete note',

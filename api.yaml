@@ -1188,6 +1188,12 @@ paths:
           description: text the author of a note's book must have (case aside)
           schema:
             type: string
+        - name: tag
+          in: query
+          required: false
+          description: a tag the notes must have (case aside)
+          schema:
+            type: string
       responses:
         '200':
           content:
@@ -1404,6 +1410,118 @@ paths:
           description: no notes, or too many
         '401':
           description: not signed in
+  /notes/tags:
+    get:
+      tags:
+        - Notes
+      summary: The tags of the signed-in reader's notes, by name, with how many notes have each.
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [tag, noteCount]
+                      properties:
+                        tag:
+                          type: string
+                        noteCount:
+                          type: integer
+        '401':
+          description: not signed in
+  /notes/assets/{assetId}:
+    get:
+      tags:
+        - Notes
+      summary: >-
+        One of the reader's notes' images or files: a redirect to a link signed for a few minutes
+        (DigitalOcean Spaces), or the file itself (without Spaces set up). Sent as the type it was
+        kept as (nosniff; images inline, PDFs as downloads).
+      parameters:
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: the file
+        '302':
+          description: to the file's signed link
+        '401':
+          description: not signed in
+        '404':
+          description: no such file of theirs
+  /notes/evernote-import:
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Import an Evernote export (.enex) into the reader's notes, in the background: each note with
+        its title, text (as HTML, cleaned), tags, images and PDFs (other files left out). Importing
+        the same file again makes nothing twice: a note changed in Evernote since changes its note;
+        one whose note was deleted here isn't made again.
+      parameters:
+        - name: folder
+          in: query
+          required: false
+          description: the folder of theirs the notes go in; one named after the file when left out
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  description: the .enex file, at most 500 MB
+                  type: string
+                  format: binary
+      responses:
+        '202':
+          description: the import, begun; ask how it's going at /notes/evernote-imports/{importId}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvernoteImport'
+        '400':
+          description: no file sent
+        '401':
+          description: not signed in
+        '404':
+          description: no such folder of theirs
+        '413':
+          description: the file is too large
+  /notes/evernote-imports/{importId}:
+    get:
+      tags:
+        - Notes
+      summary: How one of the reader's Evernote imports is going, or how it ended.
+      parameters:
+        - name: importId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvernoteImport'
+        '401':
+          description: not signed in
+        '404':
+          description: no such import of theirs
   /notes/{noteId}:
     parameters:
       - name: noteId
@@ -1414,7 +1532,9 @@ paths:
     patch:
       tags:
         - Notes
-      summary: Change a note's text, its folder (null for none), or both.
+      summary: >-
+        Change a note's text (as HTML, cleaned to the tags allowed: see core/rich_text.ts; or as
+        plain text), title, tags, folder (null for none), or any of them.
       requestBody:
         required: true
         content:
@@ -1422,8 +1542,23 @@ paths:
             schema:
               type: object
               properties:
-                body:
+                bodyHtml:
+                  description: >-
+                    the text as HTML (at most 500,000 characters); anything not allowed (scripts,
+                    handlers, styles, links but to http(s) and mailto, images but the note's own) is
+                    left out
                   type: string
+                body:
+                  description: the text, plain (ignored when bodyHtml is sent)
+                  type: string
+                title:
+                  description: at most 300 characters
+                  type: string
+                tags:
+                  description: at most 30, each at most 50 characters; each kept once, case aside
+                  type: array
+                  items:
+                    type: string
                 folderId:
                   type: string
                   nullable: true
@@ -2648,8 +2783,11 @@ components:
         - pageNumber
         - printedPageNumber
         - kindle
+        - title
         - quote
         - body
+        - bodyHtml
+        - tags
         - createdAt
         - updatedAt
       properties:
@@ -2679,15 +2817,62 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/KindlePlace'
+        title:
+          description: empty for none
+          type: string
         quote:
           description: the text selected, paragraphs apart by a blank line
           type: string
         body:
+          description: what the reader wrote, as plain text
           type: string
+        bodyHtml:
+          description: >-
+            what the reader wrote, as HTML cleaned to the tags and attributes allowed (see
+            core/rich_text.ts); clean it again before showing it
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
         createdAt:
           type: string
           format: date-time
         updatedAt:
+          type: string
+          format: date-time
+    EvernoteImport:
+      description: an Evernote export being imported, and how it's gone so far
+      type: object
+      required: [id, fileName, status, notes, created, updated, unchanged, deleted, skippedFiles, error, createdAt]
+      properties:
+        id:
+          type: string
+        fileName:
+          type: string
+        status:
+          description: failed with the API stopped too (import the file again to finish it)
+          type: string
+          enum: [running, done, failed]
+        notes:
+          description: the notes read so far
+          type: integer
+        created:
+          type: integer
+        updated:
+          type: integer
+        unchanged:
+          type: integer
+        deleted:
+          description: whose notes were deleted here, not made again
+          type: integer
+        skippedFiles:
+          description: files left out (of a type not kept, or over 25 MB)
+          type: integer
+        error:
+          type: string
+          nullable: true
+        createdAt:
           type: string
           format: date-time
     KindlePlace:

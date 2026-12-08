@@ -34,6 +34,26 @@
         flex: 1 1 10rem;
     }
 
+    .notes-filter-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+        border-radius: 999px;
+        background: var(--light-accent);
+        color: var(--deep-purple);
+        font-size: 0.8125rem;
+
+        button {
+            display: inline-flex;
+            padding: 0.125rem;
+            border: none;
+            background: none;
+            color: inherit;
+            cursor: pointer;
+        }
+    }
+
     button.notes-filter-clear {
         display: inline-flex;
         align-items: center;

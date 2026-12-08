@@ -1,13 +1,23 @@
 // A signed-in reader's notes on the books of the library, and their folders
 // (see model/notes.ts): a note quotes text selected on a page, with what they
-// wrote of it, in one of their folders or none. Signed out: 401; a note or
-// folder of someone else's: 404.
+// wrote of it (formatted: core/rich_text.ts), a title and tags, in one of
+// their folders or none; their images and files (api/note_assets.service.ts);
+// and imports of Kindle clippings and Evernote exports. Signed out: 401; a
+// note, folder, file or import of someone else's: 404.
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   BadRequestException, Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param,
-  Patch, Post, Query, Req, UnauthorizedException,
+  Patch, Post, Query, Req, Res, UnauthorizedException, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Kysely } from 'kysely';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import { dispositionOf } from '../lib/asset_store.ts';
+import { EvernoteQueries } from '../model/evernote_notes.ts';
+import { EvernoteImportService } from './evernote_import.service.ts';
+import { NoteAssetsService } from './note_assets.service.ts';
+import { SignedInGuard } from './signed_in.guard.ts';
 import {
   folderNameOf, idOf, newNoteOf, noteChangeOf, noteIdsOf, notesFilterOf, notesMoveOf, notesShownOf,
 } from '../core/notes.ts';
@@ -16,6 +26,9 @@ import type { SessionUser } from '../model/users.ts';
 import { KindleImportService } from './kindle_import.service.ts';
 import { DB } from './database.module.ts';
 import type { Database } from './database.ts';
+
+// The largest Evernote export taken (its files are in it)
+const MAX_ENEX_BYTES = 500 * 1024 * 1024;
 
 // The signed-in reader's id; 401 when signed out
 const userIdOf = (req: Request): string => {
@@ -68,6 +81,8 @@ export class NotesController {
   constructor(
     @Inject(DB) private readonly db: Kysely<Database>,
     @Inject(KindleImportService) private readonly kindle: KindleImportService,
+    @Inject(EvernoteImportService) private readonly evernote: EvernoteImportService,
+    @Inject(NoteAssetsService) private readonly assets: NoteAssetsService,
   ) {}
 
   // ?folder=<id> for a folder's, ?folder=unfiled for those in none; all of them
@@ -76,7 +91,7 @@ export class NotesController {
   @Get()
   async list(
     @Req() req: Request, @Query('folder') folder: unknown, @Query('q') q: unknown,
-    @Query('title') title: unknown, @Query('author') author: unknown,
+    @Query('title') title: unknown, @Query('author') author: unknown, @Query('tag') tag: unknown,
   ) {
     const userId = userIdOf(req);
     const shown  = notesShownOf(folder);
@@ -85,7 +100,7 @@ export class NotesController {
       throw new NotFoundException('No such folder');
     }
     else {
-      return NoteQueries.findNotes(this.db, userId, shown, notesFilterOf({ q, title, author }));
+      return NoteQueries.findNotes(this.db, userId, shown, notesFilterOf({ q, title, author, tag }));
     }
   }
 
@@ -93,6 +108,79 @@ export class NotesController {
   @Get('books')
   async books(@Req() req: Request) {
     return { items: await NoteQueries.findNotesBooks(this.db, userIdOf(req)) };
+  }
+
+  // The tags of the reader's notes, with how many notes have each
+  @Get('tags')
+  async tags(@Req() req: Request) {
+    return { items: await NoteQueries.findTags(this.db, userIdOf(req)) };
+  }
+
+  // One of the reader's notes' images or files: a link to it signed for a
+  // few minutes (Spaces), or the file (see lib/asset_store.ts). Sent as what
+  // it was kept as (an image or PDF), never sniffed as anything else.
+  @Get('assets/:assetId')
+  async asset(@Req() req: Request, @Param('assetId') id: string, @Res() res: Response) {
+    const opened = await this.assets.open(userIdOf(req), idOrNotFound(id, 'file'));
+
+    if (opened === undefined) {
+      throw new NotFoundException('No such file');
+    }
+    else if ('redirect' in opened) {
+      res.set('Cache-Control', 'private, max-age=240').redirect(302, opened.redirect);
+    }
+    else {
+      res.sendFile(opened.file, {
+        headers: {
+          'Content-Type':            opened.contentType,
+          'Content-Disposition':     dispositionOf(opened.contentType, opened.fileName),
+          'X-Content-Type-Options':  'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Cache-Control':           'private, max-age=3600',
+        },
+      });
+    }
+  }
+
+  // An Evernote export (.enex), sent as the multipart form's "file", imported
+  // in the background (see api/evernote_import.service.ts) into a folder of
+  // theirs (?folder=<id>), else one named after the file; 202, with the
+  // import, to ask how it's going
+  @Post('evernote-import')
+  @HttpCode(202)
+  @UseGuards(SignedInGuard)
+  @UseInterceptors(FileInterceptor('file', {
+    dest:   path.join(tmpdir(), 'tela-lucis-evernote'),
+    limits: { fileSize: MAX_ENEX_BYTES, files: 1 },
+  }))
+  async importEvernote(
+    @Req() req: Request, @UploadedFile() file: { path: string, originalname: string } | undefined, @Query('folder') folder: unknown,
+  ) {
+    const userId   = userIdOf(req);
+    const folderId = folder === undefined || folder === '' ? null : idOrNotFound(folder, 'folder');
+
+    if (file === undefined) {
+      throw new BadRequestException('Send an .enex file as "file"');
+    }
+    else if (folderId !== null && !await NoteQueries.ownsFolder(this.db, userId, folderId)) {
+      throw new NotFoundException('No such folder');
+    }
+    else {
+      return this.evernote.start(userId, file.path, file.originalname, folderId);
+    }
+  }
+
+  // How one of the reader's Evernote imports is going, or how it ended
+  @Get('evernote-imports/:importId')
+  async evernoteImport(@Req() req: Request, @Param('importId') id: string) {
+    const found = await EvernoteQueries.findImport(this.db, userIdOf(req), idOrNotFound(id, 'import'));
+
+    if (found === undefined) {
+      throw new NotFoundException('No such import');
+    }
+    else {
+      return found;
+    }
   }
 
   // Move some of the reader's notes to a folder of theirs, or none
@@ -109,7 +197,7 @@ export class NotesController {
   @HttpCode(200)
   async deleteMany(@Req() req: Request, @Body() body: unknown) {
     const userId = userIdOf(req);
-    return { deleted: await NoteActions.deleteNotes(this.db, userId, checked(noteIdsOf(body)).noteIds) };
+    return { deleted: await this.assets.deleteNotes(userId, checked(noteIdsOf(body)).noteIds) };
   }
 
   @Post()
@@ -155,7 +243,7 @@ export class NotesController {
   @Delete(':noteId')
   @HttpCode(204)
   async delete(@Req() req: Request, @Param('noteId') id: string) {
-    if (!await NoteActions.deleteNote(this.db, userIdOf(req), idOrNotFound(id, 'note'))) {
+    if (await this.assets.deleteNotes(userIdOf(req), [idOrNotFound(id, 'note')]) === 0) {
       throw new NotFoundException('No such note');
     }
   }

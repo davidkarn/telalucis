@@ -60,16 +60,32 @@ export const kindleImportSummary = (r: {
   return `${done}${missing}.`;
 };
 
-// The filters of the notes listed, from the page's URL (?q=, ?title=, ?author=; '' for none)
-export const notesFilterFrom = (params: URLSearchParams): {q: string, title: string, author: string} => ({
+type Filter = {q: string, title: string, author: string, tag: string};
+
+// The filters of the notes listed, from the page's URL (?q=, ?title=, ?author=, ?tag=; '' for
+// none)
+export const notesFilterFrom = (params: URLSearchParams): Filter => ({
   q:      params.get('q') ?? '',
   title:  params.get('title') ?? '',
   author: params.get('author') ?? '',
+  tag:    params.get('tag') ?? '',
 });
 
-export const hasNotesFilter = (filter: {q: string, title: string, author: string}): boolean => (
-  filter.q.length > 0 || filter.title.length > 0 || filter.author.length > 0
+export const hasNotesFilter = (filter: Filter): boolean => (
+  Object.values(filter).some((v) => v.length > 0)
 );
+
+// The page's search params with one changed (null: left out)
+export const withParam = (params: URLSearchParams, key: string, value: string | null): URLSearchParams => {
+  const after = new URLSearchParams(params);
+  if (value === null) {
+    after.delete(key);
+  }
+  else {
+    after.set(key, value);
+  }
+  return after;
+};
 
 // A note's book's title and author, as filtered by: a note on no book has the Kindle's
 export const noteBookOf = (note: {

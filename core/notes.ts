@@ -1,9 +1,12 @@
 // Readers' notes on the books of the library (see model/notes.ts and
 // migrations/0049_create_notes.ts): what's sent to make or change a note or a
-// folder, read and checked. Pure functions.
+// folder, read and checked. A note's text is HTML, cleaned (core/rich_text.ts),
+// with its plain text kept beside it. Pure functions.
+import { cleanHtml, htmlText, MAX_HTML_LENGTH, textHtml } from './rich_text.ts';
 
 export const MAX_QUOTE_LENGTH = 10_000;
-export const MAX_NOTE_LENGTH = 20_000;
+export const MAX_NOTE_LENGTH = 100_000;
+export const MAX_TITLE_LENGTH = 300;
 export const MAX_FOLDER_NAME_LENGTH = 100;
 
 // The NoteFolder and Note schemas in api.yaml
@@ -29,8 +32,13 @@ export type Note = {
   printedPageNumber: string,
   // null for a note made in the app
   kindle: KindlePlace | null,
+  // '' for none
+  title: string,
   quote: string,
+  // what the reader wrote: its plain text, and as HTML (cleaned)
   body: string,
+  bodyHtml: string,
+  tags: string[],
   createdAt: string,
   updatedAt: string,
 };
@@ -78,7 +86,8 @@ const bodyOf = (raw: unknown): Checked<{ body: string }> => {
 };
 
 export type NewNote = {
-  bookId: string, pageNumber: number, quote: string, body: string, folderId: string | null,
+  bookId: string, pageNumber: number, quote: string, body: string, bodyHtml: string,
+  folderId: string | null,
 };
 
 // A note to make, as sent: the page it quotes (a book's id and a page's
@@ -110,32 +119,89 @@ export const newNoteOf = (raw: unknown): Checked<NewNote> => {
     return folder;
   }
   else {
-    return { bookId: b['bookId'], pageNumber, quote, body: body.body, folderId: folder.folderId };
+    return {
+      bookId:   b['bookId'],
+      pageNumber,
+      quote,
+      body:     body.body,
+      bodyHtml: textHtml(body.body),
+      folderId: folder.folderId,
+    };
   }
 };
 
-export type NoteChange = { body?: string, folderId?: string | null };
+export type NoteChange = {
+  // its text, plain and as HTML (always both)
+  body?: string,
+  bodyHtml?: string,
+  title?: string,
+  tags?: string[],
+  folderId?: string | null,
+};
 
-// A change to a note, as sent: its text, its folder (null for none), or both
-export const noteChangeOf = (raw: unknown): Checked<NoteChange> => {
-  const b      = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const body   = 'body' in b ? bodyOf(b['body']) : undefined;
-  const folder = 'folderId' in b ? folderOf(b['folderId']) : undefined;
+// What a note's text is changed to: from HTML (bodyHtml, cleaned), or plain
+// text (body)
+const textOf = (b: Record<string, unknown>): Checked<{ body: string, bodyHtml: string }> | undefined => {
+  const raw = b['bodyHtml'];
 
-  if (body === undefined && folder === undefined) {
-    return { error: 'Nothing to change' };
+  if ('bodyHtml' in b && (typeof raw !== 'string' || raw.length > MAX_HTML_LENGTH)) {
+    return { error: typeof raw === 'string' ? 'The note is too long' : 'A note must be text' };
   }
-  else if (body !== undefined && 'error' in body) {
-    return body;
+  else if (typeof raw === 'string') {
+    const bodyHtml = cleanHtml(raw);
+    const body     = htmlText(bodyHtml);
+    return body.length > MAX_NOTE_LENGTH
+      ? { error: `A note can be at most ${ MAX_NOTE_LENGTH } characters` }
+      : { body, bodyHtml };
   }
-  else if (folder !== undefined && 'error' in folder) {
-    return folder;
+  else if ('body' in b) {
+    const body = bodyOf(b['body']);
+    return 'error' in body ? body : { body: body.body, bodyHtml: textHtml(body.body) };
   }
   else {
-    return {
-      ...(body === undefined ? {} : { body: body.body }),
-      ...(folder === undefined ? {} : { folderId: folder.folderId }),
-    };
+    return undefined;
+  }
+};
+
+const titleOf = (raw: unknown): Checked<{ title: string }> => {
+  const title = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+
+  if (typeof raw !== 'string') {
+    return { error: 'A title must be text' };
+  }
+  else if (title.length > MAX_TITLE_LENGTH) {
+    return { error: `A title can be at most ${ MAX_TITLE_LENGTH } characters` };
+  }
+  else {
+    return { title };
+  }
+};
+
+const tagsOf = (raw: unknown): Checked<{ tags: string[] }> => (
+  Array.isArray(raw) && raw.every((t) => typeof t === 'string')
+    ? { tags: cleanTags(raw) }
+    : { error: 'Tags must be a list of text' }
+);
+
+// A change to a note, as sent: its text (bodyHtml, or plain body), title,
+// tags, folder (null for none), or any of them
+export const noteChangeOf = (raw: unknown): Checked<NoteChange> => {
+  const b       = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const text    = textOf(b);
+  const title   = 'title' in b ? titleOf(b['title']) : undefined;
+  const tags    = 'tags' in b ? tagsOf(b['tags']) : undefined;
+  const folder  = 'folderId' in b ? folderOf(b['folderId']) : undefined;
+  const checked = [text, title, tags, folder].filter((c) => c !== undefined);
+  const error   = checked.find((c) => 'error' in c);
+
+  if (checked.length === 0) {
+    return { error: 'Nothing to change' };
+  }
+  else if (error !== undefined && 'error' in error) {
+    return error;
+  }
+  else {
+    return Object.assign({}, ...checked) as NoteChange;
   }
 };
 
@@ -195,19 +261,26 @@ export const MAX_NOTES_CHANGED = 1000;
 // those of a book whose title, and whose author, has this text in it (null:
 // any). A note on no book (a Kindle clipping's not found) has the title and
 // author the Kindle gives.
-export type NotesFilter = { words: string[], title: string | null, author: string | null };
+export type NotesFilter = {
+  words: string[], title: string | null, author: string | null,
+  // a tag the notes have (as it's written, case aside); null: any
+  tag: string | null,
+};
 
 const filterText = (raw: unknown): string | null => {
   const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, MAX_FILTER_LENGTH) : '';
   return text.length > 0 ? text : null;
 };
 
-// A filter of notes, as asked for: ?q=<words>&title=<text>&author=<text>,
+// A filter of notes, as asked for: ?q=<words>&title=<text>&author=<text>&tag=<tag>,
 // each left out for none
-export const notesFilterOf = (query: { q?: unknown, title?: unknown, author?: unknown }): NotesFilter => ({
+export const notesFilterOf = (query: {
+  q?: unknown, title?: unknown, author?: unknown, tag?: unknown,
+}): NotesFilter => ({
   words:  [...new Set((filterText(query.q) ?? '').split(' ').filter((w) => w.length > 0))],
   title:  filterText(query.title),
   author: filterText(query.author),
+  tag:    filterText(query.tag),
 });
 
 // SQL's ILIKE pattern for text found anywhere, its own % and _ taken as they are
@@ -248,4 +321,23 @@ export const notesMoveOf = (raw: unknown): Checked<{ noteIds: string[], folderId
   else {
     return { noteIds: ids.noteIds, folderId: folder.folderId };
   }
+};
+
+// A note's tags, as kept: on one line, at most MAX_TAGS, each once (in any
+// case: the first kept), none longer than MAX_TAG_LENGTH
+export const MAX_TAGS = 30;
+export const MAX_TAG_LENGTH = 50;
+
+export const cleanTags = (tags: string[]): string[] => {
+  const seen = new Set<string>();
+
+  return tags
+    .map((t) => t.replace(/\s+/g, ' ').trim().slice(0, MAX_TAG_LENGTH))
+    .filter((t) => {
+      const key = t.toLowerCase();
+      const ok  = t.length > 0 && !seen.has(key);
+      seen.add(key);
+      return ok;
+    })
+    .slice(0, MAX_TAGS);
 };

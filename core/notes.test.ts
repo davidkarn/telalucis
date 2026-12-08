@@ -1,13 +1,13 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  containsPattern, folderNameOf, newNoteOf, noteChangeOf, noteIdsOf, notesFilterOf, notesMoveOf, notesShownOf,
+  cleanTags, containsPattern, folderNameOf, newNoteOf, noteChangeOf, noteIdsOf, notesFilterOf, notesMoveOf, notesShownOf,
   plainQuote,
 } from './notes.ts';
 
 describe('newNoteOf', () => {
   it('reads a note, its quote made plain', () => {
     expect(newNoteOf({ bookId: 'summa', pageNumber: 12, quote: 'Ad primum\n  ergo\n\n dicendum', body: ' Mine ' }))
-      .toEqual({ bookId: 'summa', pageNumber: 12, quote: 'Ad primum ergo\n\ndicendum', body: 'Mine', folderId: null });
+      .toEqual({ bookId: 'summa', pageNumber: 12, quote: 'Ad primum ergo\n\ndicendum', body: 'Mine', bodyHtml: '<p>Mine</p>', folderId: null });
   });
 
   it('keeps its folder', () => {
@@ -24,7 +24,7 @@ describe('newNoteOf', () => {
 
 describe('noteChangeOf', () => {
   it('reads a change of text or folder', () => {
-    expect(noteChangeOf({ body: ' new ' })).toEqual({ body: 'new' });
+    expect(noteChangeOf({ body: ' new ' })).toEqual({ body: 'new', bodyHtml: '<p>new</p>' });
     expect(noteChangeOf({ folderId: null })).toEqual({ folderId: null });
     expect(noteChangeOf({})).toEqual({ error: 'Nothing to change' });
   });
@@ -55,12 +55,13 @@ describe('plainQuote', () => {
 describe('notesFilterOf', () => {
   it('reads the words searched for, and the title and author, made plain', () => {
     expect(notesFilterOf({ q: '  grace  Aquinas grace ', title: ' Summa ', author: '' }))
-      .toEqual({ words: ['grace', 'Aquinas'], title: 'Summa', author: null });
+      .toEqual({ words: ['grace', 'Aquinas'], title: 'Summa', author: null, tag: null });
   });
 
   it('takes nothing asked for as no filter', () => {
-    expect(notesFilterOf({})).toEqual({ words: [], title: null, author: null });
-    expect(notesFilterOf({ q: ['a'], title: 3 })).toEqual({ words: [], title: null, author: null });
+    expect(notesFilterOf({})).toEqual({ words: [], title: null, author: null, tag: null });
+    expect(notesFilterOf({ q: ['a'], title: 3 })).toEqual({ words: [], title: null, author: null, tag: null });
+    expect(notesFilterOf({ tag: ' grace ' })).toMatchObject({ tag: 'grace' });
   });
 });
 
@@ -87,5 +88,34 @@ describe('noteIdsOf and notesMoveOf', () => {
     expect(notesMoveOf({ noteIds: ['1'], folderId: '7' })).toEqual({ noteIds: ['1'], folderId: '7' });
     expect(notesMoveOf({ noteIds: ['1'], folderId: null })).toEqual({ noteIds: ['1'], folderId: null });
     expect(notesMoveOf({ noteIds: ['1'] })).toEqual({ error: 'Choose a folder' });
+  });
+});
+
+describe('noteChangeOf with formatted text, titles and tags', () => {
+  it('cleans the HTML sent, and keeps its plain text', () => {
+    expect(noteChangeOf({ bodyHtml: '<p onclick="x()">a <b>b</b><script>c()</script></p>' }))
+      .toEqual({ bodyHtml: '<p>a <strong>b</strong></p>', body: 'a b' });
+  });
+
+  it('makes plain text sent HTML, escaped', () => {
+    expect(noteChangeOf({ body: '<i>x</i>' })).toEqual({ body: '<i>x</i>', bodyHtml: '<p>&lt;i&gt;x&lt;/i&gt;</p>' });
+  });
+
+  it('reads a title and tags', () => {
+    expect(noteChangeOf({ title: '  On  grace ', tags: [' Grace', 'grace', 'nature ', ''] }))
+      .toEqual({ title: 'On grace', tags: ['Grace', 'nature'] });
+  });
+
+  it('refuses what isn\'t text', () => {
+    expect(noteChangeOf({ bodyHtml: 3 })).toEqual({ error: 'A note must be text' });
+    expect(noteChangeOf({ tags: 'x' })).toEqual({ error: 'Tags must be a list of text' });
+    expect(noteChangeOf({ title: null })).toEqual({ error: 'A title must be text' });
+  });
+});
+
+describe('cleanTags', () => {
+  it('keeps each tag once, at most 30', () => {
+    expect(cleanTags(Array.from({ length: 40 }, (_, i) => `t${ i }`))).toHaveLength(30);
+    expect(cleanTags(['a  b', 'A B'])).toEqual(['a b']);
   });
 });

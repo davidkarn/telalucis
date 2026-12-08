@@ -5,7 +5,7 @@ import {
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
   fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
-  fetchConversations, fetchConversation, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
+  fetchConversations, fetchConversation, fetchEvernoteImport, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchNotesTags, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
   type NotesFilter, type NotesFolder,
 } from './api'
 
@@ -264,6 +264,20 @@ export const notesQuery = (folder: NotesFolder, filter: NotesFilter) => queryOpt
   queryKey:  ['notes', 'list', folder, filter],
   queryFn:   () => fetchNotes(folder, filter),
   staleTime: 0,
+});
+
+// The tags of the reader's notes, with how many notes have each
+export const notesTagsQuery = () => queryOptions({
+  queryKey:  ['notes', 'tags'],
+  queryFn:   fetchNotesTags,
+  staleTime: 0,
+});
+
+// How an Evernote import is going: asked again each second while it runs
+export const evernoteImportQuery = (importId: string) => queryOptions({
+  queryKey:        ['notes', 'evernote-import', importId],
+  queryFn:         () => fetchEvernoteImport(importId),
+  refetchInterval: (q) => (q.state.data?.status === 'running' ? 1000 : false),
 });
 
 // The books the reader's notes are on, for the filters' suggestions

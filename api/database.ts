@@ -340,8 +340,51 @@ export interface NotesTable {
   printed_page_number: Generated<string>,
   quote: string,
   body: Generated<string>,
+  title: Generated<string>,
+  body_html: Generated<string>,   // cleaned (core/rich_text.ts)
+  tags: Generated<string[]>,
   created_at: Generated<Date>,
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
+// Notes' images and files, and the Evernote notes imported and their imports
+// (see migrations/0053_rich_notes.ts)
+export interface NoteAssetsTable {
+  id: Generated<string>,          // bigserial
+  user_id: string,
+  note_id: string,
+  storage_key: string,
+  content_type: string,
+  size: number,
+  file_name: Generated<string>,
+  created_at: Generated<Date>,
+}
+
+export interface EvernoteNotesTable {
+  id: Generated<string>,          // bigserial
+  user_id: string,
+  key: string,
+  version: string,
+  note_id: string | null,         // null once the reader deleted its note
+  created_at: Generated<Date>,
+  updated_at: Generated<Date>,
+}
+
+export interface EvernoteImportsTable {
+  id: Generated<string>,          // bigserial
+  user_id: string,
+  folder_id: string | null,
+  file_name: string,
+  status: Generated<string>,      // 'running' | 'done' | 'failed'
+  notes: Generated<number>,
+  created: Generated<number>,
+  updated: Generated<number>,
+  unchanged: Generated<number>,
+  deleted: Generated<number>,
+  skipped_files: Generated<number>,
+  error: string | null,
+  created_at: Generated<Date>,
+  updated_at: Generated<Date>,
 }
 
 // A reader's Kindle clippings, each kept as a note (see
@@ -533,6 +576,9 @@ export interface Database {
   note_folders: NoteFoldersTable,
   notes: NotesTable,
   kindle_clippings: KindleClippingsTable,
+  note_assets: NoteAssetsTable,
+  evernote_notes: EvernoteNotesTable,
+  evernote_imports: EvernoteImportsTable,
   books: BooksTable,
   pages: PagesTable,
   page_blocks: PageBlocksTable,
