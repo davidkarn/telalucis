@@ -1,0 +1,52 @@
+// Checking the notes listed, and moving or deleting those checked
+.notes-bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    min-height: 2rem;
+    padding: 0.625rem 1.5rem 0;
+    font-size: 0.8125rem;
+
+    label.notes-check-all {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        color: var(--gray-purple);
+        cursor: pointer;
+    }
+
+    select {
+        max-width: 12rem;
+        padding: 0.1875rem 0.375rem;
+        border: 1px solid var(--light-accent);
+        border-radius: 4px;
+        background: white;
+        color: var(--text);
+        font-size: 0.8125rem;
+    }
+
+    button.notes-delete-checked {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.1875rem 0.625rem;
+        border: 1px solid var(--accent-color);
+        border-radius: 4px;
+        background: white;
+        color: var(--accent-color);
+        font-size: 0.8125rem;
+        cursor: pointer;
+
+        &:hover, &:focus-visible {
+            background: var(--accent-color);
+            color: white;
+        }
+    }
+}
+
+@media (max-width: 720px) {
+    .notes-bulk-actions {
+        padding: 0.625rem 1rem 0;
+    }
+}

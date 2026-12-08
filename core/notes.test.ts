@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { folderNameOf, newNoteOf, noteChangeOf, notesShownOf, plainQuote } from './notes.ts';
+import { describe, expect, it } from '@jest/globals';
+import {
+  containsPattern, folderNameOf, newNoteOf, noteChangeOf, noteIdsOf, notesFilterOf, notesMoveOf, notesShownOf,
+  plainQuote,
+} from './notes.ts';
 
 describe('newNoteOf', () => {
   it('reads a note, its quote made plain', () => {
@@ -46,5 +49,43 @@ describe('notesShownOf', () => {
 describe('plainQuote', () => {
   it('drops empty paragraphs', () => {
     expect(plainQuote('\n\na\n\n\n\nb\n')).toBe('a\n\nb');
+  });
+});
+
+describe('notesFilterOf', () => {
+  it('reads the words searched for, and the title and author, made plain', () => {
+    expect(notesFilterOf({ q: '  grace  Aquinas grace ', title: ' Summa ', author: '' }))
+      .toEqual({ words: ['grace', 'Aquinas'], title: 'Summa', author: null });
+  });
+
+  it('takes nothing asked for as no filter', () => {
+    expect(notesFilterOf({})).toEqual({ words: [], title: null, author: null });
+    expect(notesFilterOf({ q: ['a'], title: 3 })).toEqual({ words: [], title: null, author: null });
+  });
+});
+
+describe('containsPattern', () => {
+  it('finds text anywhere, its own % and _ as they are', () => {
+    expect(containsPattern('100%_a\\b')).toBe('%100\\%\\_a\\\\b%');
+  });
+});
+
+describe('noteIdsOf and notesMoveOf', () => {
+  it('reads the notes chosen, once each', () => {
+    expect(noteIdsOf({ noteIds: ['3', 4, '3'] })).toEqual({ noteIds: ['3', '4'] });
+  });
+
+  it('refuses none, too many, or one that isn\'t an id', () => {
+    expect(noteIdsOf({ noteIds: [] })).toEqual({ error: 'Choose some notes first' });
+    expect(noteIdsOf({})).toEqual({ error: 'Choose some notes first' });
+    expect(noteIdsOf({ noteIds: Array.from({ length: 1001 }, (_, i) => i + 1) }))
+      .toEqual({ error: 'At most 1000 notes can be changed at once' });
+    expect(noteIdsOf({ noteIds: ['x'] })).toEqual({ error: 'No such note' });
+  });
+
+  it('reads the folder notes are moved to, null for none', () => {
+    expect(notesMoveOf({ noteIds: ['1'], folderId: '7' })).toEqual({ noteIds: ['1'], folderId: '7' });
+    expect(notesMoveOf({ noteIds: ['1'], folderId: null })).toEqual({ noteIds: ['1'], folderId: null });
+    expect(notesMoveOf({ noteIds: ['1'] })).toEqual({ error: 'Choose a folder' });
   });
 });

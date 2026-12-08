@@ -1,0 +1,60 @@
+// The notes page's filters (see pages/notes.ts): words searched for in the
+// notes (their quotes, what was written, their books' titles and authors),
+// and text their book's title and author must have, each suggested from the
+// books the reader's notes are on. Kept in the page's URL (?q=, ?title=,
+// ?author=), written once typing stops; a note's filter icons set them too.
+import { createElement as __ } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Search, X } from 'lucide-react'
+import { notesBooksQuery } from '../queries'
+import { hasNotesFilter } from '../core/notes'
+import { useDebouncedSearchParam } from '../lib'
+import './notes_filter.scss'
+
+// How long typing must stop for before the notes are filtered
+const TYPING_MS = 300;
+
+export function NotesFilterBar() {
+  const [q, setQ]           = useDebouncedSearchParam('q', TYPING_MS);
+  const [title, setTitle]   = useDebouncedSearchParam('title', TYPING_MS);
+  const [author, setAuthor] = useDebouncedSearchParam('author', TYPING_MS);
+  const books               = useQuery(notesBooksQuery());
+  const titles              = [...new Set(books.data?.items.map((b) => b.title) ?? [])];
+  const authors             = [...new Set(books.data?.items.map((b) => b.author) ?? [])]
+    .filter((a) => a.length > 0)
+    .sort((a, b) => a.localeCompare(b));
+
+  const field = (
+    className: string, label: string, value: string, set: (v: string) => void, list?: string,
+  ) => (
+    __('input', {
+      className, value, list,
+      type:          'search',
+      placeholder:   label,
+      'aria-label':  label,
+      onChange:      (e: React.ChangeEvent<HTMLInputElement>) => set(e.target.value),
+    })
+  );
+
+  return (
+    __('div', {className: 'notes-filter'},
+      __('label', {className: 'notes-filter-search'},
+        __(Search, {size: 15, 'aria-hidden': true}),
+        field('notes-filter-q', 'Search notes', q, setQ),
+      ),
+      field('notes-filter-title', 'Book title', title, setTitle, 'notes-filter-titles'),
+      field('notes-filter-author', 'Author', author, setAuthor, 'notes-filter-authors'),
+      __('datalist', {id: 'notes-filter-titles'}, titles.map((t) => __('option', {key: t, value: t}))),
+      __('datalist', {id: 'notes-filter-authors'}, authors.map((a) => __('option', {key: a, value: a}))),
+      hasNotesFilter({q, title, author}) && __('button', {
+        type:      'button',
+        className: 'notes-filter-clear',
+        onClick:   () => {
+          setQ('');
+          setTitle('');
+          setAuthor('');
+        },
+      }, __(X, {size: 14, 'aria-hidden': true}), 'Clear'),
+    )
+  );
+}

@@ -8,12 +8,16 @@
 // be changed, moved to another folder, or deleted. Notes are made on a book's
 // page, by selecting its text (see components/note_selection.ts), or from a
 // Kindle's clippings (components/kindle_import.ts): those not found in a book
-// held show the book as the Kindle names it, and where they are on it.
+// held show the book as the Kindle names it, and where they are on it. Above
+// the notes, filters (components/notes_filter.ts: words searched for, a book's
+// title and author, kept in the URL and kept from folder to folder; each
+// note's title and author have an icon filtering by them), and checking notes
+// to move or delete them together (components/notes_bulk_actions.ts).
 import { createElement as __, useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { match, P } from 'ts-pattern'
-import { BookOpen, Folder, FolderPlus, Inbox, Library, PanelLeft, Pencil, Trash2 } from 'lucide-react'
+import { BookOpen, Folder, FolderPlus, Inbox, Library, ListFilter, PanelLeft, Pencil, Trash2 } from 'lucide-react'
 import {
   ApiError, createNoteFolder, deleteNote, deleteNoteFolder, renameNoteFolder, updateNote,
   type Note, type NoteFolder,
@@ -22,9 +26,11 @@ import { currentUserQuery, noteFoldersQuery, notesQuery } from '../queries'
 import { loginPath } from '../core/auth'
 import { openBooksPath } from '../core/open_books'
 import { notesPath, UNFILED } from '../core/research'
-import { kindlePlace, pagePlace } from '../core/notes'
+import { hasNotesFilter, kindlePlace, noteBookOf, notesFilterFrom, pagePlace } from '../core/notes'
 import { Header } from '../components/header'
 import { KindleImport } from '../components/kindle_import'
+import { NotesBulkActions } from '../components/notes_bulk_actions'
+import { NotesFilterBar } from '../components/notes_filter'
 import { LoadingSpinner } from '../components/loading_spinner'
 import { ResearchTabs } from '../components/research_tabs'
 import { formatDateTime, useDocumentTitle } from '../lib'
@@ -58,10 +64,22 @@ const useRefetchNotes = () => {
 function Notes() {
   const folder                        = useParams()['folder'] ?? null;
   const navigate                      = useNavigate();
+  const location                      = useLocation();
+  const [searchParams]                = useSearchParams();
+  const filter                        = notesFilterFrom(searchParams);
   const folders                       = useQuery(noteFoldersQuery());
-  const notes                         = useQuery(notesQuery(folder));
+  const notes                         = useQuery({...notesQuery(folder, filter), placeholderData: keepPreviousData});
   const refetch                       = useRefetchNotes();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [checked, setChecked]         = useState<ReadonlySet<string>>(new Set());
+
+  // only the notes shown can be checked: those checked, then hidden by a
+  // filter or another folder, are left alone
+  const shownIds   = notes.data?.items.map((n) => n.id) ?? [];
+  const checkedIds = shownIds.filter((id) => checked.has(id));
+  const toggle     = (id: string) => setChecked(checked.has(id)
+    ? new Set([...checked].filter((c) => c !== id))
+    : new Set([...checked, id]));
 
   const shownFolder = folders.data?.items.find((f) => f.id === folder);
   const title       = match(folder)
@@ -99,7 +117,7 @@ function Notes() {
   };
 
   const folderLink = (to: string | null, label: string, icon: typeof Folder, count?: number) => (
-    __(Link, {to: notesPath(to), title: label, onClick: () => setSidebarOpen(false)},
+    __(Link, {to: {pathname: notesPath(to), search: location.search}, title: label, onClick: () => setSidebarOpen(false)},
       __(icon, {size: 15, 'aria-hidden': true}),
       __('span', {className: 'notes-folder-name'}, label),
       count !== undefined && __('span', {className: 'notes-folder-count'}, count),
@@ -161,18 +179,48 @@ function Notes() {
           }, __(PanelLeft, {size: 18})),
           __('h1', {}, title),
         ),
+        __(NotesFilterBar, {}),
+        notes.data !== undefined && __(NotesBulkActions, {
+          shownIds, checkedIds,
+          onCheck: (ids: string[]) => setChecked(new Set(ids)),
+          total:   notes.data.total,
+          folders: folders.data?.items ?? [],
+        }),
         match(notes)
           .with({status: 'pending'}, () => __(LoadingSpinner, {}))
           .with({status: 'error'}, (n) => __('p', {className: 'error chats-notice'},
             n.error instanceof ApiError && n.error.status === 404 ? 'There is no such folder.' : n.error.message))
-          .otherwise((n) => __(NoteList, {notes: n.data.items, folders: folders.data?.items ?? []}))
+          .otherwise((n) => __(NoteList, {
+            notes:    n.data.items,
+            folders:  folders.data?.items ?? [],
+            filtered: hasNotesFilter(filter),
+            checked,
+            toggle,
+          }))
       ),
     )
   );
 }
 
-function NoteList({notes, folders}: {notes: Note[], folders: NoteFolder[]}) {
-  if (notes.length === 0) {
+type NoteListProps = {
+  notes: Note[],
+  folders: NoteFolder[],
+  // whether the notes are filtered
+  filtered: boolean,
+  checked: ReadonlySet<string>,
+  toggle: (noteId: string) => void,
+};
+
+function NoteList({notes, folders, filtered, checked, toggle}: NoteListProps) {
+  if (notes.length === 0 && filtered) {
+    return (
+      __('div', {className: 'notes-list notes-empty'},
+        __('h2', {}, 'No notes match'),
+        __('p', {className: 'muted'}, 'No notes here have what you searched for. Clear the filters to see them all.'),
+      )
+    );
+  }
+  else if (notes.length === 0) {
     return (
       __('div', {className: 'notes-list notes-empty'},
         __('h2', {}, 'No notes here yet'),
@@ -184,12 +232,18 @@ function NoteList({notes, folders}: {notes: Note[], folders: NoteFolder[]}) {
     );
   }
   else {
-    return __('ol', {className: 'notes-list'}, notes.map((n) => __(NoteCard, {key: n.id, note: n, folders})));
+    return __('ol', {className: 'notes-list'}, notes.map((n) => (
+      __(NoteCard, {key: n.id, note: n, folders, checked: checked.has(n.id), toggle: () => toggle(n.id)})
+    )));
   }
 }
 
-function NoteCard({note, folders}: {note: Note, folders: NoteFolder[]}) {
+type NoteCardProps = {note: Note, folders: NoteFolder[], checked: boolean, toggle: () => void};
+
+function NoteCard({note, folders, checked, toggle}: NoteCardProps) {
   const refetch               = useRefetchNotes();
+  const [, setSearchParams]   = useSearchParams();
+  const book                  = noteBookOf(note);
   const [editing, setEditing] = useState<string | null>(null);
   const page                  = note.bookId === null || note.pageNumber === null
     ? null
@@ -205,17 +259,28 @@ function NoteCard({note, folders}: {note: Note, folders: NoteFolder[]}) {
   const remove                = useMutation({mutationFn: () => deleteNote(note.id), onSuccess: refetch});
 
   return (
-    __('li', {className: 'note-card'},
-      match({pagePath, kindle: note.kindle})
-        .with({pagePath: P.string}, ({pagePath: to}) => __('div', {className: 'note-source'},
-          __(Link, {className: 'note-book', to}, note.bookTitle.length > 0 ? note.bookTitle : note.bookId),
-          note.bookAuthor.length > 0 && __('span', {className: 'muted'}, note.bookAuthor),
-        ))
-        .with({kindle: P.nonNullable}, ({kindle}) => __('div', {className: 'note-source', title: 'Not found in the library'},
-          __('cite', {className: 'note-book'}, kindle.title),
-          kindle.author.length > 0 && __('span', {className: 'muted'}, kindle.author),
-        ))
-        .otherwise(() => null),
+    __('li', {className: 'note-card' + (checked ? ' checked' : '')},
+      __('div', {className: 'note-source'},
+        __('input', {
+          type:         'checkbox',
+          className:    'note-check',
+          checked,
+          'aria-label': 'Select this note',
+          onChange:     toggle,
+        }),
+        match(pagePath)
+          .with(P.string, (to) => __(Link, {className: 'note-book', to}, book.title.length > 0 ? book.title : note.bookId))
+          .otherwise(() => __('cite', {className: 'note-book', title: 'Not found in the library'}, book.title)),
+        book.title.length > 0 && __(FilterBy, {
+          label: `Show only notes on ${book.title}`,
+          onClick: () => setSearchParams((p) => filteredBy(p, 'title', book.title)),
+        }),
+        book.author.length > 0 && __('span', {className: 'muted'}, book.author),
+        book.author.length > 0 && __(FilterBy, {
+          label: `Show only notes on books by ${book.author}`,
+          onClick: () => setSearchParams((p) => filteredBy(p, 'author', book.author)),
+        }),
+      ),
       __('blockquote', {className: 'note-quote'},
         note.quote.split(/\n\s*\n/).map((para, i) => __('p', {key: i}, para))
       ),
@@ -270,6 +335,21 @@ function NoteCard({note, folders}: {note: Note, folders: NoteFolder[]}) {
           },
         }, __(Trash2, {size: 14})),
       ),
+    )
+  );
+}
+
+// The page's search params with a filter set to one value
+const filteredBy = (params: URLSearchParams, key: 'title' | 'author', value: string): URLSearchParams => {
+  const after = new URLSearchParams(params);
+  after.set(key, value);
+  return after;
+};
+
+function FilterBy({label, onClick}: {label: string, onClick: () => void}) {
+  return (
+    __('button', {type: 'button', className: 'chats-icon-button note-filter-by', title: label, 'aria-label': label, onClick},
+      __(ListFilter, {size: 13, 'aria-hidden': true}),
     )
   );
 }

@@ -837,8 +837,34 @@ const requestNoContent = async (method: 'DELETE', path: string): Promise<void> =
   }
 };
 
-export const fetchNotes = (folder: NotesFolder): Promise<{ items: Note[] }> => (
-  requestJson('GET', folder === null ? '/notes' : `/notes?folder=${encodeURIComponent(folder)}`)
+// What the notes listed are narrowed to ('' for nothing): words each must have (in its quote,
+// text, or its book's title or author), and text its book's title and author must have
+export type NotesFilter = { q: string, title: string, author: string };
+
+// GET /notes: the notes of a folder (see NotesFolder) filtered, at most 1000, the latest first,
+// and how many there are in all
+export const fetchNotes = (folder: NotesFolder, filter: NotesFilter): Promise<{ items: Note[], total: number }> => {
+  const params = new URLSearchParams([
+    ...(folder === null ? [] : [['folder', folder]]),
+    ...Object.entries(filter).filter(([, v]) => v.length > 0),
+  ]);
+  const query  = params.size > 0 ? `?${params}` : '';
+  return requestJson('GET', `/notes${query}`);
+};
+
+// GET /notes/books: the books the reader's notes are on (a note on no book: the Kindle's)
+export type NotesBook = { title: string, author: string, noteCount: number };
+
+export const fetchNotesBooks = (): Promise<{ items: NotesBook[] }> => requestJson('GET', '/notes/books');
+
+// POST /notes/move and /notes/delete: some of the reader's notes moved to a folder (null: none),
+// or deleted
+export const moveNotes = (noteIds: string[], folderId: string | null): Promise<{ moved: number }> => (
+  requestJson('POST', '/notes/move', { noteIds, folderId })
+);
+
+export const deleteNotes = (noteIds: string[]): Promise<{ deleted: number }> => (
+  requestJson('POST', '/notes/delete', { noteIds })
 );
 
 export const createNote = (note: {

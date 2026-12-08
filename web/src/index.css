@@ -30,7 +30,8 @@
   font: 16px;
   line-height: 1.4;
   font-family: playfair display, serif;
-  color-scheme: light dark;
+  /* light only: the app has no dark colors, so inputs and scrollbars stay light too */
+  color-scheme: light;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;

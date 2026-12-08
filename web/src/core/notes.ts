@@ -59,3 +59,24 @@ export const kindleImportSummary = (r: {
 
   return `${done}${missing}.`;
 };
+
+// The filters of the notes listed, from the page's URL (?q=, ?title=, ?author=; '' for none)
+export const notesFilterFrom = (params: URLSearchParams): {q: string, title: string, author: string} => ({
+  q:      params.get('q') ?? '',
+  title:  params.get('title') ?? '',
+  author: params.get('author') ?? '',
+});
+
+export const hasNotesFilter = (filter: {q: string, title: string, author: string}): boolean => (
+  filter.q.length > 0 || filter.title.length > 0 || filter.author.length > 0
+);
+
+// A note's book's title and author, as filtered by: a note on no book has the Kindle's
+export const noteBookOf = (note: {
+  bookId: string | null, bookTitle: string, bookAuthor: string,
+  kindle: {title: string, author: string} | null,
+}): {title: string, author: string} => (
+  note.bookId === null && note.kindle !== null
+    ? {title: note.kindle.title, author: note.kindle.author}
+    : {title: note.bookTitle, author: note.bookAuthor}
+);

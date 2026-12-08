@@ -2,8 +2,8 @@
 // migrations/0049_create_notes.ts): what's sent to make or change a note or a
 // folder, read and checked. Pure functions.
 
-export const MAX_QUOTE_LENGTH       = 10_000;
-export const MAX_NOTE_LENGTH        = 20_000;
+export const MAX_QUOTE_LENGTH = 10_000;
+export const MAX_NOTE_LENGTH = 20_000;
 export const MAX_FOLDER_NAME_LENGTH = 100;
 
 // The NoteFolder and Note schemas in api.yaml
@@ -182,5 +182,70 @@ export const notesShownOf = (folder: unknown): NotesShown | undefined => {
   }
   else {
     return undefined;
+  }
+};
+
+// The longest text a filter of notes takes; the most notes moved or deleted
+// at once
+export const MAX_FILTER_LENGTH = 200;
+export const MAX_NOTES_CHANGED = 1000;
+
+// What the notes listed are narrowed to: those with each of these words (in
+// their quote, what the reader wrote, or their book's title or author), and
+// those of a book whose title, and whose author, has this text in it (null:
+// any). A note on no book (a Kindle clipping's not found) has the title and
+// author the Kindle gives.
+export type NotesFilter = { words: string[], title: string | null, author: string | null };
+
+const filterText = (raw: unknown): string | null => {
+  const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, MAX_FILTER_LENGTH) : '';
+  return text.length > 0 ? text : null;
+};
+
+// A filter of notes, as asked for: ?q=<words>&title=<text>&author=<text>,
+// each left out for none
+export const notesFilterOf = (query: { q?: unknown, title?: unknown, author?: unknown }): NotesFilter => ({
+  words:  [...new Set((filterText(query.q) ?? '').split(' ').filter((w) => w.length > 0))],
+  title:  filterText(query.title),
+  author: filterText(query.author),
+});
+
+// SQL's ILIKE pattern for text found anywhere, its own % and _ taken as they are
+export const containsPattern = (text: string): string => `%${ text.replace(/[\\%_]/g, '\\$&') }%`;
+
+// The notes to move or delete, as sent: { noteIds: [<id>, ...] }, at least one
+// and at most MAX_NOTES_CHANGED
+export const noteIdsOf = (raw: unknown): Checked<{ noteIds: string[] }> => {
+  const b   = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const ids = Array.isArray(b['noteIds']) ? b['noteIds'].map(idOf) : [];
+
+  if (!Array.isArray(b['noteIds']) || ids.length === 0) {
+    return { error: 'Choose some notes first' };
+  }
+  else if (ids.length > MAX_NOTES_CHANGED) {
+    return { error: `At most ${ MAX_NOTES_CHANGED } notes can be changed at once` };
+  }
+  else if (ids.some((id) => id === undefined)) {
+    return { error: 'No such note' };
+  }
+  else {
+    return { noteIds: [...new Set(ids as string[])] };
+  }
+};
+
+// Notes to move, and the folder they go to (null for none), as sent
+export const notesMoveOf = (raw: unknown): Checked<{ noteIds: string[], folderId: string | null }> => {
+  const b      = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const ids    = noteIdsOf(raw);
+  const folder = 'folderId' in b ? folderOf(b['folderId']) : { error: 'Choose a folder' };
+
+  if ('error' in ids) {
+    return ids;
+  }
+  else if ('error' in folder) {
+    return folder;
+  }
+  else {
+    return { noteIds: ids.noteIds, folderId: folder.folderId };
   }
 };

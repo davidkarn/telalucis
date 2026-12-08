@@ -1,0 +1,58 @@
+// The notes page's filters, above its notes
+.notes-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem 0;
+
+    input {
+        box-sizing: border-box;
+        min-width: 0;
+        padding: 0.375rem 0.5rem;
+        border: 1px solid var(--light-accent);
+        border-radius: 4px;
+        background: white;
+        color: var(--text);
+        font: inherit;
+        font-size: 0.875rem;
+    }
+
+    .notes-filter-search {
+        display: flex;
+        flex: 2 1 14rem;
+        align-items: center;
+        gap: 0.375rem;
+        color: var(--gray-purple);
+
+        input {
+            flex: 1;
+        }
+    }
+
+    .notes-filter-title, .notes-filter-author {
+        flex: 1 1 10rem;
+    }
+
+    button.notes-filter-clear {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.375rem 0.5rem;
+        border: none;
+        background: none;
+        color: var(--primary-color);
+        font-size: 0.8125rem;
+        cursor: pointer;
+
+        &:hover, &:focus-visible {
+            text-decoration: underline;
+        }
+    }
+}
+
+@media (max-width: 720px) {
+    .notes-filter {
+        padding: 0.75rem 1rem 0;
+    }
+}

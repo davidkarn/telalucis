@@ -1159,12 +1159,33 @@ paths:
         - Notes
       summary: >-
         The signed-in reader's notes, the latest first (at most 1000): all of them, those in a
-        folder of theirs, or those in none.
+        folder of theirs, or those in none; only those with the words searched for, and of a book
+        whose title and author have the text given (a note on no book: the Kindle's).
       parameters:
         - name: folder
           in: query
           required: false
           description: a folder's id, or "unfiled" for the notes in none; all of them when left out
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: >-
+            words, each of which a note must have in its quote, its text, or its book's title or
+            author (case aside)
+          schema:
+            type: string
+        - name: title
+          in: query
+          required: false
+          description: text the title of a note's book must have (case aside)
+          schema:
+            type: string
+        - name: author
+          in: query
+          required: false
+          description: text the author of a note's book must have (case aside)
           schema:
             type: string
       responses:
@@ -1175,11 +1196,15 @@ paths:
                 type: object
                 required:
                   - items
+                  - total
                 properties:
                   items:
                     type: array
                     items:
                       $ref: '#/components/schemas/Note'
+                  total:
+                    description: how many notes there are of those asked for, all listed or not
+                    type: integer
         '401':
           description: not signed in
         '404':
@@ -1278,6 +1303,105 @@ paths:
                     type: integer
                   unmatched:
                     type: integer
+        '401':
+          description: not signed in
+  /notes/books:
+    get:
+      tags:
+        - Notes
+      summary: >-
+        The books the signed-in reader's notes are on (a note on no book: the Kindle's title and
+        author), by title, with how many notes each has.
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [title, author, noteCount]
+                      properties:
+                        title:
+                          type: string
+                        author:
+                          type: string
+                        noteCount:
+                          type: integer
+        '401':
+          description: not signed in
+  /notes/move:
+    post:
+      tags:
+        - Notes
+      summary: Move some of the reader's notes to a folder of theirs, or to none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [noteIds, folderId]
+              properties:
+                noteIds:
+                  description: at least one, at most 1000; any not theirs are left alone
+                  type: array
+                  items:
+                    type: string
+                folderId:
+                  description: null for no folder
+                  type: string
+                  nullable: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [moved]
+                properties:
+                  moved:
+                    type: integer
+        '400':
+          description: no notes, too many, or no such folder of theirs
+        '401':
+          description: not signed in
+  /notes/delete:
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Delete some of the reader's notes. Those from Kindle clippings aren't made again when the
+        clippings are synced.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [noteIds]
+              properties:
+                noteIds:
+                  description: at least one, at most 1000; any not theirs are left alone
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted:
+                    type: integer
+        '400':
+          description: no notes, or too many
         '401':
           description: not signed in
   /notes/{noteId}:

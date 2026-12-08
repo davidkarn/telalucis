@@ -5,7 +5,10 @@
 // note or folder of someone else's is as good as none.
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
-import type { NewNote, Note, NoteChange, NoteFolder, NotesShown } from '../core/notes.ts';
+import {
+  containsPattern, type NewNote, type Note, type NoteChange, type NoteFolder, type NotesFilter,
+  type NotesShown,
+} from '../core/notes.ts';
 
 // How many notes a list shows, the latest first
 const NOTES_LISTED = 1000;
@@ -81,10 +84,37 @@ const ownsFolder = async(db: Kysely<Database>, userId: string, folderId: string)
     .executeTakeFirst() !== undefined
 );
 
+// SQL: a note's book's title and author; a note on no book, the Kindle's
+const bookTitleSql  = sql<string>`coalesce(b.title, k.kindle_title, '')`;
+const bookAuthorSql = sql<string>`coalesce(b.author, k.kindle_author, '')`;
+
+// SQL: the note has this word in its quote, its text, or its book's title or
+// author
+const hasWordSql = (word: string) => {
+  const pattern = containsPattern(word);
+  return sql<boolean>`(n.quote ilike ${ pattern } or n.body ilike ${ pattern }
+    or ${ bookTitleSql } ilike ${ pattern } or ${ bookAuthorSql } ilike ${ pattern })`;
+};
+
+// SQL: the note is of those filtered for (see NotesFilter)
+const filteredSql = (filter: NotesFilter) => sql.join([
+  sql<boolean>`true`,
+  ...filter.words.map(hasWordSql),
+  ...(filter.title === null ? [] : [sql`${ bookTitleSql } ilike ${ containsPattern(filter.title) }`]),
+  ...(filter.author === null ? [] : [sql`${ bookAuthorSql } ilike ${ containsPattern(filter.author) }`]),
+], sql` and `);
+
+export type NotesFound = { items: Note[], total: number };
+
 // A reader's notes, the latest first: all of them, those in no folder, or
-// those in one of their folders
-const findNotes = async(db: Kysely<Database>, userId: string, shown: NotesShown): Promise<Note[]> => {
-  const base = notesWithBooks(db, userId);
+// those in one of their folders, narrowed to those filtered for; at most
+// NOTES_LISTED, with how many there are in all
+const findNotes = async(
+  db: Kysely<Database>, userId: string, shown: NotesShown, filter: NotesFilter,
+): Promise<NotesFound> => {
+  const base = notesWithBooks(db, userId)
+    .select(sql<number>`count(*) over ()::int`.as('total'))
+    .where(sql<boolean>`${ filteredSql(filter) }`);
   const rows = await ('folderId' in shown
     ? base.where('n.folder_id', '=', shown.folderId)
     : 'unfiled' in shown
@@ -95,7 +125,26 @@ const findNotes = async(db: Kysely<Database>, userId: string, shown: NotesShown)
     .limit(NOTES_LISTED)
     .execute();
 
-  return rows.map(noteOf);
+  return { items: rows.map(noteOf), total: rows[0]?.total ?? 0 };
+};
+
+export type NotesBook = { title: string, author: string, noteCount: number };
+
+// The books of a reader's notes (a note on no book: the Kindle's), by title,
+// with how many notes each has
+const findNotesBooks = async(db: Kysely<Database>, userId: string): Promise<NotesBook[]> => {
+  const rows = await db.selectFrom('notes as n')
+    .leftJoin('books as b', 'b.id', 'n.book_id')
+    .leftJoin('kindle_clippings as k', 'k.note_id', 'n.id')
+    .select([
+      bookTitleSql.as('title'), bookAuthorSql.as('author'), sql<number>`count(*)::int`.as('note_count'),
+    ])
+    .where('n.user_id', '=', userId)
+    .groupBy([bookTitleSql, bookAuthorSql])
+    .orderBy(sql`lower(${ bookTitleSql })`)
+    .execute();
+
+  return rows.map((r) => ({ title: r.title, author: r.author, noteCount: r.note_count }));
 };
 
 const findNote = async(db: Kysely<Database>, userId: string, id: string): Promise<Note | undefined> => {
@@ -163,6 +212,35 @@ const deleteNote = async(db: Kysely<Database>, userId: string, id: string): Prom
   return result.numDeletedRows > 0n;
 };
 
+// Move some of a reader's notes to one of their folders (null: none); how many
+// were moved (another's notes left alone)
+const moveNotes = async(
+  db: Kysely<Database>, userId: string, noteIds: string[], folderId: string | null,
+): Promise<Made<number>> => {
+  if (folderId !== null && !await ownsFolder(db, userId, folderId)) {
+    return { refused: 'no-folder' };
+  }
+  else {
+    const result = await db.updateTable('notes').set({ folder_id: folderId })
+      .where('user_id', '=', userId)
+      .where('id', 'in', noteIds)
+      .executeTakeFirst();
+
+    return { made: Number(result.numUpdatedRows) };
+  }
+};
+
+// Delete some of a reader's notes; how many were deleted (a Kindle clipping's
+// isn't made again: see core/kindle_clippings.ts)
+const deleteNotes = async(db: Kysely<Database>, userId: string, noteIds: string[]): Promise<number> => {
+  const result = await db.deleteFrom('notes')
+    .where('user_id', '=', userId)
+    .where('id', 'in', noteIds)
+    .executeTakeFirst();
+
+  return Number(result.numDeletedRows);
+};
+
 const createFolder = async(db: Kysely<Database>, userId: string, name: string): Promise<NoteFolder> => {
   const row = await db.insertInto('note_folders')
     .values({ user_id: userId, name })
@@ -192,8 +270,8 @@ const deleteFolder = async(db: Kysely<Database>, userId: string, id: string): Pr
   return result.numDeletedRows > 0n;
 };
 
-export const NoteQueries = { findFolders, findNotes, findNote };
+export const NoteQueries = { findFolders, findNotes, findNote, findNotesBooks };
 
 export const NoteActions = {
-  createNote, updateNote, deleteNote, createFolder, renameFolder, deleteFolder,
+  createNote, updateNote, deleteNote, moveNotes, deleteNotes, createFolder, renameFolder, deleteFolder,
 };

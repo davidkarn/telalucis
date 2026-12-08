@@ -8,7 +8,9 @@ import {
 } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import type { Request } from 'express';
-import { folderNameOf, idOf, newNoteOf, noteChangeOf, notesShownOf } from '../core/notes.ts';
+import {
+  folderNameOf, idOf, newNoteOf, noteChangeOf, noteIdsOf, notesFilterOf, notesMoveOf, notesShownOf,
+} from '../core/notes.ts';
 import { NoteActions, NoteQueries, type Made } from '../model/notes.ts';
 import type { SessionUser } from '../model/users.ts';
 import { KindleImportService } from './kindle_import.service.ts';
@@ -69,9 +71,13 @@ export class NotesController {
   ) {}
 
   // ?folder=<id> for a folder's, ?folder=unfiled for those in none; all of them
-  // without
+  // without. ?q=<words>, ?title=, ?author=: only those with them (see
+  // NotesFilter in core/notes.ts).
   @Get()
-  async list(@Req() req: Request, @Query('folder') folder: unknown) {
+  async list(
+    @Req() req: Request, @Query('folder') folder: unknown, @Query('q') q: unknown,
+    @Query('title') title: unknown, @Query('author') author: unknown,
+  ) {
     const userId = userIdOf(req);
     const shown  = notesShownOf(folder);
 
@@ -79,8 +85,31 @@ export class NotesController {
       throw new NotFoundException('No such folder');
     }
     else {
-      return { items: await NoteQueries.findNotes(this.db, userId, shown) };
+      return NoteQueries.findNotes(this.db, userId, shown, notesFilterOf({ q, title, author }));
     }
+  }
+
+  // The books the reader's notes are on, with how many each has
+  @Get('books')
+  async books(@Req() req: Request) {
+    return { items: await NoteQueries.findNotesBooks(this.db, userIdOf(req)) };
+  }
+
+  // Move some of the reader's notes to a folder of theirs, or none
+  @Post('move')
+  @HttpCode(200)
+  async move(@Req() req: Request, @Body() body: unknown) {
+    const userId = userIdOf(req);
+    const move   = checked(notesMoveOf(body));
+    return { moved: madeOrRefused(await NoteActions.moveNotes(this.db, userId, move.noteIds, move.folderId), 'folder') };
+  }
+
+  // Delete some of the reader's notes
+  @Post('delete')
+  @HttpCode(200)
+  async deleteMany(@Req() req: Request, @Body() body: unknown) {
+    const userId = userIdOf(req);
+    return { deleted: await NoteActions.deleteNotes(this.db, userId, checked(noteIdsOf(body)).noteIds) };
   }
 
   @Post()

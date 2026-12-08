@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react';
+import { useSearchParams } from 'react-router';
 
 export function assertCond(condition: boolean, msg?: string): asserts condition {
   if (!condition) {throw new Error(msg ?? "Assertion Failed");}
@@ -54,4 +55,55 @@ export const useDocumentTitle = (title: string | null): void => {
       };
     }
   }, [title]);
+};
+
+// A value as it was once it last stopped changing for `ms`
+export const useDebounced = <T>(value: T, ms: number): T => {
+  const [settled, setSettled] = useState(value);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+
+  return settled;
+};
+
+// A search param of the page's URL ('' for none) as an input's draft: what's
+// typed is written to the URL once it stops changing for `ms` (replacing the
+// URL, not adding to the history), and a change to the param made elsewhere
+// (a link, another component) is taken into the draft. The draft, and its
+// setter.
+export const useDebouncedSearchParam = (key: string, ms: number): [string, (v: string) => void] => {
+  const [params, setParams] = useSearchParams();
+  const value               = params.get(key) ?? '';
+  const [draft, setDraft]   = useState(value);
+  const [seen, setSeen]     = useState(value);
+  const settled             = useDebounced(draft, ms);
+
+  // the param changed: taken into the draft, unless it's the draft as it
+  // settled, written here (more may have been typed since)
+  if (value !== seen) {
+    setSeen(value);
+    if (value !== settled) {
+      setDraft(value);
+    }
+  }
+
+  useEffect(() => {
+    if (settled === draft && settled !== value) {
+      setParams((before) => {
+        const after = new URLSearchParams(before);
+        if (settled.length > 0) {
+          after.set(key, settled);
+        }
+        else {
+          after.delete(key);
+        }
+        return after;
+      }, {replace: true});
+    }
+  }, [settled, draft, value, key, setParams]);
+
+  return [draft, setDraft];
 };
