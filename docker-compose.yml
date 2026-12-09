@@ -9,9 +9,16 @@
 # EMBEDDINGS_THREADS, the CPU threads the embeddings server uses (all of them when not set).
 # DATABASE_URL, REDIS_URL and EMBEDDINGS_URL are set here, pointing at the db, redis and
 # embeddings services (those in .env are for running outside Docker).
+#
+# MANAGED_DATABASE_URL, when set in .env, points the API, the worker and the migrations at
+# another Postgres (a managed one, with pgvector) instead of the db service, e.g.
+#   MANAGED_DATABASE_URL=postgres://user:pass@host:25060/defaultdb?sslmode=no-verify
+# (node-postgres takes sslmode=require as verify-full, which a managed database's own CA
+# fails without its certificate: no-verify encrypts without checking it). The db service
+# still starts, unused.
 
 x-database-url: &database-url
-  DATABASE_URL: postgres://tela_lucis:${POSTGRES_PASSWORD:-tela_lucis}@db:5432/tela_lucis
+  DATABASE_URL: ${MANAGED_DATABASE_URL:-postgres://tela_lucis:${POSTGRES_PASSWORD:-tela_lucis}@db:5432/tela_lucis}
   REDIS_URL: redis://redis:6379
   EMBEDDINGS_URL: http://embeddings:8081/v1
 

@@ -31,6 +31,9 @@
 //    in the Vivès (see core/suarez_citations.ts);
 //    John of St. Thomas's, by part, question, disputation, article and
 //    paragraph, or Vivès's tome and page (see core/poinsot_citations.ts),
+//    the Salmanticenses' Cursus Theologicus, by treatise, disputation,
+//    dubium and paragraph, or Palmé's tome and page (see
+//    core/salmanticenses_citations.ts),
 //    and St. Alphonsus's, by book and paragraph number (see
 //    core/liguori_citations.ts: his work, without a place, when none is read);
 // 5a. if it cites the Patrologia Latina by volume and column, is pointed at
@@ -78,6 +81,7 @@ import { BELLARMINE_WORKS } from './bellarmine_works.ts';
 import { decretumPlaces } from './decretum_citations.ts';
 import { liguoriPlaces, liguoriWork } from './liguori_citations.ts';
 import { poinsotPlaces, poinsotWork } from './poinsot_citations.ts';
+import { salmanticensesPlaces, salmanticensesWork } from './salmanticenses_citations.ts';
 import { patrologiaPlace, type CollectedWork } from './patrologia_citations.ts';
 import {
   AQUINAS_SENTENCES_ID, aquinasSentencesPlaces, isAquinasSentencesCitation,
@@ -153,7 +157,7 @@ const aliasPlaces = (c: RelinkCitation, work: FatherWork, pages: WorkPages): Pla
   const types  = (work.types ?? divisionTypes(rows)).slice(prefix.length);
   const raw    = c.location || c.raw;
 
-  const read   = work.labelled === true
+  const read = work.labelled === true
     ? labelledPlaces(c.location, c.raw, types)
     : parseFatherLocation(scholasticLocation(locationText(c, work.title), c.raw), types);
   return read
@@ -185,7 +189,7 @@ const samePlace = (parts: CitationPart[], place: CitationPart[]): boolean => (
 
 // Lombard's Sentences and Gratian's Decretum, held in the Patrologia Latina
 export const LOMBARD_SENTENCES_ID = 'pl-192-519-sententiarum-libri-quatuor';
-export const GRATIAN_DECRETUM_ID  = 'pl-187-29-decretum-gratiani-emendatum-et-notationibus-illustratum';
+export const GRATIAN_DECRETUM_ID = 'pl-187-29-decretum-gratiani-emendatum-et-notationibus-illustratum';
 
 // A citation of Gratian's Decretum: by Gratian, or by its title alone (its
 // author left out, or given as the Corpus Juris Canonici); not the
@@ -207,21 +211,22 @@ export const relinkPlan = (
   citations: RelinkCitation[], books: Book[], pages: WorkPages,
   bibleGroups: Map<string, CitationPart[][]> = new Map(), collected: CollectedWork[] = [],
 ): RelinkPlan => {
-  const filled           = withAuthors(citations);
-  const linking          = new Set(books.map((b) => b.id));
-  const summa            = linking.has(SUMMA_BOOK_ID);
-  const aliases          = ALIAS_WORKS.filter((w) => linking.has(w.bookId) && (pages.get(w.bookId) ?? []).length > 0);
-  const works            = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
-  const albertWorks      = ALBERT_WORKS.filter((w) => linking.has(w.id));
-  const bellarmineWorks  = BELLARMINE_WORKS.filter((w) => linking.has(w.id));
-  const scotusWorks      = SCOTUS_WORKS.filter((w) => linking.has(w.id));
-  const suarezWorks      = SUAREZ_WORKS.filter((w) => linking.has(w.id));
-  const liguoriHeld      = new Set([...linking].filter((id) => id.startsWith('liguori-')));
-  const poinsotHeld      = new Set([...linking].filter((id) => id.startsWith('poinsot-')));
-  const bible            = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
-  const aquinasSentences = linking.has(AQUINAS_SENTENCES_ID);
-  const lombard          = linking.has(LOMBARD_SENTENCES_ID);
-  const gratian          = linking.has(GRATIAN_DECRETUM_ID);
+  const filled             = withAuthors(citations);
+  const linking            = new Set(books.map((b) => b.id));
+  const summa              = linking.has(SUMMA_BOOK_ID);
+  const aliases            = ALIAS_WORKS.filter((w) => linking.has(w.bookId) && (pages.get(w.bookId) ?? []).length > 0);
+  const works              = QUARACCHI_WORKS.filter((w) => linking.has(w.id));
+  const albertWorks        = ALBERT_WORKS.filter((w) => linking.has(w.id));
+  const bellarmineWorks    = BELLARMINE_WORKS.filter((w) => linking.has(w.id));
+  const scotusWorks        = SCOTUS_WORKS.filter((w) => linking.has(w.id));
+  const suarezWorks        = SUAREZ_WORKS.filter((w) => linking.has(w.id));
+  const liguoriHeld        = new Set([...linking].filter((id) => id.startsWith('liguori-')));
+  const poinsotHeld        = new Set([...linking].filter((id) => id.startsWith('poinsot-')));
+  const salmanticensesHeld = new Set([...linking].filter((id) => id.startsWith('salmanticenses-')));
+  const bible              = linking.has(DOUAY_BOOK_ID) ? pages.get(DOUAY_BOOK_ID) ?? [] : undefined;
+  const aquinasSentences   = linking.has(AQUINAS_SENTENCES_ID);
+  const lombard            = linking.has(LOMBARD_SENTENCES_ID);
+  const gratian            = linking.has(GRATIAN_DECRETUM_ID);
   // the commentaries on the Sentences, whose pages say what they comment on
   const commentaries = new Set([
     ...SENTENCES_COMMENTARIES, ...QUARACCHI_WORKS.filter((w) => w.places.kind === 'sentences').map((w) => w.id),
@@ -229,12 +234,12 @@ export const relinkPlan = (
     ...SCOTUS_WORKS.filter((w) => w.places.kind === 'scotus-sentences').map((w) => w.id),
   ]);
   // the book and distinction a citation's footnote is on, in a commentary
-  const commentedOn  = (c: RelinkCitation) => (
+  const commentedOn = (c: RelinkCitation) => (
     commentaries.has(c.source_book_id) && c.source_footnote_page !== undefined
       ? commentedPlace(pages.get(c.source_book_id) ?? [], c.source_footnote_page)
       : undefined
   );
-  const sentences    = (c: RelinkCitation) => sentencesCitationPlace(c, commentedOn(c));
+  const sentences   = (c: RelinkCitation) => sentencesCitationPlace(c, commentedOn(c));
 
   // a citation of St. Bonaventure's works in the Quaracchi edition, by its
   // volume and page or place (see core/bonaventure_citations.ts)
@@ -298,6 +303,13 @@ export const relinkPlan = (
   // a citation of John of St. Thomas's works (see core/poinsot_citations.ts)
   const poinsot = (c: RelinkCitation) => {
     const found = poinsotHeld.size === 0 ? undefined : poinsotWork(c, poinsotHeld);
+    return found === c.source_book_id ? undefined : found;
+  };
+
+  // a citation of the Salmanticenses' Cursus Theologicus (see
+  // core/salmanticenses_citations.ts)
+  const salmanticenses = (c: RelinkCitation) => {
+    const found = salmanticensesHeld.size === 0 ? undefined : salmanticensesWork(c, salmanticensesHeld);
     return found === c.source_book_id ? undefined : found;
   };
 
@@ -437,8 +449,8 @@ export const relinkPlan = (
       unread.push({ citationId: c.id, bookId: bellarmineWorkNamed(c, bellarmineWorks)! });
     }
     else if (poinsot(c) !== undefined) {
-      const bookId = poinsot(c)!;
-      const raw    = c.location || c.raw;
+      const bookId  = poinsot(c)!;
+      const raw     = c.location || c.raw;
       const onPages = poinsotPlaces(c, bookId)
         .filter((place) => (pages.get(bookId) ?? []).some((p) => rowInGroup(p.parts, place)));
       // a place in more than one part (its part not said, see poinsotPlaces)
@@ -453,6 +465,21 @@ export const relinkPlan = (
       }
       else {
         // his work, though no place on a page of it read
+        unread.push({ citationId: c.id, bookId });
+      }
+    }
+    else if (salmanticenses(c) !== undefined) {
+      const bookId = salmanticenses(c)!;
+      const raw    = c.location || c.raw;
+      const groups = salmanticensesPlaces(c)
+        .filter((place) => (pages.get(bookId) ?? []).some((p) => rowInGroup(p.parts, place)))
+        .map((parts) => ({ raw, parts }));
+
+      if (groups.length > 0) {
+        located.set(bookId, [...(located.get(bookId) ?? []), { id: c.id, groups }]);
+      }
+      else {
+        // their work, though no place on a page of it read
         unread.push({ citationId: c.id, bookId });
       }
     }

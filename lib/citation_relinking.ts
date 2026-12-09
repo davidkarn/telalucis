@@ -12,6 +12,7 @@ import { BELLARMINE_WORKS } from '../core/bellarmine_works.ts';
 import { SUAREZ_WORKS } from '../core/suarez_works.ts';
 import { LIGUORI_WORKS } from '../core/liguori_works.ts';
 import { POINSOT_WORKS } from '../core/poinsot_works.ts';
+import { SALMANTICENSES_ID } from '../core/salmanticenses_works.ts';
 import { QUARACCHI_WORKS } from '../core/quaracchi_works.ts';
 import { DOUAY_BOOK_ID } from '../core/douay_thml.ts';
 import { BIBLE_AUTHOR } from '../core/extracted_bible_citations.ts';
@@ -51,17 +52,17 @@ export const linkUnlinkedCitations = async(
     SUMMA_BOOK_ID, ...new Set(ALIAS_WORKS.map((w) => w.bookId)), ...QUARACCHI_WORKS.map((w) => w.id),
     ...ALBERT_WORKS.map((w) => w.id), ...SCOTUS_WORKS.map((w) => w.id),
     ...BELLARMINE_WORKS.map((w) => w.id), ...SUAREZ_WORKS.map((w) => w.id), ...LIGUORI_WORKS.map((w) => w.id),
-    ...POINSOT_WORKS.map((w) => w.id),
+    ...POINSOT_WORKS.map((w) => w.id), SALMANTICENSES_ID,
     DOUAY_BOOK_ID, ...SENTENCES_COMMENTARIES, ...collected.map((w) => w.id),
   ].filter((id) => held.has(id));
-  const pages   = new Map(await Promise.all(workIds.map(async(id) => (
+  const pages     = new Map(await Promise.all(workIds.map(async(id) => (
     [id, await findCitedPages(db, id)] as const
   )))) as WorkPages;
-  const bible   = held.has(DOUAY_BOOK_ID)
+  const bible     = held.has(DOUAY_BOOK_ID)
     ? await findUnlinkedCitationPlaces(db, BIBLE_AUTHOR.source)
     : new Map();
-  const from    = fromBookIds === undefined ? undefined : new Set(fromBookIds);
-  const plan    = relinkPlan(
+  const from      = fromBookIds === undefined ? undefined : new Set(fromBookIds);
+  const plan      = relinkPlan(
     (await findAllCitations(db)).filter((c) => from === undefined || from.has(c.source_book_id)),
     books, pages, bible, collected,
   );

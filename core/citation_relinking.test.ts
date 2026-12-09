@@ -177,7 +177,7 @@ describe('relinkPlan, citations of Aquinas\'s commentary on the Sentences', () =
 });
 
 describe('relinkPlan, works held in the Patrologia Latina and Aquinas\'s disputed questions', () => {
-  const books = [
+  const books            = [
     ...BOOKS,
     { id: 'pl-192-519-sententiarum-libri-quatuor', title: 'Sententiarum libri quatuor', author: 'Peter Lombard' },
     { id: 'pl-187-29-decretum-gratiani-emendatum-et-notationibus-illustratum', title: 'Decretum Gratiani', author: 'Gratian' },
@@ -215,5 +215,27 @@ describe('relinkPlan, works held in the Patrologia Latina and Aquinas\'s dispute
     ], books, pages);
 
     expect(plan.located.map((l) => l.bookId).sort()).toEqual(['aquinas-de-veritate', 'summa-theologiae']);
+  });
+});
+
+describe('relinkPlan, the Salmanticenses\' Cursus Theologicus', () => {
+  const books            = [...BOOKS, { id: 'salmanticenses-cursus-theologicus', title: 'Cursus Theologicus', author: 'Salmanticenses' }];
+  const pages: WorkPages = new Map([
+    ['salmanticenses-cursus-theologicus', [
+      { pageId: 1, parts: [{ type: 'treatise', value: 22 }, { type: 'disputation', value: 8 }, { type: 'dubium', value: 1 }] },
+      { pageId: 1, parts: [{ type: 'volume', value: 5 }, { type: 'page', value: 309 }] },
+    ]],
+  ]);
+
+  it('points theirs at it at their places, else the work, and leaves the Moralis', () => {
+    const plan = relinkPlan([
+      cite('a', 'Salmanticenses', '', 'Cf. Salmanticenses, tr. 22, disp. 8, dub. 1, n. 8'),
+      cite('a', 'Salmanticenses', 'Cursus Theologicus', 'Cursus Theologicus (Paris, 1878), V, 309.'),
+      cite('a', 'Salmanticenses', 'Cursus Theologicus', 'Ibid., n. 11.'),
+      cite('a', 'Salmanticenses', 'Cursus Theologiae Moralis', 'Salm. d. c. 6. n. 52.'),
+    ], books, pages);
+
+    expect(plan.located.map((l) => [l.bookId, l.citations.length])).toEqual([['salmanticenses-cursus-theologicus', 2]]);
+    expect(plan.links.map((l) => l.bookId)).toEqual(['salmanticenses-cursus-theologicus']);
   });
 });
