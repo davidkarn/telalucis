@@ -54,6 +54,15 @@ export class NoteAssetsService {
       : { ...await this.store.open(asset.key, asset.contentType, asset.fileName), ...asset };
   }
 
+  // One of a reader's files, its bytes, with its type and name; undefined for
+  // one that isn't theirs
+  async read(
+    userId: string, id: string,
+  ): Promise<{ data: Buffer, contentType: string, fileName: string } | undefined> {
+    const asset = await NoteAssetQueries.findAsset(this.db, userId, id);
+    return asset === undefined ? undefined : { data: await this.store.read(asset.key), ...asset };
+  }
+
   // Delete the stored files no note has any more, of these (failing to, they
   // are only left behind)
   async prune(keys: string[]): Promise<void> {

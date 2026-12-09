@@ -7,7 +7,7 @@ import {
 describe('newNoteOf', () => {
   it('reads a note, its quote made plain', () => {
     expect(newNoteOf({ bookId: 'summa', pageNumber: 12, quote: 'Ad primum\n  ergo\n\n dicendum', body: ' Mine ' }))
-      .toEqual({ bookId: 'summa', pageNumber: 12, quote: 'Ad primum ergo\n\ndicendum', body: 'Mine', bodyHtml: '<p>Mine</p>', folderId: null });
+      .toEqual({ bookId: 'summa', pageNumber: 12, quote: 'Ad primum ergo\n\ndicendum', body: 'Mine', bodyHtml: '<p>Mine</p>', bodyMarkdown: null, title: '', tags: [], folderId: null });
   });
 
   it('keeps its folder', () => {
@@ -24,7 +24,7 @@ describe('newNoteOf', () => {
 
 describe('noteChangeOf', () => {
   it('reads a change of text or folder', () => {
-    expect(noteChangeOf({ body: ' new ' })).toEqual({ body: 'new', bodyHtml: '<p>new</p>' });
+    expect(noteChangeOf({ body: ' new ' })).toEqual({ body: 'new', bodyHtml: '<p>new</p>', bodyMarkdown: null });
     expect(noteChangeOf({ folderId: null })).toEqual({ folderId: null });
     expect(noteChangeOf({})).toEqual({ error: 'Nothing to change' });
   });
@@ -94,11 +94,11 @@ describe('noteIdsOf and notesMoveOf', () => {
 describe('noteChangeOf with formatted text, titles and tags', () => {
   it('cleans the HTML sent, and keeps its plain text', () => {
     expect(noteChangeOf({ bodyHtml: '<p onclick="x()">a <b>b</b><script>c()</script></p>' }))
-      .toEqual({ bodyHtml: '<p>a <strong>b</strong></p>', body: 'a b' });
+      .toEqual({ bodyHtml: '<p>a <strong>b</strong></p>', body: 'a b', bodyMarkdown: null });
   });
 
   it('makes plain text sent HTML, escaped', () => {
-    expect(noteChangeOf({ body: '<i>x</i>' })).toEqual({ body: '<i>x</i>', bodyHtml: '<p>&lt;i&gt;x&lt;/i&gt;</p>' });
+    expect(noteChangeOf({ body: '<i>x</i>' })).toEqual({ body: '<i>x</i>', bodyHtml: '<p>&lt;i&gt;x&lt;/i&gt;</p>', bodyMarkdown: null });
   });
 
   it('reads a title and tags', () => {
@@ -117,5 +117,42 @@ describe('cleanTags', () => {
   it('keeps each tag once, at most 30', () => {
     expect(cleanTags(Array.from({ length: 40 }, (_, i) => `t${ i }`))).toHaveLength(30);
     expect(cleanTags(['a  b', 'A B'])).toEqual(['a b']);
+  });
+});
+
+describe('notes synced from a vault', () => {
+  it('reads a change\'s Markdown as its HTML, keeping it as written', () => {
+    expect(noteChangeOf({ markdown: '**b** <u>u</u>\n\n<script>x</script>' })).toEqual({
+      body: 'b u', bodyHtml: '<p><strong>b</strong> <u>u</u></p>', bodyMarkdown: '**b** <u>u</u>\n\n<script>x</script>',
+    });
+  });
+
+  it('forgets the Markdown of text written as HTML or plain text', () => {
+    expect(noteChangeOf({ bodyHtml: '<p>a</p>' })).toHaveProperty('bodyMarkdown', null);
+    expect(noteChangeOf({ body: 'a' })).toHaveProperty('bodyMarkdown', null);
+  });
+
+  it('takes the version a change was made from', () => {
+    expect(noteChangeOf({ title: 't', baseVersion: 3 })).toEqual({ title: 't', baseVersion: 3 });
+    expect(noteChangeOf({ title: 't', baseVersion: '3' })).toHaveProperty('error');
+    expect(noteChangeOf({ title: 't', baseVersion: 0 })).toHaveProperty('error');
+    expect(noteChangeOf({ baseVersion: 3 })).toHaveProperty('error');
+  });
+
+  it('makes a note on no book, with a title or text', () => {
+    expect(newNoteOf({ title: ' T ', markdown: '- [ ] a', tags: ['x', 'X'], folderId: '4' })).toEqual({
+      bookId:       null,
+      pageNumber:   null,
+      quote:        '',
+      body:         'a',
+      bodyHtml:     '<ul data-type="taskList">\n<li data-type="taskItem" data-checked="false">a</li>\n</ul>',
+      bodyMarkdown: '- [ ] a',
+      title:        'T',
+      tags:         ['x'],
+      folderId:     '4',
+    });
+    expect(newNoteOf({ title: '' })).toHaveProperty('error');
+    expect(newNoteOf({ title: 5 })).toHaveProperty('error');
+    expect(newNoteOf({ markdown: 'm', folderId: 'x' })).toHaveProperty('error');
   });
 });

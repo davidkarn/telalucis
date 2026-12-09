@@ -808,6 +808,8 @@ export type Note = {
   body: string,
   bodyHtml: string,
   tags: string[],
+  // counted up on every change (an app syncing notes tells changes by it)
+  version: number,
   createdAt: string,
   updatedAt: string,
 };
@@ -920,6 +922,20 @@ export const updateNote = (noteId: string, change: NoteChange): Promise<Note> =>
 
 export const deleteNote = (noteId: string): Promise<void> => (
   requestNoContent('DELETE', `/notes/${encodeURIComponent(noteId)}`)
+);
+
+// The ApiToken schema: a personal token, for an app of the reader's to sync their notes with
+// (an Obsidian vault); the token itself is given only when it's made
+export type ApiToken = { id: string, name: string, createdAt: string, lastUsedAt: string | null };
+
+export const fetchApiTokens = (): Promise<{ items: ApiToken[] }> => requestJson('GET', '/api-tokens');
+
+export const createApiToken = (name: string): Promise<ApiToken & { token: string }> => (
+  requestJson('POST', '/api-tokens', { name })
+);
+
+export const deleteApiToken = (tokenId: string): Promise<void> => (
+  requestNoContent('DELETE', `/api-tokens/${encodeURIComponent(tokenId)}`)
 );
 
 // The KindleImport schema: what syncing a Kindle's clippings file did

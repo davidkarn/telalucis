@@ -222,7 +222,7 @@ const updateClipping = async(
     await db.updateTable('notes')
       .set({
         ...(changed.quote ? { quote: c.quote } : {}),
-        ...(changed.body ? { body: c.body, body_html: textHtml(c.body) } : {}),
+        ...(changed.body ? { body: c.body, body_html: textHtml(c.body), body_markdown: null } : {}),
         ...(place === undefined ? {} : placeValues(place ?? undefined)),
       })
       .where('id', '=', noteId)

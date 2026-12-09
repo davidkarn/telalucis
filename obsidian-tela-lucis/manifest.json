@@ -1,0 +1,9 @@
+{
+  "id": "tela-lucis-sync",
+  "name": "Tela Lucis Sync",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Sync your Tela Lucis notes with your vault, both ways.",
+  "author": "Tela Lucis",
+  "isDesktopOnly": false
+}

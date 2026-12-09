@@ -24,7 +24,7 @@ type NoteRow = {
   book_author: string | null, page_number: number | null, printed_page_number: string, quote: string,
   body: string, created_at: Date, updated_at: Date, kindle_title: string | null,
   kindle_author: string | null, kindle_page: string | null, location_start: number | null,
-  location_end: number | null, title: string, body_html: string, tags: string[],
+  location_end: number | null, title: string, body_html: string, tags: string[], version: number,
 };
 
 const noteOf = (r: NoteRow): Note => ({
@@ -47,6 +47,7 @@ const noteOf = (r: NoteRow): Note => ({
   body:              r.body,
   bodyHtml:          r.body_html,
   tags:              r.tags,
+  version:           r.version,
   createdAt:         r.created_at.toISOString(),
   updatedAt:         r.updated_at.toISOString(),
 });
@@ -61,7 +62,7 @@ const notesWithBooks = (db: Kysely<Database>, userId: string) => (
       'n.id', 'n.folder_id', 'n.book_id', 'b.title as book_title', 'b.author as book_author',
       'n.page_number', 'n.printed_page_number', 'n.quote', 'n.body', 'n.created_at', 'n.updated_at',
       'k.kindle_title', 'k.kindle_author', 'k.kindle_page', 'k.location_start', 'k.location_end',
-      'n.title', 'n.body_html', 'n.tags',
+      'n.title', 'n.body_html', 'n.tags', 'n.version',
     ])
     .where('n.user_id', '=', userId)
 );
@@ -163,14 +164,18 @@ const findNote = async(db: Kysely<Database>, userId: string, id: string): Promis
   return row === undefined ? undefined : noteOf(row);
 };
 
-export type Made<T> = { made: T } | { refused: 'no-page' | 'no-folder' };
+// What was made, or why not: a page or folder that isn't there, or a note
+// changed since the version a change was made from (as it is now)
+export type Made<T> = { made: T } | { refused: 'no-page' | 'no-folder' } | { refused: 'conflict', note: Note };
 
-// Make a note on a page of a book held, in a folder of the reader's or none;
-// its printed page number kept as the page has it now
+// Make a note on a page of a book held (its printed page number kept as the
+// page has it now), or on none, in a folder of the reader's or none
 const createNote = async(db: Kysely<Database>, userId: string, note: NewNote): Promise<Made<Note>> => {
-  const page = await db.selectFrom('pages').select('printed_page_number')
-    .where('book_id', '=', note.bookId).where('page_number', '=', note.pageNumber)
-    .executeTakeFirst();
+  const page = note.bookId === null || note.pageNumber === null
+    ? { printed_page_number: '' }
+    : await db.selectFrom('pages').select('printed_page_number')
+      .where('book_id', '=', note.bookId).where('page_number', '=', note.pageNumber)
+      .executeTakeFirst();
 
   if (page === undefined) {
     return { refused: 'no-page' };
@@ -189,6 +194,9 @@ const createNote = async(db: Kysely<Database>, userId: string, note: NewNote): P
         quote:               note.quote,
         body:                note.body,
         body_html:           note.bodyHtml,
+        body_markdown:       note.bodyMarkdown,
+        title:               note.title,
+        tags:                note.tags,
       })
       .returning('id')
       .executeTakeFirstOrThrow();
@@ -197,7 +205,8 @@ const createNote = async(db: Kysely<Database>, userId: string, note: NewNote): P
   }
 };
 
-// Change a note's text, title, tags or folder; undefined when it isn't the
+// Change a note's text, title, tags or folder (refused when it's not of the
+// version the change was made from, if given); undefined when it isn't the
 // reader's
 const updateNote = async(
   db: Kysely<Database>, userId: string, id: string, change: NoteChange,
@@ -210,17 +219,47 @@ const updateNote = async(
       .set({
         ...(change.body === undefined ? {} : { body: change.body }),
         ...(change.bodyHtml === undefined ? {} : { body_html: change.bodyHtml }),
+        ...(change.bodyMarkdown === undefined ? {} : { body_markdown: change.bodyMarkdown }),
         ...(change.title === undefined ? {} : { title: change.title }),
         ...(change.tags === undefined ? {} : { tags: change.tags }),
         ...(change.folderId === undefined ? {} : { folder_id: change.folderId }),
       })
       .where('id', '=', id)
       .where('user_id', '=', userId)
+      .$if(change.baseVersion !== undefined, (q) => q.where('version', '=', change.baseVersion!))
       .executeTakeFirst();
+    const note   = await findNote(db, userId, id);
 
-    return result.numUpdatedRows === 0n ? undefined : { made: (await findNote(db, userId, id))! };
+    if (note === undefined) {
+      return undefined;
+    }
+    else if (result.numUpdatedRows === 0n) {
+      return { refused: 'conflict', note };
+    }
+    else {
+      return { made: note };
+    }
   }
 };
+
+// The Markdown notes' text was last written as (null: written as HTML)
+const findNotesMarkdown = async(
+  db: Kysely<Database>, userId: string, ids: string[],
+): Promise<Map<string, string | null>> => {
+  const rows = ids.length === 0
+    ? []
+    : await db.selectFrom('notes').select(['id', 'body_markdown'])
+      .where('user_id', '=', userId).where('id', 'in', ids)
+      .execute();
+  return new Map(rows.map((r) => [r.id, r.body_markdown]));
+};
+
+// Some of a reader's notes, by id (those that aren't theirs left out)
+const findNotesById = async(db: Kysely<Database>, userId: string, ids: string[]): Promise<Note[]> => (
+  ids.length === 0
+    ? []
+    : (await notesWithBooks(db, userId).where('n.id', 'in', ids).orderBy('n.id').execute()).map(noteOf)
+);
 
 // Delete one of a reader's notes; whether there was one to delete
 const deleteNote = async(db: Kysely<Database>, userId: string, id: string): Promise<boolean> => {
@@ -302,7 +341,9 @@ const findTags = async(db: Kysely<Database>, userId: string): Promise<NotesTag[]
   return rows.rows.map((r) => ({ tag: r.tag, noteCount: r.note_count }));
 };
 
-export const NoteQueries = { findFolders, findNotes, findNote, findNotesBooks, findTags, ownsFolder };
+export const NoteQueries = {
+  findFolders, findNotes, findNote, findNotesById, findNotesMarkdown, findNotesBooks, findTags, ownsFolder,
+};
 
 export const NoteActions = {
   createNote, updateNote, deleteNote, moveNotes, deleteNotes, createFolder, renameFolder, deleteFolder,

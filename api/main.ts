@@ -11,11 +11,14 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { configureApiTokens } from './api_tokens.middleware';
 import { configureSessions } from './sessions';
 
 const bootstrap = async() => {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   configureSessions(app);
+  // an app syncing a reader's notes, by their token
+  configureApiTokens(app);
   // a Kindle's clippings file, sent as text (POST /notes/kindle-import)
   app.useBodyParser('text', { limit: '20mb' });
   app.enableShutdownHooks();

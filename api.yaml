@@ -1220,31 +1220,51 @@ paths:
         - Notes
       summary: >-
         Make a note on a page: the text selected there, what the reader wrote of it, and the
-        folder it's in (null or left out for none).
+        folder it's in (null or left out for none). Or, sent without a book, page or quote, a
+        note on no book (as an app syncing a vault makes them): its title, text (as Markdown,
+        HTML or plain text, as PATCH takes them), tags and folder, with a title or text.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required:
-                - bookId
-                - pageNumber
-                - quote
-              properties:
-                bookId:
-                  type: string
-                pageNumber:
-                  type: integer
-                quote:
-                  description: at most 10,000 characters
-                  type: string
-                body:
-                  description: at most 20,000 characters
-                  type: string
-                folderId:
-                  type: string
-                  nullable: true
+              oneOf:
+                - type: object
+                  required:
+                    - bookId
+                    - pageNumber
+                    - quote
+                  properties:
+                    bookId:
+                      type: string
+                    pageNumber:
+                      type: integer
+                    quote:
+                      description: at most 10,000 characters
+                      type: string
+                    body:
+                      description: at most 100,000 characters
+                      type: string
+                    folderId:
+                      type: string
+                      nullable: true
+                - type: object
+                  properties:
+                    title:
+                      type: string
+                    markdown:
+                      type: string
+                    bodyHtml:
+                      type: string
+                    body:
+                      type: string
+                    tags:
+                      type: array
+                      items:
+                        type: string
+                    folderId:
+                      type: string
+                      nullable: true
       responses:
         '201':
           content:
@@ -1252,7 +1272,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Note'
         '400':
-          description: no quote, a note too long, or no such page or folder of theirs
+          description: >-
+            no quote (or, on no book, no title or text), a note too long, or no such page or
+            folder of theirs
         '401':
           description: not signed in
   /notes/kindle-import:
@@ -1441,12 +1463,20 @@ paths:
         - Notes
       summary: >-
         One of the reader's notes' images or files: a redirect to a link signed for a few minutes
-        (DigitalOcean Spaces), or the file itself (without Spaces set up). Sent as the type it was
-        kept as (nosniff; images inline, PDFs as downloads).
+        (DigitalOcean Spaces), or the file itself (without Spaces set up, or with ?direct=1). Sent
+        as the type it was kept as (nosniff; images inline, PDFs as downloads).
       parameters:
         - name: assetId
           in: path
           required: true
+          schema:
+            type: string
+        - name: direct
+          in: query
+          required: false
+          description: >-
+            "1" for the file itself, never a redirect (for an app sending a token, which a signed
+            link refuses)
           schema:
             type: string
       responses:
@@ -1522,6 +1552,160 @@ paths:
           description: not signed in
         '404':
           description: no such import of theirs
+  /notes/changes:
+    get:
+      tags:
+        - Notes
+      summary: >-
+        What of the reader's notes and folders changed after a cursor, in the order they changed
+        (from the start without one), to sync them with an app of theirs: those changed as they
+        are now, and those deleted by their ids. Ask again from the cursor given while there are
+        more; a note may be given again, unchanged (tell by its version). Takes a personal token
+        (Authorization: Bearer) as well as a session.
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: as a response before gave it; the start when left out
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: how many changes at most (200 when left out; at most 500)
+          schema:
+            type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteChanges'
+        '400':
+          description: not a cursor
+        '401':
+          description: not signed in, or not a token of theirs
+  /notes/{noteId}/assets:
+    parameters:
+      - name: noteId
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Add an image (PNG, JPEG, GIF or WebP) or PDF to one of the reader's notes, sent as the
+        multipart form's "file" (at most 25 MB; its type told by its content, not as sent): its
+        URL, to put in the note's text.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url, contentType]
+                properties:
+                  id:
+                    type: string
+                  url:
+                    description: /api/notes/assets/<id>
+                    type: string
+                  contentType:
+                    type: string
+        '400':
+          description: no file, or not one of the types taken
+        '401':
+          description: not signed in
+        '404':
+          description: no such note of theirs
+        '413':
+          description: the file is too big
+  /api-tokens:
+    get:
+      tags:
+        - Account
+      summary: >-
+        The signed-in reader's personal tokens, for an app of theirs (an Obsidian vault) to sync
+        their notes with, the latest first. Signed in with Google only (a token can't reach these).
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ApiToken'
+        '401':
+          description: not signed in
+    post:
+      tags:
+        - Account
+      summary: >-
+        Make a personal token, named for where it's used (at most 20 of them). The token is given
+        this once: only its SHA-256 is kept. It's sent as "Authorization: Bearer <token>", and
+        reaches only the reader's notes and folders (/notes, /note-folders).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  description: at most 100 characters
+                  type: string
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiToken'
+                  - type: object
+                    required: [token]
+                    properties:
+                      token:
+                        type: string
+        '400':
+          description: no name, or too many tokens
+        '401':
+          description: not signed in
+  /api-tokens/{tokenId}:
+    delete:
+      tags:
+        - Account
+      summary: Delete one of the reader's tokens; an app using it can no longer reach their notes.
+      parameters:
+        - name: tokenId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: deleted
+        '401':
+          description: not signed in
+        '404':
+          description: no such token of theirs
   /notes/{noteId}:
     parameters:
       - name: noteId
@@ -1533,8 +1717,10 @@ paths:
       tags:
         - Notes
       summary: >-
-        Change a note's text (as HTML, cleaned to the tags allowed: see core/rich_text.ts; or as
-        plain text), title, tags, folder (null for none), or any of them.
+        Change a note's text (as Markdown, kept as written and read as HTML; as HTML, cleaned to
+        the tags allowed: see core/rich_text.ts; or as plain text), title, tags, folder (null for
+        none), or any of them. With baseVersion, only if the note is still of that version (409
+        otherwise, with the note as it is now).
       requestBody:
         required: true
         content:
@@ -1548,9 +1734,17 @@ paths:
                     handlers, styles, links but to http(s) and mailto, images but the note's own) is
                     left out
                   type: string
-                body:
-                  description: the text, plain (ignored when bodyHtml is sent)
+                markdown:
+                  description: >-
+                    the text as Markdown (as a vault has it: at most 500,000 characters), kept as
+                    written and read as HTML, cleaned as bodyHtml is; checkbox lists are task lists
                   type: string
+                body:
+                  description: the text, plain (ignored when markdown or bodyHtml is sent)
+                  type: string
+                baseVersion:
+                  description: the note's version the change was made from
+                  type: integer
                 title:
                   description: at most 300 characters
                   type: string
@@ -1574,6 +1768,20 @@ paths:
           description: not signed in
         '404':
           description: no such note of theirs
+        '409':
+          description: the note was changed since baseVersion
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statusCode, message, note]
+                properties:
+                  statusCode:
+                    type: integer
+                  message:
+                    type: string
+                  note:
+                    $ref: '#/components/schemas/Note'
     delete:
       tags:
         - Notes
@@ -2788,6 +2996,7 @@ components:
         - body
         - bodyHtml
         - tags
+        - version
         - createdAt
         - updatedAt
       properties:
@@ -2835,12 +3044,70 @@ components:
           type: array
           items:
             type: string
+        version:
+          description: counted up on every change to it (see PATCH's baseVersion)
+          type: integer
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
+    SyncNote:
+      description: a note as synced, with its text as Markdown
+      allOf:
+        - $ref: '#/components/schemas/Note'
+        - type: object
+          required: [markdown]
+          properties:
+            markdown:
+              description: >-
+                its text as Markdown: as last written as Markdown (in a vault), else written from
+                its HTML
+              type: string
+    NoteChanges:
+      description: what of a reader's notes and folders changed after a cursor (GET /notes/changes)
+      type: object
+      required: [cursor, more, folders, notes, deletedFolderIds, deletedNoteIds]
+      properties:
+        cursor:
+          description: where to ask from next
+          type: string
+        more:
+          description: whether there are more to ask for now
+          type: boolean
+        folders:
+          type: array
+          items:
+            $ref: '#/components/schemas/NoteFolder'
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncNote'
+        deletedFolderIds:
+          type: array
+          items:
+            type: string
+        deletedNoteIds:
+          type: array
+          items:
+            type: string
+    ApiToken:
+      description: a reader's personal token, without the token itself (given only when made)
+      type: object
+      required: [id, name, createdAt, lastUsedAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
     EvernoteImport:
       description: an Evernote export being imported, and how it's gone so far
       type: object

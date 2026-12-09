@@ -5,7 +5,7 @@
 // else a folder (NOTE_ASSETS_DIR, ../data/note_assets when not set), for
 // development. A file kept in Spaces is opened by a link signed for a few
 // minutes; one in the folder, by the API sending it.
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -19,6 +19,8 @@ export type AssetOpening = { redirect: string } | { file: string };
 export type AssetStore = {
   put: (key: string, data: Buffer, contentType: string) => Promise<void>,
   open: (key: string, contentType: string, fileName: string) => Promise<AssetOpening>,
+  // the file's bytes (for an app that can't follow a signed link)
+  read: (key: string) => Promise<Buffer>,
   delete: (key: string) => Promise<void>,
 };
 
@@ -54,6 +56,10 @@ const spacesStore = (env: Record<string, string | undefined>): AssetStore => {
         ResponseContentDisposition: dispositionOf(contentType, fileName),
       }), { expiresIn: SIGNED_URL_SECONDS }),
     }),
+    read: async(key) => {
+      const got = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      return Buffer.from(await got.Body!.transformToByteArray());
+    },
     delete: async(key) => {
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
@@ -76,6 +82,7 @@ const folderStore = (dir: string): AssetStore => {
       await writeFile(fileOf(key), data);
     },
     open:   async(key) => ({ file: fileOf(key) }),
+    read:   (key) => readFile(fileOf(key)),
     delete: async(key) => {
       await rm(fileOf(key), { force: true });
     },

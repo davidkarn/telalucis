@@ -1,7 +1,9 @@
 // Readers' notes on the books of the library (see model/notes.ts and
 // migrations/0049_create_notes.ts): what's sent to make or change a note or a
 // folder, read and checked. A note's text is HTML, cleaned (core/rich_text.ts),
-// with its plain text kept beside it. Pure functions.
+// with its plain text kept beside it, and the Markdown it was written as when
+// it was (synced from a vault: core/markdown.ts). Pure functions.
+import { markdownHtml } from './markdown.ts';
 import { cleanHtml, htmlText, MAX_HTML_LENGTH, textHtml } from './rich_text.ts';
 
 export const MAX_QUOTE_LENGTH = 10_000;
@@ -39,6 +41,8 @@ export type Note = {
   body: string,
   bodyHtml: string,
   tags: string[],
+  // counted up on every change (see migrations/0054_note_sync.ts)
+  version: number,
   createdAt: string,
   updatedAt: string,
 };
@@ -86,13 +90,48 @@ const bodyOf = (raw: unknown): Checked<{ body: string }> => {
 };
 
 export type NewNote = {
-  bookId: string, pageNumber: number, quote: string, body: string, bodyHtml: string,
-  folderId: string | null,
+  // null for a note on no book (written in a vault)
+  bookId: string | null, pageNumber: number | null, quote: string, body: string, bodyHtml: string,
+  bodyMarkdown: string | null, title: string, tags: string[], folderId: string | null,
+};
+
+// A note on no book, as sent (from a vault): its title, text (as in
+// NoteChange), tags and folder, with a title or text
+const freeNoteOf = (b: Record<string, unknown>): Checked<NewNote> => {
+  const text   = textOf(b) ?? { body: '', bodyHtml: '', bodyMarkdown: null };
+  const title  = titleOf(b['title'] ?? '');
+  const tags   = tagsOf(b['tags'] ?? []);
+  const folder = folderOf(b['folderId'] ?? null);
+  const failed = [text, title, tags, folder].find((c) => 'error' in c);
+
+  if (failed !== undefined && 'error' in failed) {
+    return failed;
+  }
+  else if ('error' in text || 'error' in title || 'error' in tags || 'error' in folder) {
+    return { error: 'Nothing to make' };
+  }
+  else if (title.title.length === 0 && text.body.length === 0 && text.bodyHtml.length === 0) {
+    return { error: 'Give the note a title or some text' };
+  }
+  else {
+    return {
+      bookId:       null,
+      pageNumber:   null,
+      quote:        '',
+      body:         text.body,
+      bodyHtml:     text.bodyHtml,
+      bodyMarkdown: text.bodyMarkdown ?? null,
+      title:        title.title,
+      tags:         tags.tags,
+      folderId:     folder.folderId,
+    };
+  }
 };
 
 // A note to make, as sent: the page it quotes (a book's id and a page's
 // number), the text selected there (its spacing made plain), what the reader
-// wrote, and its folder (null or left out for none)
+// wrote, and its folder (null or left out for none). Without a book, page or
+// quote, a note on none (see freeNoteOf).
 export const newNoteOf = (raw: unknown): Checked<NewNote> => {
   const b          = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const quote      = typeof b['quote'] === 'string' ? plainQuote(b['quote']) : '';
@@ -100,7 +139,10 @@ export const newNoteOf = (raw: unknown): Checked<NewNote> => {
   const folder     = folderOf(b['folderId'] ?? null);
   const pageNumber = b['pageNumber'];
 
-  if (typeof b['bookId'] !== 'string' || b['bookId'].length === 0 || b['bookId'].length > 200) {
+  if ((b['bookId'] ?? null) === null && pageNumber === undefined && b['quote'] === undefined) {
+    return freeNoteOf(b);
+  }
+  else if (typeof b['bookId'] !== 'string' || b['bookId'].length === 0 || b['bookId'].length > 200) {
     return { error: 'No such book' };
   }
   else if (typeof pageNumber !== 'number' || !Number.isSafeInteger(pageNumber) || pageNumber < 0) {
@@ -120,48 +162,75 @@ export const newNoteOf = (raw: unknown): Checked<NewNote> => {
   }
   else {
     return {
-      bookId:   b['bookId'],
+      bookId:       b['bookId'],
       pageNumber,
       quote,
-      body:     body.body,
-      bodyHtml: textHtml(body.body),
-      folderId: folder.folderId,
+      body:         body.body,
+      bodyHtml:     textHtml(body.body),
+      bodyMarkdown: null,
+      title:        '',
+      tags:         [],
+      folderId:     folder.folderId,
     };
   }
 };
 
 export type NoteChange = {
-  // its text, plain and as HTML (always both)
+  // its text, plain and as HTML (always both), and the Markdown it was
+  // written as (null: written as HTML or plain text)
   body?: string,
   bodyHtml?: string,
+  bodyMarkdown?: string | null,
   title?: string,
   tags?: string[],
   folderId?: string | null,
+  // the version it was changed from: refused when the note's is another
+  baseVersion?: number,
 };
 
-// What a note's text is changed to: from HTML (bodyHtml, cleaned), or plain
-// text (body)
-const textOf = (b: Record<string, unknown>): Checked<{ body: string, bodyHtml: string }> | undefined => {
-  const raw = b['bodyHtml'];
+type NoteText = { body: string, bodyHtml: string, bodyMarkdown: string | null };
 
-  if ('bodyHtml' in b && (typeof raw !== 'string' || raw.length > MAX_HTML_LENGTH)) {
-    return { error: typeof raw === 'string' ? 'The note is too long' : 'A note must be text' };
+// HTML as a note's text: cleaned, with its plain text
+const htmlTextOf = (html: string, bodyMarkdown: string | null): Checked<NoteText> => {
+  const bodyHtml = cleanHtml(html).trim();
+  const body     = htmlText(bodyHtml);
+  return body.length > MAX_NOTE_LENGTH
+    ? { error: `A note can be at most ${ MAX_NOTE_LENGTH } characters` }
+    : { body, bodyHtml, bodyMarkdown };
+};
+
+// What a note's text is changed to: from Markdown (markdown, kept as
+// written, and as its HTML), HTML (bodyHtml, cleaned), or plain text (body)
+const textOf = (b: Record<string, unknown>): Checked<NoteText> | undefined => {
+  const markdown = b['markdown'];
+  const html     = b['bodyHtml'];
+
+  if ('markdown' in b && (typeof markdown !== 'string' || markdown.length > MAX_HTML_LENGTH)) {
+    return { error: typeof markdown === 'string' ? 'The note is too long' : 'A note must be text' };
   }
-  else if (typeof raw === 'string') {
-    const bodyHtml = cleanHtml(raw);
-    const body     = htmlText(bodyHtml);
-    return body.length > MAX_NOTE_LENGTH
-      ? { error: `A note can be at most ${ MAX_NOTE_LENGTH } characters` }
-      : { body, bodyHtml };
+  else if (typeof markdown === 'string') {
+    return htmlTextOf(markdownHtml(markdown), markdown);
+  }
+  else if ('bodyHtml' in b && (typeof html !== 'string' || html.length > MAX_HTML_LENGTH)) {
+    return { error: typeof html === 'string' ? 'The note is too long' : 'A note must be text' };
+  }
+  else if (typeof html === 'string') {
+    return htmlTextOf(html, null);
   }
   else if ('body' in b) {
     const body = bodyOf(b['body']);
-    return 'error' in body ? body : { body: body.body, bodyHtml: textHtml(body.body) };
+    return 'error' in body ? body : { body: body.body, bodyHtml: textHtml(body.body), bodyMarkdown: null };
   }
   else {
     return undefined;
   }
 };
+
+const baseVersionOf = (raw: unknown): Checked<{ baseVersion: number }> => (
+  typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0
+    ? { baseVersion: raw }
+    : { error: 'A version must be a whole number' }
+);
 
 const titleOf = (raw: unknown): Checked<{ title: string }> => {
   const title = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
@@ -183,16 +252,18 @@ const tagsOf = (raw: unknown): Checked<{ tags: string[] }> => (
     : { error: 'Tags must be a list of text' }
 );
 
-// A change to a note, as sent: its text (bodyHtml, or plain body), title,
-// tags, folder (null for none), or any of them
+// A change to a note, as sent: its text (markdown, bodyHtml, or plain body),
+// title, tags, folder (null for none), or any of them; with the version it
+// was made from (baseVersion), if it's to be refused when that's changed
 export const noteChangeOf = (raw: unknown): Checked<NoteChange> => {
   const b       = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const text    = textOf(b);
   const title   = 'title' in b ? titleOf(b['title']) : undefined;
   const tags    = 'tags' in b ? tagsOf(b['tags']) : undefined;
   const folder  = 'folderId' in b ? folderOf(b['folderId']) : undefined;
+  const base    = 'baseVersion' in b ? baseVersionOf(b['baseVersion']) : undefined;
   const checked = [text, title, tags, folder].filter((c) => c !== undefined);
-  const error   = checked.find((c) => 'error' in c);
+  const error   = [...checked, base].find((c) => c !== undefined && 'error' in c);
 
   if (checked.length === 0) {
     return { error: 'Nothing to change' };
@@ -201,7 +272,7 @@ export const noteChangeOf = (raw: unknown): Checked<NoteChange> => {
     return error;
   }
   else {
-    return Object.assign({}, ...checked) as NoteChange;
+    return Object.assign({}, ...checked, base ?? {}) as NoteChange;
   }
 };
 

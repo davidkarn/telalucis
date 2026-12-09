@@ -68,7 +68,7 @@ const updateImportedNote = async(
     .set({
       ...(note.title === undefined ? {} : { title: note.title }),
       ...(note.body === undefined ? {} : { body: note.body }),
-      ...(note.bodyHtml === undefined ? {} : { body_html: note.bodyHtml }),
+      ...(note.bodyHtml === undefined ? {} : { body_html: note.bodyHtml, body_markdown: null }),
       ...(note.tags === undefined ? {} : { tags: note.tags }),
     })
     .where('id', '=', noteId)

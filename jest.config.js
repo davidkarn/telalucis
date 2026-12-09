@@ -4,7 +4,7 @@
 export default {
   testEnvironment:        'node',
   testMatch:              ['**/*.test.ts'],
-  testPathIgnorePatterns: ['/node_modules/', '/web/', '/output/'],
+  testPathIgnorePatterns: ['/node_modules/', '/web/', '/output/', '/obsidian-tela-lucis/'],
   extensionsToTreatAsEsm: ['.ts'],
   transform:              {
     '^.+\\.ts$': ['@swc/jest', {

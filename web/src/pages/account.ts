@@ -1,5 +1,6 @@
 // The signed-in reader's account (/account): their picture and email, the name
-// they go by (editable), the admin panel for an admin, and signing out.
+// they go by (editable), their personal tokens (for an app syncing their
+// notes), the admin panel for an admin, and signing out.
 // Signed out, sends them to the login page, coming back here.
 import { createElement as __, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
@@ -9,6 +10,7 @@ import { signOut, updateMyName, type CurrentUser, type User } from '../api'
 import { currentUserQuery } from '../queries'
 import { loginPath } from '../core/auth'
 import { Header } from '../components/header'
+import { ApiTokens } from '../components/api_tokens'
 import { LoadingSpinner } from '../components/loading_spinner'
 import { useDocumentTitle } from '../lib'
 import './account.scss'
@@ -63,6 +65,8 @@ function Account({user, isAdmin}: {user: User, isAdmin: boolean}) {
         )
       ),
       __(NameForm, {key: user.name, name: user.name}),
+      __('hr', {}),
+      __(ApiTokens, {}),
       __('hr', {}),
       __('div', {className: 'account-actions'},
         isAdmin && __(Link, {to: '/tl-admin'}, 'Admin panel'),

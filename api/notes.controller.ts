@@ -7,7 +7,7 @@
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  BadRequestException, Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param,
+  BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param,
   Patch, Post, Query, Req, Res, UnauthorizedException, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -22,6 +22,10 @@ import {
   folderNameOf, idOf, newNoteOf, noteChangeOf, noteIdsOf, notesFilterOf, notesMoveOf, notesShownOf,
 } from '../core/notes.ts';
 import { NoteActions, NoteQueries, type Made } from '../model/notes.ts';
+import { NoteSyncQueries } from '../model/note_sync.ts';
+import { syncCursorOf, syncCursorText, syncPageOf } from '../core/note_sync.ts';
+import { fileNameOf, fileTypeOf, MAX_FILE_BYTES } from '../core/note_files.ts';
+import { assetIdOf } from '../core/rich_text.ts';
 import type { SessionUser } from '../model/users.ts';
 import { KindleImportService } from './kindle_import.service.ts';
 import { DB } from './database.module.ts';
@@ -63,10 +67,16 @@ const checked = <T>(value: T | { error: string }): T => {
   }
 };
 
-// What was made, or why it wasn't: a page or folder that isn't there
+// What was made, or why it wasn't: a page or folder that isn't there, or a
+// note changed since (409, with the note as it is now)
 const madeOrRefused = <T>(result: Made<T> | undefined, what: string): T => {
   if (result === undefined) {
     throw new NotFoundException(`No such ${ what }`);
+  }
+  else if ('refused' in result && result.refused === 'conflict') {
+    throw new ConflictException({
+      statusCode: 409, message: 'The note was changed since that version', note: result.note,
+    });
   }
   else if ('refused' in result) {
     throw new BadRequestException(result.refused === 'no-page' ? 'No such page' : 'No such folder');
@@ -104,6 +114,24 @@ export class NotesController {
     }
   }
 
+  // What of the reader's notes and folders changed after ?cursor= (from the
+  // start without), at most ?limit= of them (see core/note_sync.ts): to sync
+  // them with an app of theirs; ask again from the cursor given while
+  // there are more
+  @Get('changes')
+  async changes(@Req() req: Request, @Query('cursor') cursor: unknown, @Query('limit') limit: unknown) {
+    const userId = userIdOf(req);
+    const since  = syncCursorOf(cursor);
+
+    if (since === undefined) {
+      throw new BadRequestException('Not a cursor');
+    }
+    else {
+      const found = await NoteSyncQueries.findChanges(this.db, userId, since, syncPageOf(limit));
+      return { ...found, cursor: syncCursorText(found.cursor) };
+    }
+  }
+
   // The books the reader's notes are on, with how many each has
   @Get('books')
   async books(@Req() req: Request) {
@@ -117,11 +145,36 @@ export class NotesController {
   }
 
   // One of the reader's notes' images or files: a link to it signed for a
-  // few minutes (Spaces), or the file (see lib/asset_store.ts). Sent as what
-  // it was kept as (an image or PDF), never sniffed as anything else.
+  // few minutes (Spaces), or the file (see lib/asset_store.ts); with
+  // ?direct=1, the file itself (for an app syncing notes, whose token a
+  // signed link would refuse). Sent as what it was kept as (an image or
+  // PDF), never sniffed as anything else.
   @Get('assets/:assetId')
-  async asset(@Req() req: Request, @Param('assetId') id: string, @Res() res: Response) {
-    const opened = await this.assets.open(userIdOf(req), idOrNotFound(id, 'file'));
+  async asset(
+    @Req() req: Request, @Param('assetId') id: string, @Query('direct') direct: unknown, @Res() res: Response,
+  ) {
+    const userId  = userIdOf(req);
+    const assetId = idOrNotFound(id, 'file');
+    const headers = (contentType: string, fileName: string) => ({
+      'Content-Type':            contentType,
+      'Content-Disposition':     dispositionOf(contentType, fileName),
+      'X-Content-Type-Options':  'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control':           'private, max-age=3600',
+    });
+
+    if (direct === '1') {
+      const file = await this.assets.read(userId, assetId);
+      if (file === undefined) {
+        throw new NotFoundException('No such file');
+      }
+      else {
+        res.set(headers(file.contentType, file.fileName)).send(file.data);
+      }
+      return;
+    }
+
+    const opened = await this.assets.open(userId, assetId);
 
     if (opened === undefined) {
       throw new NotFoundException('No such file');
@@ -130,15 +183,7 @@ export class NotesController {
       res.set('Cache-Control', 'private, max-age=240').redirect(302, opened.redirect);
     }
     else {
-      res.sendFile(opened.file, {
-        headers: {
-          'Content-Type':            opened.contentType,
-          'Content-Disposition':     dispositionOf(opened.contentType, opened.fileName),
-          'X-Content-Type-Options':  'nosniff',
-          'Content-Security-Policy': "default-src 'none'; sandbox",
-          'Cache-Control':           'private, max-age=3600',
-        },
-      });
+      res.sendFile(opened.file, { headers: headers(opened.contentType, opened.fileName) });
     }
   }
 
@@ -180,6 +225,34 @@ export class NotesController {
     }
     else {
       return found;
+    }
+  }
+
+  // An image or PDF for one of the reader's notes, sent as the multipart
+  // form's "file" (its type told by its content): its id and URL, to put in
+  // the note's text
+  @Post(':noteId/assets')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }))
+  async addAsset(
+    @Req() req: Request, @Param('noteId') id: string,
+    @UploadedFile() file: { buffer: Buffer, originalname: string } | undefined,
+  ) {
+    const userId = userIdOf(req);
+    const noteId = idOrNotFound(id, 'note');
+    const type   = file === undefined ? undefined : fileTypeOf(file.buffer);
+
+    if (file === undefined) {
+      throw new BadRequestException('Send the file as "file"');
+    }
+    else if (type === undefined) {
+      throw new BadRequestException('Only PNG, JPEG, GIF and WebP images and PDFs can be added');
+    }
+    else if (await NoteQueries.findNote(this.db, userId, noteId) === undefined) {
+      throw new NotFoundException('No such note');
+    }
+    else {
+      const url = await this.assets.keep(this.db, userId, noteId, file.buffer, type, fileNameOf(file.originalname));
+      return { id: assetIdOf(url), url, contentType: type };
     }
   }
 

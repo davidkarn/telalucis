@@ -343,8 +343,30 @@ export interface NotesTable {
   title: Generated<string>,
   body_html: Generated<string>,   // cleaned (core/rich_text.ts)
   tags: Generated<string[]>,
+  version: Generated<number>,     // counted up by a trigger on every change
+  body_markdown: string | null,   // as written in a vault; null once written as HTML
   created_at: Generated<Date>,
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+}
+
+// The notes and folders last changed, and personal tokens to sync notes with
+// (see migrations/0054_note_sync.ts)
+export interface NoteSyncChangesTable {
+  seq: Generated<string>,         // bigserial
+  user_id: string,
+  kind: 'note' | 'folder',
+  item_id: string,
+  xid: Generated<string>,         // xid8: its transaction's
+  deleted: Generated<boolean>,
+}
+
+export interface ApiTokensTable {
+  id: Generated<string>,          // bigserial
+  user_id: string,
+  name: string,
+  token_hash: string,             // SHA-256 (hex) of the token
+  created_at: Generated<Date>,
+  last_used_at: Date | null,
 }
 
 // Notes' images and files, and the Evernote notes imported and their imports
@@ -579,6 +601,8 @@ export interface Database {
   note_assets: NoteAssetsTable,
   evernote_notes: EvernoteNotesTable,
   evernote_imports: EvernoteImportsTable,
+  note_sync_changes: NoteSyncChangesTable,
+  api_tokens: ApiTokensTable,
   books: BooksTable,
   pages: PagesTable,
   page_blocks: PageBlocksTable,

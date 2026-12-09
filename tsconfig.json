@@ -44,5 +44,5 @@
     "skipLibCheck": true,
   },
   // web/ is its own project with its own tsconfig
-  "exclude": ["node_modules", "web"]
+  "exclude": ["node_modules", "web", "obsidian-tela-lucis"]
 }

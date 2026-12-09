@@ -20,6 +20,7 @@ import { EbooksService } from './ebooks.service';
 import { GoogleStrategy } from './google.strategy';
 import { JournalsController } from './journals.controller';
 import { NoteFoldersController, NotesController } from './notes.controller.ts';
+import { ApiTokensController } from './api_tokens.controller.ts';
 import { LatinController } from './latin.controller';
 import { LatinService } from './latin.service';
 import { KindleImportService } from './kindle_import.service.ts';
@@ -40,6 +41,7 @@ import { googleAuthConfig } from '../core/user_auth';
     ContactController,
     AdminController, AuthController, AuthorsController, BooksController, ChatsController, CitationsController, CitationSourcePagesController,
     EbooksController, JournalsController, LatinController, NoteFoldersController, NotesController,
+    ApiTokensController,
     PageViewsController, SearchController, SeoController,
   ],
   providers:   [

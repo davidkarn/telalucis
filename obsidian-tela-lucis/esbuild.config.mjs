@@ -1,0 +1,30 @@
+// Bundles the plugin into main.js, as Obsidian loads it (obsidian and
+// Electron's own modules left to Obsidian). `node esbuild.config.mjs` watches;
+// with "production", builds once, minified.
+import esbuild from 'esbuild';
+import builtins from 'builtin-modules';
+
+const production = process.argv[2] === 'production';
+
+const context = await esbuild.context({
+  entryPoints: ['src/main.ts'],
+  bundle:      true,
+  external:    [
+    'obsidian', 'electron', '@codemirror/*', '@lezer/*', ...builtins,
+  ],
+  format:      'cjs',
+  target:      'es2022',
+  logLevel:    'info',
+  sourcemap:   production ? false : 'inline',
+  treeShaking: true,
+  minify:      production,
+  outfile:     'main.js',
+});
+
+if (production) {
+  await context.rebuild();
+  await context.dispose();
+}
+else {
+  await context.watch();
+}
