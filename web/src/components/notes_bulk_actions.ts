@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { deleteNotes, moveNotes, type NoteFolder } from '../api'
 import { formatCount } from '../lib'
+import { folderOptions } from './folder_options'
 import './notes_bulk_actions.scss'
 
 type NotesBulkActionsProps = {
@@ -70,7 +71,7 @@ export function NotesBulkActions({shownIds, checkedIds, onCheck, total, folders}
       },
         __('option', {value: '', disabled: true}, 'Move to…'),
         __('option', {value: NO_FOLDER}, 'No folder'),
-        folders.map((f) => __('option', {key: f.id, value: f.id}, f.name)),
+        folderOptions(folders),
       ),
       checkedIds.length > 0 && __('button', {
         type:      'button',

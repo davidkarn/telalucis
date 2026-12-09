@@ -53,8 +53,8 @@ export class TelaLucisApi {
     return (await this.call<{ items: ServerFolder[] }>('GET', '/note-folders')).items;
   }
 
-  createFolder(name: string): Promise<ServerFolder> {
-    return this.call('POST', '/note-folders', { name });
+  createFolder(name: string, parentId: string | null): Promise<ServerFolder> {
+    return this.call('POST', '/note-folders', { name, parentId });
   }
 
   createNote(note: { title: string, markdown: string, tags: string[], folderId: string | null }): Promise<ServerNote> {

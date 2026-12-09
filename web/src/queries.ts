@@ -5,7 +5,7 @@ import {
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
   fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
-  fetchConversations, fetchConversation, fetchEvernoteImport, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchNotesTags, fetchApiTokens, fetchPageNotes, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
+  fetchConversations, fetchConversation, fetchEvernoteImport, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchNotesTags, fetchApiTokens, fetchPageNotes, fetchSplitPreview, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
   type NotesFilter, type NotesFolder,
 } from './api'
 
@@ -260,9 +260,9 @@ export const conversationQuery = (conversationId: string) => queryOptions({
 
 // The signed-in reader's notes: all of them (null), those in no folder ('unfiled'), or a
 // folder's; and their folders. Everything about notes is under ['notes'], to refetch at once.
-export const notesQuery = (folder: NotesFolder, filter: NotesFilter) => queryOptions({
-  queryKey:  ['notes', 'list', folder, filter],
-  queryFn:   () => fetchNotes(folder, filter),
+export const notesQuery = (folder: NotesFolder, filter: NotesFilter, nested = false) => queryOptions({
+  queryKey:  ['notes', 'list', folder, filter, nested],
+  queryFn:   () => fetchNotes(folder, filter, nested),
   staleTime: 0,
 });
 
@@ -298,6 +298,13 @@ export const evernoteImportQuery = (importId: string) => queryOptions({
 export const notesBooksQuery = () => queryOptions({
   queryKey:  ['notes', 'books'],
   queryFn:   fetchNotesBooks,
+  staleTime: 0,
+});
+
+// What splitting a folder by book would do (with at least minNotes a book)
+export const splitPreviewQuery = (folderId: string, minNotes: number) => queryOptions({
+  queryKey:  ['notes', 'folders', folderId, 'split', minNotes],
+  queryFn:   () => fetchSplitPreview(folderId, minNotes),
   staleTime: 0,
 });
 

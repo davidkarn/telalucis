@@ -34,6 +34,11 @@ export default class TelaLucisSync extends Plugin {
     const data    = (await this.loadData() ?? {}) as Partial<Data>;
     this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
     this.state    = data.state ?? emptyState(this.settings.root);
+    // (folders kept by name alone, before folders could be in folders: asked
+    // for again, with the folders they're in)
+    if (Object.values(this.state.folders).some((f) => typeof f === 'string')) {
+      this.state = { ...this.state, cursor: '', folders: {} };
+    }
 
     this.addSettingTab(new SettingsTab(this.app, this));
     this.statusEl = this.addStatusBarItem();

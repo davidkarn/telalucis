@@ -41,7 +41,8 @@ describe('notesShownOf', () => {
   it('reads the folder asked for', () => {
     expect(notesShownOf(undefined)).toEqual({ all: true });
     expect(notesShownOf('unfiled')).toEqual({ unfiled: true });
-    expect(notesShownOf('12')).toEqual({ folderId: '12' });
+    expect(notesShownOf('12')).toEqual({ folderId: '12', nested: false });
+    expect(notesShownOf('12', '1')).toEqual({ folderId: '12', nested: true });
     expect(notesShownOf('x')).toBeUndefined();
   });
 });

@@ -11,7 +11,7 @@ import { hashOf } from './core/hash.ts';
 import { assetIdsIn, embedsIn, EXTENSIONS, toApiLinks, toVaultLinks, withEmbedSent } from './core/links.ts';
 import { mergeTexts } from './core/merge.ts';
 import { ID_KEY, noteFileText, parseNoteFile, VERSION_KEY, type NoteFile } from './core/note_file.ts';
-import { noteBaseName, notePath, placeOf, safeFileName } from './core/paths.ts';
+import { folderAt, folderDirs, noteBaseName, notePath, placeOf, safeFileName } from './core/paths.ts';
 import { stepOf, type Step } from './core/reconcile.ts';
 import type { ServerNote, SyncedNote, SyncState } from './core/types.ts';
 import { CONFLICTS_DIR, FILES_DIR, type Settings } from './settings.ts';
@@ -143,14 +143,20 @@ export class Syncer {
     for (;;) {
       const page = await this.api.changes(cursor);
 
-      for (const folder of page.folders) {
-        const before                  = this.state.folders[folder.id];
-        this.state.folders[folder.id] = folder.name;
-        if (before !== undefined && safeFileName(before) !== safeFileName(folder.name)) {
-          await this.renameFolder(before, folder.name);
-        }
-      }
+      // (each folder's place here before, to move those renamed or moved)
+      const before = new Map(Object.keys(this.state.folders).map((id) => [id, folderDirs(this.state.folders, id).join('/')]));
+      page.folders.forEach((f) => {
+        this.state.folders[f.id] = { name: f.name, parentId: f.parentId };
+      });
       page.deletedFolderIds.forEach((id) => delete this.state.folders[id]);
+      // (the shallowest first: those in it move with it)
+      const moved = page.folders
+        .map((f) => ({ from: before.get(f.id), to: folderDirs(this.state.folders, f.id).join('/') }))
+        .filter((m): m is { from: string, to: string } => m.from !== undefined && m.from !== m.to)
+        .sort((a, b) => a.from.split('/').length - b.from.split('/').length);
+      for (const m of moved) {
+        await this.moveFolder(m.from, m.to);
+      }
       page.notes.forEach((n) => {
         notes.set(n.id, n);
         deleted.delete(n.id);
@@ -291,16 +297,16 @@ export class Syncer {
   // was, or for its first words), another's file there not taken
   private pathOf(note: ServerNote, file: TFile | undefined): string {
     const synced = this.state.notes[note.id];
-    const folder = note.folderId === null ? null : this.state.folders[note.folderId] ?? null;
+    const dirs   = folderDirs(this.state.folders, note.folderId);
     const base   = note.title.length > 0
       ? safeFileName(note.title) || noteBaseName(note)
       : synced === undefined ? noteBaseName(note) : baseNameOf(synced.path);
-    const path   = normalizePath(notePath(this.root, folder, base));
+    const path   = normalizePath(notePath(this.root, dirs, base));
     const there  = this.app.vault.getAbstractFileByPath(path);
 
     return there === null || there === file || (file !== undefined && there.path === file.path)
       ? path
-      : normalizePath(notePath(this.root, folder, `${ base } (${ note.id })`));
+      : normalizePath(notePath(this.root, dirs, `${ base } (${ note.id })`));
   }
 
   // Write a note's file as the site has it (text: as the vault has it)
@@ -323,22 +329,17 @@ export class Syncer {
     this.state.notes[note.id] = { path: target.path, version: note.version, hash: hashOf(content), base: vaultText };
   }
 
-  // The site's folder a file's folder here is (made when it has none)
-  private async folderIdOf(folderName: string | null): Promise<string | null> {
-    if (folderName === null) {
-      return null;
+  // The site's folder a file's folders here are (those it hasn't, made)
+  private async folderIdOf(folderPath: string[]): Promise<string | null> {
+    const at     = folderAt(this.state.folders, folderPath);
+    let parentId = at.parentId;
+
+    for (const name of at.missing) {
+      const made                  = await this.api.createFolder(name, parentId);
+      this.state.folders[made.id] = { name: made.name, parentId: made.parentId };
+      parentId                    = made.id;
     }
-    else {
-      const known = Object.entries(this.state.folders).find(([, name]) => safeFileName(name) === folderName);
-      if (known !== undefined) {
-        return known[0];
-      }
-      else {
-        const made                  = await this.api.createFolder(folderName);
-        this.state.folders[made.id] = made.name;
-        return made.id;
-      }
-    }
+    return parentId;
   }
 
   // Text as the site has it: links to files kept as the site's, and the
@@ -376,7 +377,9 @@ export class Syncer {
       tags,
       baseVersion,
       ...(place.baseName !== before?.baseName ? { title: place.baseName.replace(/ \(\d+\)$/, '') } : {}),
-      ...(place.folderName !== before?.folderName ? { folderId: await this.folderIdOf(place.folderName) } : {}),
+      ...(place.folderPath.join('/') !== before?.folderPath.join('/')
+        ? { folderId: await this.folderIdOf(place.folderPath) }
+        : {}),
     };
 
     try {
@@ -445,7 +448,7 @@ export class Syncer {
       title:    place.baseName,
       markdown: toApiLinks(here.parsed.text, FILES_DIR),
       tags:     here.parsed.tags,
-      folderId: await this.folderIdOf(place.folderName),
+      folderId: await this.folderIdOf(place.folderPath),
     });
     const markdown = await this.siteText(made.id, here.parsed.text, here.file);
     const note     = markdown === toApiLinks(here.parsed.text, FILES_DIR)
@@ -456,13 +459,15 @@ export class Syncer {
     this.report.created++;
   }
 
-  // A folder renamed on the site, renamed here, its notes' paths with it
-  private async renameFolder(before: string, after: string): Promise<void> {
-    const from   = `${ this.root }/${ safeFileName(before) }`;
-    const to     = `${ this.root }/${ safeFileName(after) }`;
+  // A folder renamed or moved on the site (its path under the root before and
+  // now), moved here, its notes' paths with it
+  private async moveFolder(before: string, after: string): Promise<void> {
+    const from   = `${ this.root }/${ before }`;
+    const to     = `${ this.root }/${ after }`;
     const folder = this.app.vault.getAbstractFileByPath(from);
 
     if (folder instanceof TFolder && this.app.vault.getAbstractFileByPath(to) === null) {
+      await this.ensureFolder(dirOf(to));
       await this.app.fileManager.renameFile(folder, to);
       Object.values(this.state.notes).forEach((n) => {
         if (n.path.startsWith(`${ from }/`)) {
@@ -472,16 +477,23 @@ export class Syncer {
     }
   }
 
-  // Folders under the root left empty (their notes moved or deleted)
+  // Folders under the root left empty (their notes moved or deleted), the
+  // deepest first
   private async removeEmptyFolders(): Promise<void> {
+    const clear = async(folder: TFolder): Promise<void> => {
+      for (const child of [...folder.children]) {
+        if (child instanceof TFolder && ![FILES_DIR, CONFLICTS_DIR].includes(child.name)) {
+          await clear(child);
+          if (child.children.length === 0) {
+            await this.app.vault.delete(child).catch(() => undefined);
+          }
+        }
+      }
+    };
     const root = this.app.vault.getAbstractFileByPath(this.root);
 
     if (root instanceof TFolder) {
-      for (const child of [...root.children]) {
-        if (child instanceof TFolder && child.children.length === 0 && ![FILES_DIR, CONFLICTS_DIR].includes(child.name)) {
-          await this.app.vault.delete(child).catch(() => undefined);
-        }
-      }
+      await clear(root);
     }
   }
 }

@@ -2,8 +2,10 @@
 // the research section (/research/notes[/<folder id>|/unfiled]: see
 // core/research.ts; the conversations are pages/chats.ts). Signed out, they're
 // sent to the login page. On the left, their folders: all the notes, those in
-// no folder, and each folder, which can be made, renamed and deleted (its
-// notes left in none). In the middle, the notes listed, the latest first: each
+// no folder, and their folders as a tree (components/note_folder_tree.ts:
+// folders in folders, made, renamed, moved, split by book, merged and
+// deleted, what a folder deleted held moved up). In the middle, under the
+// folder's path, the notes listed, the latest first: each
 // the text quoted, a link to its page, and what they wrote of it, which can
 // be changed, moved to another folder, or deleted. Notes are made on a book's
 // page, by selecting its text (see components/note_selection.ts), or from a
@@ -21,10 +23,9 @@ import { createElement as __, lazy, Suspense, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { match, P } from 'ts-pattern'
-import { BookOpen, Folder, FolderPlus, Inbox, Library, ListFilter, PanelLeft, Pencil, Trash2 } from 'lucide-react'
+import { BookOpen, ChevronRight, Folder, FolderPlus, Inbox, Library, ListFilter, PanelLeft, Pencil, Trash2 } from 'lucide-react'
 import {
-  ApiError, createNoteFolder, deleteNote, deleteNoteFolder, renameNoteFolder, updateNote,
-  type Note, type NoteChange, type NoteFolder,
+  ApiError, createNoteFolder, deleteNote, updateNote, type Note, type NoteChange, type NoteFolder,
 } from '../api'
 import { currentUserQuery, noteFoldersQuery, notesQuery } from '../queries'
 import { loginPath } from '../core/auth'
@@ -38,6 +39,9 @@ import { NoteTags, TagList } from '../components/note_tags'
 import { RichText } from '../components/rich_text'
 import { NotesBulkActions } from '../components/notes_bulk_actions'
 import { NotesFilterBar } from '../components/notes_filter'
+import { NoteFolderTree } from '../components/note_folder_tree'
+import { folderOptions } from '../components/folder_options'
+import { folderPath } from '../core/note_folders'
 import { LoadingSpinner } from '../components/loading_spinner'
 import { ResearchTabs } from '../components/research_tabs'
 import { formatDateTime, useDocumentTitle } from '../lib'
@@ -78,7 +82,9 @@ function Notes() {
   const [searchParams]                = useSearchParams();
   const filter                        = notesFilterFrom(searchParams);
   const folders                       = useQuery(noteFoldersQuery());
-  const notes                         = useQuery({...notesQuery(folder, filter), placeholderData: keepPreviousData});
+  // a folder's notes with those of the folders in it (?nested=1)
+  const nested                        = folder !== null && folder !== UNFILED && searchParams.get('nested') === '1';
+  const notes                         = useQuery({...notesQuery(folder, filter, nested), placeholderData: keepPreviousData});
   const refetch                       = useRefetchNotes();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [checked, setChecked]         = useState<ReadonlySet<string>>(new Set());
@@ -91,33 +97,22 @@ function Notes() {
     ? new Set([...checked].filter((c) => c !== id))
     : new Set([...checked, id]));
 
-  const shownFolder = folders.data?.items.find((f) => f.id === folder);
+  const allFolders  = folders.data?.items ?? [];
+  const shownFolder = allFolders.find((f) => f.id === folder);
+  // the folder shown, under those it's in
+  const path        = folder === null || folder === UNFILED ? [] : folderPath(allFolders, folder);
   const title       = match(folder)
     .with(null, () => 'All notes')
-    .with(UNFILED, () => 'Not in a folder')
+    .with(UNFILED, () => 'Root')
     .otherwise(() => shownFolder?.name ?? '');
+  const hasInside   = shownFolder !== undefined && allFolders.some((f) => f.parentId === shownFolder.id);
 
   const makeFolder = useMutation({
-    mutationFn: createNoteFolder,
+    mutationFn: (name: string) => createNoteFolder(name),
     onSuccess:  async (made) => {
       await refetch();
       navigate(notesPath(made.id));
     },
-    onError:    (e) => window.alert(e.message),
-  });
-  const removeFolder = useMutation({
-    mutationFn: deleteNoteFolder,
-    onSuccess:  async (_, id) => {
-      if (id === folder) {
-        navigate(notesPath(null));
-      }
-      await refetch();
-    },
-    onError:    (e) => window.alert(e.message),
-  });
-  const rename = useMutation({
-    mutationFn: ({id, name}: {id: string, name: string}) => renameNoteFolder(id, name),
-    onSuccess:  refetch,
     onError:    (e) => window.alert(e.message),
   });
 
@@ -154,31 +149,17 @@ function Notes() {
           hasUnmatched: notes.data?.items.some((n) => n.kindle !== null && n.bookId === null) ?? false,
         }),
         __(EvernoteImport, {folderId: folder === null || folder === UNFILED ? null : folder}),
-        __('ul', {className: 'notes-folders'},
-          __('li', {className: folder === null ? 'current' : undefined}, folderLink(null, 'All notes', Library)),
-          __('li', {className: folder === UNFILED ? 'current' : undefined}, folderLink(UNFILED, 'Not in a folder', Inbox)),
-          folders.data?.items.map((f) => (
-            __('li', {key: f.id, className: f.id === folder ? 'current' : undefined},
-              folderLink(f.id, f.name, Folder, f.noteCount),
-              __('button', {
-                type: 'button', className: 'chats-icon-button', title: 'Rename', 'aria-label': `Rename ${f.name}`,
-                onClick: () => {
-                  const name = askName('Rename the folder', f.name);
-                  if (name !== null && name !== f.name) {
-                    rename.mutate({id: f.id, name});
-                  }
-                },
-              }, __(Pencil, {size: 13})),
-              __('button', {
-                type: 'button', className: 'chats-icon-button', title: 'Delete', 'aria-label': `Delete ${f.name}`,
-                onClick: () => {
-                  if (window.confirm(`Delete the folder "${f.name}"? Its notes will be kept, in no folder.`)) {
-                    removeFolder.mutate(f.id);
-                  }
-                },
-              }, __(Trash2, {size: 13})),
-            )
-          )),
+        __('div', {className: 'notes-folders-scroll'},
+          __('ul', {className: 'notes-folders'},
+            __('li', {className: folder === null ? 'current' : undefined}, folderLink(null, 'All notes', Library)),
+            __('li', {className: folder === UNFILED ? 'current' : undefined}, folderLink(UNFILED, 'Root', Inbox)),
+          ),
+          __(NoteFolderTree, {
+            folders:  allFolders,
+            current:  folder === null || folder === UNFILED ? null : folder,
+            search:   location.search,
+            onFollow: () => setSidebarOpen(false),
+          }),
         ),
         folders.isError && __('p', {className: 'error'}, "Couldn't load your folders: ", folders.error.message),
         __(TagList, {onFollow: () => setSidebarOpen(false)}),
@@ -189,14 +170,22 @@ function Notes() {
             type: 'button', className: 'chats-icon-button chats-sidebar-toggle', title: 'Folders',
             'aria-label': 'Folders', onClick: () => setSidebarOpen(!sidebarOpen),
           }, __(PanelLeft, {size: 18})),
-          __('h1', {}, title),
+          path.length > 1
+            ? __('h1', {className: 'notes-folder-path'},
+              path.slice(0, -1).map((f) => __('span', {key: f.id},
+                __(Link, {to: {pathname: notesPath(f.id), search: location.search}}, f.name),
+                __(ChevronRight, {size: 14, 'aria-hidden': true}),
+              )),
+              __('span', {}, title),
+            )
+            : __('h1', {}, title),
         ),
-        __(NotesFilterBar, {}),
+        __(NotesFilterBar, {nestable: hasInside}),
         notes.data !== undefined && __(NotesBulkActions, {
           shownIds, checkedIds,
           onCheck: (ids: string[]) => setChecked(new Set(ids)),
           total:   notes.data.total,
-          folders: folders.data?.items ?? [],
+          folders: allFolders,
         }),
         match(notes)
           .with({status: 'pending'}, () => __(LoadingSpinner, {}))
@@ -204,7 +193,7 @@ function Notes() {
             n.error instanceof ApiError && n.error.status === 404 ? 'There is no such folder.' : n.error.message))
           .otherwise((n) => __(NoteList, {
             notes:    n.data.items,
-            folders:  folders.data?.items ?? [],
+            folders:  allFolders,
             filtered: hasNotesFilter(filter),
             checked,
             toggle,
@@ -341,7 +330,7 @@ function NoteCard({note, folders, checked, toggle}: NoteCardProps) {
           onChange:     (e: React.ChangeEvent<HTMLSelectElement>) => change.mutate({folderId: e.target.value === '' ? null : e.target.value}),
         },
           __('option', {value: ''}, 'No folder'),
-          folders.map((f) => __('option', {key: f.id, value: f.id}, f.name)),
+          folderOptions(folders),
         ),
         editing === null && __('button', {
           type: 'button', className: 'chats-icon-button', title: note.body.length > 0 ? 'Edit note' : 'Add a note',

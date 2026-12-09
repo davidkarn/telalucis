@@ -781,7 +781,14 @@ export const deleteConversation = async (conversationId: string): Promise<void> 
 
 // The NoteFolder and Note schemas in ../api.yaml: a reader's folder of notes, and a note on a
 // page (the text they selected there, and what they wrote of it; folderId null for none)
-export type NoteFolder = { id: string, name: string, noteCount: number, createdAt: string };
+export type NoteFolder = {
+  id: string, name: string,
+  // the folder it's in; null at the top
+  parentId: string | null,
+  // its own notes, and with those of the folders in it
+  noteCount: number, totalCount: number,
+  createdAt: string,
+};
 
 // The KindlePlace schema: a Kindle clipping's book as the Kindle names it, and its place there
 export type KindlePlace = {
@@ -851,9 +858,13 @@ export type NotesFilter = { q: string, title: string, author: string, tag: strin
 
 // GET /notes: the notes of a folder (see NotesFolder) filtered, at most 1000, the latest first,
 // and how many there are in all
-export const fetchNotes = (folder: NotesFolder, filter: NotesFilter): Promise<{ items: Note[], total: number }> => {
+// (nested: a folder's notes with those of the folders in it)
+export const fetchNotes = (
+  folder: NotesFolder, filter: NotesFilter, nested = false,
+): Promise<{ items: Note[], total: number }> => {
   const params = new URLSearchParams([
     ...(folder === null ? [] : [['folder', folder]]),
+    ...(nested ? [['nested', '1']] : []),
     ...Object.entries(filter).filter(([, v]) => v.length > 0),
   ]);
   const query  = params.size > 0 ? `?${params}` : '';
@@ -975,10 +986,39 @@ export const rematchKindleClippings = (): Promise<{ matched: number, unmatched: 
 
 export const fetchNoteFolders = (): Promise<{ items: NoteFolder[] }> => requestJson('GET', '/note-folders');
 
-export const createNoteFolder = (name: string): Promise<NoteFolder> => requestJson('POST', '/note-folders', {name});
+// A folder made, at the top (parentId null) or in another
+export const createNoteFolder = (name: string, parentId: string | null = null): Promise<NoteFolder> => (
+  requestJson('POST', '/note-folders', {name, parentId})
+);
+
+// A folder renamed, or moved into another (parentId; null: to the top)
+export const updateNoteFolder = (
+  folderId: string, change: { name?: string, parentId?: string | null },
+): Promise<NoteFolder> => requestJson('PATCH', `/note-folders/${encodeURIComponent(folderId)}`, change);
 
 export const renameNoteFolder = (folderId: string, name: string): Promise<NoteFolder> => (
-  requestJson('PATCH', `/note-folders/${encodeURIComponent(folderId)}`, {name})
+  updateNoteFolder(folderId, {name})
+);
+
+// What splitting a folder by book would do: a folder in it for each book of its notes (existing:
+// one of that name is there already), how many notes move, and how many stay
+export type SplitPreview = {
+  folders: { name: string, existing: boolean, noteCount: number }[], moved: number, left: number,
+};
+
+export const fetchSplitPreview = (folderId: string, minNotes: number): Promise<SplitPreview> => (
+  requestJson('GET', `/note-folders/${encodeURIComponent(folderId)}/split-by-book?min=${minNotes}`)
+);
+
+export const splitFolderByBook = (
+  folderId: string, minNotes: number,
+): Promise<{ created: number, moved: number, left: number }> => (
+  requestJson('POST', `/note-folders/${encodeURIComponent(folderId)}/split-by-book`, {minNotes})
+);
+
+// The folders in a folder merged into it: their notes moved into it, and they deleted
+export const mergeSubfolders = (folderId: string): Promise<{ moved: number, deleted: number }> => (
+  requestJson('POST', `/note-folders/${encodeURIComponent(folderId)}/merge-subfolders`)
 );
 
 export const deleteNoteFolder = (folderId: string): Promise<void> => (

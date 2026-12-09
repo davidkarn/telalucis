@@ -15,6 +15,7 @@ import { currentUserQuery, noteFoldersQuery } from '../queries'
 import { MAX_QUOTE_LENGTH, selectedQuote } from '../core/notes'
 import { notesPath, UNFILED } from '../core/research'
 import { CONTACT_PATH, type ReportDraft } from '../core/contact'
+import { folderOptions } from './folder_options'
 import './note_selection.scss'
 
 // The text selected, and where it is in the window
@@ -169,7 +170,7 @@ function NoteForm({bookId, pageNumber, quote, onClose}: {
     onSuccess:  () => queryClient.invalidateQueries({queryKey: ['notes']}),
   });
   const makeFolder          = useMutation({
-    mutationFn: createNoteFolder,
+    mutationFn: (name: string) => createNoteFolder(name),
     onSuccess:  async (made) => {
       setFolder(made.id);
       await queryClient.invalidateQueries({queryKey: ['notes', 'folders']});
@@ -241,7 +242,7 @@ function NoteForm({bookId, pageNumber, quote, onClose}: {
                 onChange: (e: React.ChangeEvent<HTMLSelectElement>) => chooseFolder(e.target.value),
               },
                 __('option', {value: ''}, 'No folder'),
-                folders.data?.items.map((f) => __('option', {key: f.id, value: f.id}, f.name)),
+                folderOptions(folders.data?.items ?? []),
                 __('option', {value: NEW_FOLDER}, 'New folder…'),
               ),
             ),

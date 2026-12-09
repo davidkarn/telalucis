@@ -4,7 +4,7 @@ import { hashOf } from './hash.ts';
 import { assetIdsIn, embedsIn, toApiLinks, toVaultLinks, withEmbedSent } from './links.ts';
 import { mergeTexts } from './merge.ts';
 import { noteFileText, parseNoteFile } from './note_file.ts';
-import { noteBaseName, notePath, placeOf, safeFileName } from './paths.ts';
+import { folderAt, folderDirs, noteBaseName, notePath, placeOf, safeFileName } from './paths.ts';
 import { stepOf } from './reconcile.ts';
 import type { ServerNote } from './types.ts';
 
@@ -56,13 +56,36 @@ describe('paths', () => {
   });
 
   it('puts a note in its folder under the root, and reads it back', () => {
-    const path = notePath('Tela Lucis', 'Grace: notes', 'On grace');
-    assert.equal(path, 'Tela Lucis/Grace notes/On grace.md');
-    assert.deepEqual(placeOf(path, 'Tela Lucis', '_files'), { folderName: 'Grace notes', baseName: 'On grace' });
-    assert.deepEqual(placeOf('Tela Lucis/Top.md', 'Tela Lucis', '_files'), { folderName: null, baseName: 'Top' });
+    const path = notePath('Tela Lucis', ['Reading', 'Grace notes'], 'On grace');
+    assert.equal(path, 'Tela Lucis/Reading/Grace notes/On grace.md');
+    assert.deepEqual(placeOf(path, 'Tela Lucis', '_files'), { folderPath: ['Reading', 'Grace notes'], baseName: 'On grace' });
+    assert.deepEqual(placeOf('Tela Lucis/Top.md', 'Tela Lucis', '_files'), { folderPath: [], baseName: 'Top' });
     assert.equal(placeOf('Elsewhere/Top.md', 'Tela Lucis', '_files'), undefined);
     assert.equal(placeOf('Tela Lucis/_files/1.md', 'Tela Lucis', '_files'), undefined);
     assert.equal(placeOf('Tela Lucis/img.png', 'Tela Lucis', '_files'), undefined);
+  });
+});
+
+describe('folders', () => {
+  const folders = {
+    1: { name: 'Reading', parentId: null },
+    2: { name: 'Grace: notes', parentId: '1' },
+    3: { name: 'Latin', parentId: '1' },
+    4: { name: 'Latin', parentId: null },
+  };
+
+  it('gives a folder\'s path in the vault, from the top', () => {
+    assert.deepEqual(folderDirs(folders, '2'), ['Reading', 'Grace notes']);
+    assert.deepEqual(folderDirs(folders, '4'), ['Latin']);
+    assert.deepEqual(folderDirs(folders, null), []);
+    assert.deepEqual(folderDirs({ a: { name: 'A', parentId: 'b' }, b: { name: 'B', parentId: 'a' } }, 'a'), ['B', 'A']);
+  });
+
+  it('finds the folder a path is, and those of it to make', () => {
+    assert.deepEqual(folderAt(folders, ['Reading', 'Latin']), { parentId: '3', missing: [] });
+    assert.deepEqual(folderAt(folders, ['Latin']), { parentId: '4', missing: [] });
+    assert.deepEqual(folderAt(folders, ['Reading', 'Greek', 'Basil']), { parentId: '1', missing: ['Greek', 'Basil'] });
+    assert.deepEqual(folderAt(folders, []), { parentId: null, missing: [] });
   });
 });
 

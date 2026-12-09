@@ -1168,6 +1168,12 @@ paths:
           description: a folder's id, or "unfiled" for the notes in none; all of them when left out
           schema:
             type: string
+        - name: nested
+          in: query
+          required: false
+          description: '"1" for a folder''s notes with those of the folders in it, however deep'
+          schema:
+            type: string
         - name: q
           in: query
           required: false
@@ -1833,7 +1839,9 @@ paths:
     get:
       tags:
         - Notes
-      summary: The signed-in reader's folders of notes, by name, with how many notes each holds.
+      summary: >-
+        The signed-in reader's folders of notes, by name, each with the folder it's in (folders go
+        at most 5 deep), and how many notes it holds, itself and with those in it.
       responses:
         '200':
           content:
@@ -1852,13 +1860,24 @@ paths:
     post:
       tags:
         - Notes
-      summary: Make a folder for notes.
+      summary: >-
+        Make a folder for notes, at the top or in another of the reader's. No two folders in the
+        same one have the same name, case aside.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/NoteFolderName'
+              type: object
+              required: [name]
+              properties:
+                name:
+                  description: at most 100 characters
+                  type: string
+                parentId:
+                  description: the folder it goes in; null or left out for the top
+                  type: string
+                  nullable: true
       responses:
         '201':
           content:
@@ -1866,7 +1885,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/NoteFolder'
         '400':
-          description: no name, or one too long
+          description: >-
+            no name, or one too long; no such folder of theirs to put it in, one there of that name,
+            or folders too deep
         '401':
           description: not signed in
   /note-folders/{folderId}:
@@ -1879,13 +1900,22 @@ paths:
     patch:
       tags:
         - Notes
-      summary: Rename one of the reader's folders.
+      summary: >-
+        Rename one of the reader's folders, or move it (with what it holds) into another of theirs,
+        or to the top; never into itself or a folder in it.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/NoteFolderName'
+              type: object
+              properties:
+                name:
+                  type: string
+                parentId:
+                  description: the folder it's moved into; null for the top
+                  type: string
+                  nullable: true
       responses:
         '200':
           content:
@@ -1893,7 +1923,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/NoteFolder'
         '400':
-          description: no name, or one too long
+          description: >-
+            nothing to change, no name or one too long; no such folder to move it into, a folder in
+            itself, one there of that name, or folders too deep
         '401':
           description: not signed in
         '404':
@@ -1901,10 +1933,131 @@ paths:
     delete:
       tags:
         - Notes
-      summary: Delete one of the reader's folders; its notes are left in none.
+      summary: >-
+        Delete one of the reader's folders: its notes and the folders in it are moved up into the
+        folder it was in (at the top: notes into none), a folder renamed ("Name (2)") where one
+        there has its name.
       responses:
         '204':
           description: deleted
+        '401':
+          description: not signed in
+        '404':
+          description: no such folder of theirs
+  /note-folders/{folderId}/split-by-book:
+    parameters:
+      - name: folderId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - Notes
+      summary: >-
+        What splitting a folder by book would do, changing nothing: a folder in it for each book of
+        its own notes (named for the book's title, with its author where two books' titles are the
+        same; a folder of that name already in it used again), and how many notes would stay.
+      parameters:
+        - name: min
+          in: query
+          required: false
+          description: the least notes of a book that make a folder (1 when left out)
+          schema:
+            type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folders, moved, left]
+                properties:
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, existing, noteCount]
+                      properties:
+                        name:
+                          type: string
+                        existing:
+                          description: whether a folder of that name is already in it
+                          type: boolean
+                        noteCount:
+                          type: integer
+                  moved:
+                    type: integer
+                  left:
+                    description: notes on no book, or of a book with fewer than min
+                    type: integer
+        '400':
+          description: no room for folders in it (folders go at most 5 deep)
+        '401':
+          description: not signed in
+        '404':
+          description: no such folder of theirs
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Split a folder by book, as GET describes: its folders made, and each note moved into its
+        book's.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                minNotes:
+                  description: the least notes of a book that make a folder (1 when left out)
+                  type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [created, moved, left]
+                properties:
+                  created:
+                    type: integer
+                  moved:
+                    type: integer
+                  left:
+                    type: integer
+        '400':
+          description: no room for folders in it
+        '401':
+          description: not signed in
+        '404':
+          description: no such folder of theirs
+  /note-folders/{folderId}/merge-subfolders:
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Merge the folders in one of the reader's folders into it: their notes (however deep) moved
+        into it, and they deleted. Undoes a split by book.
+      parameters:
+        - name: folderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [moved, deleted]
+                properties:
+                  moved:
+                    type: integer
+                  deleted:
+                    type: integer
         '401':
           description: not signed in
         '404':
@@ -3002,14 +3155,24 @@ components:
       required:
         - id
         - name
+        - parentId
         - noteCount
+        - totalCount
         - createdAt
       properties:
         id:
           type: string
         name:
           type: string
+        parentId:
+          description: the folder it's in; null at the top
+          type: string
+          nullable: true
         noteCount:
+          description: its own notes
+          type: integer
+        totalCount:
+          description: its notes and those of the folders in it, however deep
           type: integer
         createdAt:
           type: string

@@ -23,15 +23,23 @@ aside.chats-sidebar {
         }
     }
 
+    // all the notes, those in no folder, and the folders (a tree:
+    // components/note_folder_tree.ts), scrolled together
+    .notes-folders-scroll {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 0.125rem;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
     ul.notes-folders {
         display: flex;
         flex-direction: column;
-        flex: 1;
         gap: 0.125rem;
-        min-height: 0;
         margin: 0;
         padding: 0;
-        overflow-y: auto;
         list-style: none;
 
         li {
@@ -84,6 +92,32 @@ aside.chats-sidebar {
                 background: var(--light-accent);
             }
         }
+    }
+}
+
+// the folder shown, under the folders it's in
+h1.notes-folder-path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.125rem;
+    min-width: 0;
+
+    > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.125rem;
+        min-width: 0;
+    }
+
+    a {
+        color: var(--gray-purple);
+        font-weight: normal;
+    }
+
+    svg {
+        flex: none;
+        color: var(--gray-purple);
     }
 }
 

@@ -12,7 +12,14 @@ export const MAX_TITLE_LENGTH = 300;
 export const MAX_FOLDER_NAME_LENGTH = 100;
 
 // The NoteFolder and Note schemas in api.yaml
-export type NoteFolder = { id: string, name: string, noteCount: number, createdAt: string };
+export type NoteFolder = {
+  id: string, name: string,
+  // the folder it's in (null: at the top)
+  parentId: string | null,
+  // its own notes, and those of the folders in it too
+  noteCount: number, totalCount: number,
+  createdAt: string,
+};
 
 // Where a note from a Kindle clipping is on the Kindle (see
 // core/kindle_clippings.ts): its book as the Kindle names it, its page there
@@ -48,7 +55,7 @@ export type Note = {
 };
 
 // The notes listed: all of them, those in no folder, or those in one
-export type NotesShown = { all: true } | { unfiled: true } | { folderId: string };
+export type NotesShown = { all: true } | { unfiled: true } | { folderId: string, nested: boolean };
 
 type Checked<T> = T | { error: string };
 
@@ -303,9 +310,10 @@ export const plainQuote = (text: string): string => (
     .join('\n\n')
 );
 
-// The notes a list asks for: ?folder=unfiled, ?folder=<id>, or all of them;
-// undefined for a folder that isn't one
-export const notesShownOf = (folder: unknown): NotesShown | undefined => {
+// The notes a list asks for: ?folder=unfiled, ?folder=<id> (with
+// &nested=1, those of the folders in it too), or all of them; undefined for
+// a folder that isn't one
+export const notesShownOf = (folder: unknown, nested: unknown = undefined): NotesShown | undefined => {
   const id = idOf(folder);
 
   if (folder === undefined || folder === '') {
@@ -315,7 +323,7 @@ export const notesShownOf = (folder: unknown): NotesShown | undefined => {
     return { unfiled: true };
   }
   else if (id !== undefined) {
-    return { folderId: id };
+    return { folderId: id, nested: nested === '1' };
   }
   else {
     return undefined;

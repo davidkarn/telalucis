@@ -327,6 +327,7 @@ export interface NoteFoldersTable {
   id: Generated<string>,          // bigserial
   user_id: string,
   name: string,
+  parent_id: string | null,       // the folder it's in; null at the top
   created_at: Generated<Date>,
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
 }

@@ -1,7 +1,7 @@
 // Where a note's file goes in the vault: <root>/<its folder's name>/<name>.md
 // (in none: <root>/<name>.md), named for its title, else its first words,
 // else its quote's, else its book and page; and a file's place read back.
-import type { ServerNote } from './types.ts';
+import type { FolderInfo, ServerNote } from './types.ts';
 
 const MAX_NAME = 80;
 
@@ -41,18 +41,29 @@ export const noteBaseName = (note: ServerNote): string => {
   return candidates.find((c) => c.length > 0) ?? `Note ${ note.id }`;
 };
 
-export const notePath = (root: string, folderName: string | null, baseName: string): string => (
-  [root, folderName === null ? null : safeFileName(folderName) || 'Folder', `${ baseName }.md`]
-    .filter((p): p is string => p !== null)
-    .join('/')
+// The folders of the vault a site's folder is, from the root down (its
+// name, under those of the folders it's in)
+export const folderDirs = (folders: Record<string, FolderInfo>, id: string | null): string[] => {
+  const dirs: string[] = [];
+  const seen           = new Set<string>();
+
+  for (let at = id; at !== null && folders[at] !== undefined && !seen.has(at); at = folders[at]!.parentId) {
+    seen.add(at);
+    dirs.unshift(safeFileName(folders[at]!.name) || 'Folder');
+  }
+  return dirs;
+};
+
+export const notePath = (root: string, dirs: string[], baseName: string): string => (
+  [root, ...dirs, `${ baseName }.md`].join('/')
 );
 
-// A file's folder (the first folder it's in under the root; null for none)
-// and name, without .md; undefined for one that isn't a note's: outside the
-// root, or not Markdown, or among the files kept
+// A file's folders under the root (none: at its top) and name, without .md;
+// undefined for one that isn't a note's: outside the root, or not Markdown,
+// or among the files kept
 export const placeOf = (
   path: string, root: string, filesDir: string,
-): { folderName: string | null, baseName: string } | undefined => {
+): { folderPath: string[], baseName: string } | undefined => {
   const parts = path.startsWith(`${ root }/`) ? path.slice(root.length + 1).split('/') : [];
   const name  = parts.at(-1) ?? '';
 
@@ -60,6 +71,23 @@ export const placeOf = (
     return undefined;
   }
   else {
-    return { folderName: parts.length > 1 ? parts[0]! : null, baseName: name.slice(0, -3) };
+    return { folderPath: parts.slice(0, -1), baseName: name.slice(0, -3) };
   }
+};
+
+// The site's folder a path of the vault's folders is: the deepest of them
+// the site has (null: the top), and those under it it hasn't, to make
+export const folderAt = (
+  folders: Record<string, FolderInfo>, folderPath: string[],
+): { parentId: string | null, missing: string[] } => {
+  let parentId: string | null = null;
+
+  for (const [i, dir] of folderPath.entries()) {
+    const found = Object.entries(folders).find(([, f]) => f.parentId === parentId && safeFileName(f.name) === dir);
+    if (found === undefined) {
+      return { parentId, missing: folderPath.slice(i) };
+    }
+    parentId = found[0];
+  }
+  return { parentId, missing: [] };
 };

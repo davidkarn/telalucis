@@ -19,8 +19,12 @@ import { EvernoteImportService } from './evernote_import.service.ts';
 import { NoteAssetsService } from './note_assets.service.ts';
 import { SignedInGuard } from './signed_in.guard.ts';
 import {
-  folderNameOf, idOf, newNoteOf, noteChangeOf, noteIdsOf, notesFilterOf, notesMoveOf, notesShownOf,
+  idOf, newNoteOf, noteChangeOf, noteIdsOf, notesFilterOf, notesMoveOf, notesShownOf,
 } from '../core/notes.ts';
+import {
+  ancestorIds, folderChangeOf, MAX_FOLDER_DEPTH, newFolderOf, splitPlan,
+} from '../core/note_folders.ts';
+import type { FolderMade } from '../model/notes.ts';
 import { NoteActions, NoteQueries, type Made } from '../model/notes.ts';
 import { NoteSyncQueries } from '../model/note_sync.ts';
 import { syncCursorOf, syncCursorText, syncPageOf } from '../core/note_sync.ts';
@@ -95,16 +99,18 @@ export class NotesController {
     @Inject(NoteAssetsService) private readonly assets: NoteAssetsService,
   ) {}
 
-  // ?folder=<id> for a folder's, ?folder=unfiled for those in none; all of them
-  // without. ?q=<words>, ?title=, ?author=: only those with them (see
-  // NotesFilter in core/notes.ts).
+  // ?folder=<id> for a folder's (with &nested=1, those of the folders in it
+  // too), ?folder=unfiled for those in none; all of them without.
+  // ?q=<words>, ?title=, ?author=: only those with them (see NotesFilter in
+  // core/notes.ts).
   @Get()
   async list(
-    @Req() req: Request, @Query('folder') folder: unknown, @Query('q') q: unknown,
-    @Query('title') title: unknown, @Query('author') author: unknown, @Query('tag') tag: unknown,
+    @Req() req: Request, @Query('folder') folder: unknown, @Query('nested') nested: unknown,
+    @Query('q') q: unknown, @Query('title') title: unknown, @Query('author') author: unknown,
+    @Query('tag') tag: unknown,
   ) {
     const userId = userIdOf(req);
-    const shown  = notesShownOf(folder);
+    const shown  = notesShownOf(folder, nested);
 
     if (shown === undefined) {
       throw new NotFoundException('No such folder');
@@ -337,41 +343,115 @@ export class NotesController {
   }
 }
 
+// A folder made or changed, or why it wasn't (400)
+const folderOrRefused = (result: FolderMade | undefined) => {
+  if (result === undefined) {
+    throw new NotFoundException('No such folder');
+  }
+  else if ('refused' in result) {
+    throw new BadRequestException(result.refused);
+  }
+  else {
+    return result.made;
+  }
+};
+
+// The least notes of a book a split makes a folder for, as asked (?min= or
+// { minNotes }): 1 by default
+const minNotesOf = (raw: unknown): number => {
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : 1;
+  return Number.isSafeInteger(n) && n >= 1 && n <= 1000 ? n : 1;
+};
+
 @Controller('note-folders')
 export class NoteFoldersController {
   constructor(@Inject(DB) private readonly db: Kysely<Database>) {}
 
+  // The reader's folders, each with the folder it's in (see core/note_folders.ts)
   @Get()
   async list(@Req() req: Request) {
     return { items: await NoteQueries.findFolders(this.db, userIdOf(req)) };
   }
 
+  // A folder made, at the top or in one of the reader's ({ name, parentId })
   @Post()
   async create(@Req() req: Request, @Body() body: unknown) {
     const userId = userIdOf(req);
-    return NoteActions.createFolder(this.db, userId, checked(folderNameOf(body)).name);
+    const folder = checked(newFolderOf(body));
+    return folderOrRefused(await NoteActions.createFolder(this.db, userId, folder.name, folder.parentId));
   }
 
+  // A folder renamed, or moved into another (parentId; null: to the top)
   @Patch(':folderId')
-  async rename(@Req() req: Request, @Param('folderId') id: string, @Body() body: unknown) {
+  async update(@Req() req: Request, @Param('folderId') id: string, @Body() body: unknown) {
     const userId = userIdOf(req);
-    const name   = checked(folderNameOf(body)).name;
-    const folder = await NoteActions.renameFolder(this.db, userId, idOrNotFound(id, 'folder'), name);
-
-    if (folder === undefined) {
-      throw new NotFoundException('No such folder');
-    }
-    else {
-      return folder;
-    }
+    const change = checked(folderChangeOf(body));
+    return folderOrRefused(await NoteActions.updateFolder(this.db, userId, idOrNotFound(id, 'folder'), change));
   }
 
-  // Its notes are left in no folder
+  // What it held (its notes and folders) is moved up into the folder it's in
   @Delete(':folderId')
   @HttpCode(204)
   async delete(@Req() req: Request, @Param('folderId') id: string) {
     if (!await NoteActions.deleteFolder(this.db, userIdOf(req), idOrNotFound(id, 'folder'))) {
       throw new NotFoundException('No such folder');
+    }
+  }
+
+  // What splitting a folder by book would do (?min=: the least notes of a
+  // book that make a folder): the folders its notes would go into, and the
+  // notes left in it
+  @Get(':folderId/split-by-book')
+  async splitPreview(@Req() req: Request, @Param('folderId') id: string, @Query('min') min: unknown) {
+    const { plan } = await this.splitPlanOf(userIdOf(req), idOrNotFound(id, 'folder'), minNotesOf(min));
+    return {
+      folders: plan.folders.map((f) => ({ name: f.name, existing: f.folderId !== null, noteCount: f.noteIds.length })),
+      moved:   plan.folders.reduce((n, f) => n + f.noteIds.length, 0),
+      left:    plan.left.length,
+    };
+  }
+
+  // Split a folder by book ({ minNotes }): a folder in it for each book of
+  // its notes, named for the book (those of that name already in it used
+  // again), each note moved into its book's
+  @Post(':folderId/split-by-book')
+  @HttpCode(200)
+  async split(@Req() req: Request, @Param('folderId') id: string, @Body() body: unknown) {
+    const userId   = userIdOf(req);
+    const folderId = idOrNotFound(id, 'folder');
+    const minNotes = minNotesOf((typeof body === 'object' && body !== null ? body as Record<string, unknown> : {})['minNotes']);
+    const { plan } = await this.splitPlanOf(userId, folderId, minNotes);
+    return { ...await NoteActions.splitFolder(this.db, userId, folderId, plan), left: plan.left.length };
+  }
+
+  // The folders in a folder merged into it: their notes moved into it, and
+  // they deleted
+  @Post(':folderId/merge-subfolders')
+  @HttpCode(200)
+  async merge(@Req() req: Request, @Param('folderId') id: string) {
+    const userId   = userIdOf(req);
+    const folderId = idOrNotFound(id, 'folder');
+
+    if (!await NoteQueries.ownsFolder(this.db, userId, folderId)) {
+      throw new NotFoundException('No such folder');
+    }
+    else {
+      return NoteActions.mergeSubfolders(this.db, userId, folderId);
+    }
+  }
+
+  private async splitPlanOf(userId: string, folderId: string, minNotes: number) {
+    const folders = (await NoteQueries.findFolders(this.db, userId)).map((f) => ({ id: f.id, name: f.name, parentId: f.parentId }));
+
+    if (!folders.some((f) => f.id === folderId)) {
+      throw new NotFoundException('No such folder');
+    }
+    else if (ancestorIds(folders, folderId).length + 2 > MAX_FOLDER_DEPTH) {
+      throw new BadRequestException(`Folders can go at most ${ MAX_FOLDER_DEPTH } deep: this one has no room for more in it`);
+    }
+    else {
+      const notes = await NoteQueries.findFolderNotesBooks(this.db, userId, folderId);
+      return { plan: splitPlan(notes, folders.filter((f) => f.parentId === folderId), minNotes) };
     }
   }
 }

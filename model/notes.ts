@@ -9,15 +9,30 @@ import {
   containsPattern, type NewNote, type Note, type NoteChange, type NoteFolder, type NotesFilter,
   type NotesShown,
 } from '../core/notes.ts';
+import {
+  descendantIds, placeRefusal, renamesMovingUp, type FolderChange, type NoteOfBook, type SplitPlan,
+} from '../core/note_folders.ts';
 
 // How many notes a list shows, the latest first
 const NOTES_LISTED = 1000;
 
-type FolderRow = { id: string, name: string, note_count: number, created_at: Date };
+type FolderRow = { id: string, name: string, parent_id: string | null, note_count: number, created_at: Date };
 
-const folderOf = (r: FolderRow): NoteFolder => ({
-  id: r.id, name: r.name, noteCount: r.note_count, createdAt: r.created_at.toISOString(),
-});
+// Folders as listed, each with its notes counted with those of the folders
+// in it
+const foldersOf = (rows: FolderRow[]): NoteFolder[] => {
+  const refs = rows.map((r) => ({ id: r.id, name: r.name, parentId: r.parent_id }));
+  const own  = new Map(rows.map((r) => [r.id, r.note_count]));
+
+  return rows.map((r) => ({
+    id:         r.id,
+    name:       r.name,
+    parentId:   r.parent_id,
+    noteCount:  r.note_count,
+    totalCount: r.note_count + descendantIds(refs, r.id).reduce((n, id) => n + (own.get(id) ?? 0), 0),
+    createdAt:  r.created_at.toISOString(),
+  }));
+};
 
 type NoteRow = {
   id: string, folder_id: string | null, book_id: string | null, book_title: string | null,
@@ -71,7 +86,7 @@ const notesWithBooks = (db: Kysely<Database>, userId: string) => (
 const findFolders = async(db: Kysely<Database>, userId: string): Promise<NoteFolder[]> => {
   const rows = await db.selectFrom('note_folders as f')
     .select([
-      'f.id', 'f.name', 'f.created_at',
+      'f.id', 'f.name', 'f.parent_id', 'f.created_at',
       sql<number>`(select count(*)::int from notes n where n.folder_id = f.id)`.as('note_count'),
     ])
     .where('f.user_id', '=', userId)
@@ -79,7 +94,7 @@ const findFolders = async(db: Kysely<Database>, userId: string): Promise<NoteFol
     .orderBy('f.id')
     .execute();
 
-  return rows.map(folderOf);
+  return foldersOf(rows);
 };
 
 // Whether a folder is the reader's
@@ -127,8 +142,12 @@ const findNotes = async(
   const base = notesWithBooks(db, userId)
     .select(sql<number>`count(*) over ()::int`.as('total'))
     .where(sql<boolean>`${ filteredSql(filter) }`);
-  const rows = await ('folderId' in shown
-    ? base.where('n.folder_id', '=', shown.folderId)
+  // the folder's, and with nested, those of the folders in it
+  const folderIds = !('folderId' in shown)
+    ? []
+    : [shown.folderId, ...(shown.nested ? descendantIds(await folderRefs(db, userId), shown.folderId) : [])];
+  const rows      = await ('folderId' in shown
+    ? base.where('n.folder_id', 'in', folderIds)
     : 'unfiled' in shown
       ? base.where('n.folder_id', 'is', null)
       : base)
@@ -308,34 +327,139 @@ const deleteNotes = async(db: Kysely<Database>, userId: string, noteIds: string[
   return Number(result.numDeletedRows);
 };
 
-const createFolder = async(db: Kysely<Database>, userId: string, name: string): Promise<NoteFolder> => {
-  const row = await db.insertInto('note_folders')
-    .values({ user_id: userId, name })
-    .returning(['id', 'name', 'created_at'])
-    .executeTakeFirstOrThrow();
+// A reader's folders, as the checks on them take them
+const folderRefs = async(db: Kysely<Database>, userId: string) => (
+  (await findFolders(db, userId)).map((f) => ({ id: f.id, name: f.name, parentId: f.parentId }))
+);
 
-  return folderOf({ ...row, note_count: 0 });
-};
+// A folder made, or why it wasn't
+export type FolderMade = { made: NoteFolder } | { refused: string };
 
-// Rename one of a reader's folders; undefined when it isn't theirs
-const renameFolder = async(
-  db: Kysely<Database>, userId: string, id: string, name: string,
-): Promise<NoteFolder | undefined> => {
-  const result = await db.updateTable('note_folders').set({ name })
-    .where('id', '=', id).where('user_id', '=', userId)
-    .executeTakeFirst();
+// Make a folder, at the top or in another of the reader's (see placeRefusal)
+const createFolder = async(
+  db: Kysely<Database>, userId: string, name: string, parentId: string | null = null,
+): Promise<FolderMade> => db.transaction().execute(async(trx) => {
+  const refused = placeRefusal(await folderRefs(trx, userId), null, parentId, name);
 
-  return result.numUpdatedRows === 0n
-    ? undefined
-    : (await findFolders(db, userId)).find((f) => f.id === id);
-};
+  if (refused !== null) {
+    return { refused };
+  }
+  else {
+    const { id } = await trx.insertInto('note_folders')
+      .values({ user_id: userId, name, parent_id: parentId })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return { made: (await findFolders(trx, userId)).find((f) => f.id === id)! };
+  }
+});
 
-// Delete one of a reader's folders, its notes left in none; whether there was
-// one to delete
-const deleteFolder = async(db: Kysely<Database>, userId: string, id: string): Promise<boolean> => {
-  const result = await db.deleteFrom('note_folders').where('id', '=', id).where('user_id', '=', userId).executeTakeFirst();
-  return result.numDeletedRows > 0n;
-};
+// Rename one of a reader's folders, or move it into another (null: to the
+// top); undefined when it isn't theirs
+const updateFolder = async(
+  db: Kysely<Database>, userId: string, id: string, change: FolderChange,
+): Promise<FolderMade | undefined> => db.transaction().execute(async(trx) => {
+  const folders  = await folderRefs(trx, userId);
+  const folder   = folders.find((f) => f.id === id);
+  const name     = change.name ?? folder?.name ?? '';
+  const parentId = change.parentId === undefined ? folder?.parentId ?? null : change.parentId;
+  const refused  = folder === undefined ? null : placeRefusal(folders, id, parentId, name);
+
+  if (folder === undefined) {
+    return undefined;
+  }
+  else if (refused !== null) {
+    return { refused };
+  }
+  else {
+    await trx.updateTable('note_folders').set({ name, parent_id: parentId })
+      .where('id', '=', id).where('user_id', '=', userId)
+      .execute();
+    return { made: (await findFolders(trx, userId)).find((f) => f.id === id)! };
+  }
+});
+
+// Delete one of a reader's folders, what it held moved up into its own (its
+// folders renamed where one there has the same name); whether there was one
+// to delete
+const deleteFolder = async(db: Kysely<Database>, userId: string, id: string): Promise<boolean> => (
+  db.transaction().execute(async(trx) => {
+    const folders = await folderRefs(trx, userId);
+    const folder  = folders.find((f) => f.id === id);
+
+    if (folder === undefined) {
+      return false;
+    }
+    else {
+      const renames = renamesMovingUp(folders, id);
+      for (const child of folders.filter((f) => f.parentId === id)) {
+        await trx.updateTable('note_folders')
+          .set({ parent_id: folder.parentId, name: renames.get(child.id) ?? child.name })
+          .where('id', '=', child.id)
+          .execute();
+      }
+      await trx.updateTable('notes').set({ folder_id: folder.parentId })
+        .where('user_id', '=', userId).where('folder_id', '=', id)
+        .execute();
+      await trx.deleteFrom('note_folders').where('id', '=', id).where('user_id', '=', userId).execute();
+      return true;
+    }
+  })
+);
+
+// The notes of one of a reader's folders (its own), with their books' titles
+// and authors (a note on no book: the Kindle's, else none), to split by book
+const findFolderNotesBooks = async(db: Kysely<Database>, userId: string, folderId: string): Promise<NoteOfBook[]> => (
+  (await db.selectFrom('notes as n')
+    .leftJoin('books as b', 'b.id', 'n.book_id')
+    .leftJoin('kindle_clippings as k', 'k.note_id', 'n.id')
+    .select(['n.id', bookTitleSql.as('title'), bookAuthorSql.as('author')])
+    .where('n.user_id', '=', userId)
+    .where('n.folder_id', '=', folderId)
+    .orderBy('n.id')
+    .execute()).map((r) => ({ noteId: r.id, title: r.title, author: r.author }))
+);
+
+// Split one of a reader's folders by book, as planned (see splitPlan): the
+// folders made in it, and the notes moved into them (those still in it)
+const splitFolder = async(
+  db: Kysely<Database>, userId: string, folderId: string, plan: SplitPlan,
+): Promise<{ created: number, moved: number }> => db.transaction().execute(async(trx) => {
+  let created = 0;
+  let moved   = 0;
+
+  for (const folder of plan.folders) {
+    const id = folder.folderId ?? (await trx.insertInto('note_folders')
+      .values({ user_id: userId, name: folder.name, parent_id: folderId })
+      .returning('id')
+      .executeTakeFirstOrThrow()).id;
+    created += folder.folderId === null ? 1 : 0;
+    moved   += Number((await trx.updateTable('notes').set({ folder_id: id })
+      .where('user_id', '=', userId)
+      .where('folder_id', '=', folderId)
+      .where('id', 'in', folder.noteIds)
+      .executeTakeFirst()).numUpdatedRows);
+  }
+  return { created, moved };
+});
+
+// The folders in one of a reader's folders merged into it: their notes moved
+// into it, and they deleted
+const mergeSubfolders = async(
+  db: Kysely<Database>, userId: string, folderId: string,
+): Promise<{ moved: number, deleted: number }> => db.transaction().execute(async(trx) => {
+  const inside = descendantIds(await folderRefs(trx, userId), folderId);
+
+  if (inside.length === 0) {
+    return { moved: 0, deleted: 0 };
+  }
+  else {
+    const moved = await trx.updateTable('notes').set({ folder_id: folderId })
+      .where('user_id', '=', userId).where('folder_id', 'in', inside)
+      .executeTakeFirst();
+    await trx.deleteFrom('note_folders').where('user_id', '=', userId).where('id', 'in', inside).execute();
+    return { moved: Number(moved.numUpdatedRows), deleted: inside.length };
+  }
+});
 
 export type NotesTag = { tag: string, noteCount: number };
 
@@ -360,11 +484,21 @@ export const NoteQueries = {
   findNotesById,
   findNotesMarkdown,
   findNotesBooks,
+  findFolderNotesBooks,
   findPageNotes,
   findTags,
   ownsFolder,
 };
 
 export const NoteActions = {
-  createNote, updateNote, deleteNote, moveNotes, deleteNotes, createFolder, renameFolder, deleteFolder,
+  createNote,
+  updateNote,
+  deleteNote,
+  moveNotes,
+  deleteNotes,
+  createFolder,
+  updateFolder,
+  deleteFolder,
+  splitFolder,
+  mergeSubfolders,
 };

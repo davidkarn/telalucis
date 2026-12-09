@@ -25,7 +25,10 @@ export type ServerNote = {
   updatedAt: string,
 };
 
-export type ServerFolder = { id: string, name: string };
+// a folder; parentId: the folder it's in (null at the top)
+export type ServerFolder = { id: string, name: string, parentId: string | null };
+
+export type FolderInfo = { name: string, parentId: string | null };
 
 export type NoteChanges = {
   cursor: string,
@@ -47,7 +50,8 @@ export type SyncState = {
   // where the API's changes were last asked from ('' for the start)
   cursor: string,
   notes: Record<string, SyncedNote>,
-  folders: Record<string, string>,
+  // the site's folders, by id
+  folders: Record<string, FolderInfo>,
   // the files of notes kept in the vault: their asset ids' extensions
   files: Record<string, string>,
 };

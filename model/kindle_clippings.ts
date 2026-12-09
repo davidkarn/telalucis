@@ -230,15 +230,17 @@ const updateClipping = async(
   }
 };
 
-// A reader's folder of this name, made when they have none
+// A reader's folder of this name at the top (case aside), made when they
+// have none
 const findOrCreateFolder = async(db: Kysely<Database>, userId: string, name: string): Promise<string> => {
   const found = await db.selectFrom('note_folders').select('id')
-    .where('user_id', '=', userId).where('name', '=', name)
+    .where('user_id', '=', userId).where('parent_id', 'is', null)
+    .where(sql<boolean>`lower(name) = lower(${ name })`)
     .orderBy('id')
     .executeTakeFirst();
 
   return found?.id ?? (await db.insertInto('note_folders')
-    .values({ user_id: userId, name })
+    .values({ user_id: userId, name, parent_id: null })
     .returning('id')
     .executeTakeFirstOrThrow()).id;
 };

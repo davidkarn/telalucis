@@ -4,7 +4,8 @@
 // books the reader's notes are on. Kept in the page's URL (?q=, ?title=,
 // ?author=), written once typing stops; a note's filter icons set them too.
 // The tag the notes are shown for (?tag=, chosen on a note or in the sidebar)
-// is shown here, to remove.
+// is shown here, to remove. A folder with folders in it (nestable) can show
+// their notes with its own (?nested=1).
 import { createElement as __ } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -17,12 +18,13 @@ import './notes_filter.scss'
 // How long typing must stop for before the notes are filtered
 const TYPING_MS = 300;
 
-export function NotesFilterBar() {
+export function NotesFilterBar({nestable = false}: {nestable?: boolean}) {
   const [q, setQ]           = useDebouncedSearchParam('q', TYPING_MS);
   const [title, setTitle]   = useDebouncedSearchParam('title', TYPING_MS);
   const [author, setAuthor] = useDebouncedSearchParam('author', TYPING_MS);
   const [params, setParams] = useSearchParams();
   const tag                 = params.get('tag') ?? '';
+  const nested              = params.get('nested') === '1';
   const books               = useQuery(notesBooksQuery());
   const titles              = [...new Set(books.data?.items.map((b) => b.title) ?? [])];
   const authors             = [...new Set(books.data?.items.map((b) => b.author) ?? [])]
@@ -57,6 +59,14 @@ export function NotesFilterBar() {
           type: 'button', title: 'Show notes with any tags', 'aria-label': `Stop showing only notes tagged ${tag}`,
           onClick: () => setParams((p) => withParam(p, 'tag', null)),
         }, __(X, {size: 12})),
+      ),
+      nestable && __('label', {className: 'notes-filter-nested'},
+        __('input', {
+          type:     'checkbox',
+          checked:  nested,
+          onChange: () => setParams((p) => withParam(p, 'nested', nested ? null : '1')),
+        }),
+        'Include its folders',
       ),
       hasNotesFilter({q, title, author, tag}) && __('button', {
         type:      'button',
