@@ -132,6 +132,21 @@ export class NotesController {
     }
   }
 
+  // The reader's notes on a page of a book (?book=<id>&page=<number>), the
+  // earliest first: to show beside it, their quotes marked on it
+  @Get('on-page')
+  async onPage(@Req() req: Request, @Query('book') book: unknown, @Query('page') page: unknown) {
+    const userId     = userIdOf(req);
+    const pageNumber = typeof page === 'string' && /^\d{1,9}$/.test(page) ? Number(page) : undefined;
+
+    if (typeof book !== 'string' || book.length === 0 || book.length > 200 || pageNumber === undefined) {
+      throw new BadRequestException('Give a book (?book=) and a page (?page=)');
+    }
+    else {
+      return { items: await NoteQueries.findPageNotes(this.db, userId, book, pageNumber) };
+    }
+  }
+
   // The books the reader's notes are on, with how many each has
   @Get('books')
   async books(@Req() req: Request) {

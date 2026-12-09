@@ -5,7 +5,7 @@ import {
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
   fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
-  fetchConversations, fetchConversation, fetchEvernoteImport, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchNotesTags, fetchApiTokens, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
+  fetchConversations, fetchConversation, fetchEvernoteImport, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchNotesTags, fetchApiTokens, fetchPageNotes, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
   type NotesFilter, type NotesFolder,
 } from './api'
 
@@ -267,6 +267,14 @@ export const notesQuery = (folder: NotesFolder, filter: NotesFilter) => queryOpt
 });
 
 // The tags of the reader's notes, with how many notes have each
+// The reader's notes on a page of a book (under ['notes'], so made or changed
+// notes refresh them)
+export const pageNotesQuery = (bookId: string, pageNumber: number) => queryOptions({
+  queryKey:  ['notes', 'page', bookId, pageNumber],
+  queryFn:   () => fetchPageNotes(bookId, pageNumber),
+  staleTime: 60_000,
+});
+
 // The reader's personal tokens (for an app syncing their notes)
 export const apiTokensQuery = () => queryOptions({
   queryKey: ['api-tokens'],

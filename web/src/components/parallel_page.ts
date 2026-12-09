@@ -10,9 +10,8 @@ import { match, P } from 'ts-pattern';
 import './parallel_page.scss';
 import { type BookPage, type PageBlock, type ParallelText } from '../api';
 import { parallelPageQuery } from '../queries';
-import { safeHtml } from '../core/safe_html';
 import { parallelRows } from '../../../core/parallel_rows';
-import { markWords } from '../../../core/latin_words';
+import { PageHtml } from './page_html';
 
 const languageNames = new Intl.DisplayNames(['en'], {type: 'language'});
 
@@ -56,13 +55,12 @@ export function ParallelPageView({bookId, page, text, alone, renderBlock}: {
   const lang     = text.language;
   // a Latin text's words marked to look them up (see latin_words.ts)
   const latin    = lang === 'la' ? {'data-latin-source': 'parallel'} : {};
-  const html     = (h: string) => ({__html: lang === 'la' ? markWords(safeHtml(h)) : safeHtml(h)});
 
   return match({parallel, alone})
     .with({parallel: {data: P.nonNullable}, alone: true}, ({parallel: {data}}) => (
       __('article', {className: 'page parallel-alone', lang, ...latin},
         data.blocks.map((block, j) => (
-          __('div', {key: j, className: 'block', dangerouslySetInnerHTML: html(block.html)})
+          __(PageHtml, {key: j, className: 'block', html: block.html, latin: lang === 'la'})
         )),
         data.blocks.length === 0 && __('p', {className: 'muted parallel-none'},
           `No ${languageName(lang)} for this page.`
@@ -81,14 +79,14 @@ export function ParallelPageView({bookId, page, text, alone, renderBlock}: {
             ),
             row.parallel.length > 0 && __('div', {className: 'parallel-text', lang, ...latin},
               row.parallel.map((h, j) => (
-                __('div', {key: j, className: 'block', dangerouslySetInnerHTML: html(h)})
+                __(PageHtml, {key: j, className: 'block', html: h, latin: lang === 'la'})
               ))
             ),
           )
         )),
         unaligned.length > 0 && __('div', {className: 'parallel-unaligned', lang, ...latin},
           unaligned.map((h, j) => (
-            __('div', {key: j, className: 'block', dangerouslySetInnerHTML: html(h)})
+            __(PageHtml, {key: j, className: 'block', html: h, latin: lang === 'la'})
           ))
         ),
         data.blocks.length === 0 && __('p', {className: 'muted parallel-none'},

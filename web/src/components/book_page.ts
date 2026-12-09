@@ -1,8 +1,8 @@
 import { createElement as __, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './book_page.scss';
 import { keepPreviousData, useQuery, type DefinedUseQueryResult, type UseQueryResult } from '@tanstack/react-query';
-import { type Book, type BookPage, type ParallelText, type Citation, type CitingBook, type PageBlock, type JournalIssueSummary } from '../api';
-import { citationSourcePageQuery, pageCitationsQuery, pageWordsQuery, parallelWordsQuery } from '../queries';
+import { type Book, type BookPage, type ParallelText, type Citation, type CitingBook, type PageBlock, type JournalIssueSummary, type Note } from '../api';
+import { citationSourcePageQuery, currentUserQuery, pageCitationsQuery, pageNotesQuery, pageWordsQuery, parallelWordsQuery } from '../queries';
 import { match, P } from 'ts-pattern';
 import { assertCond } from '../lib';
 import BookPager from './book_pager';
@@ -18,12 +18,12 @@ import { pagesOnly, pageVolumes } from '../core/page_order'
 import { chapterOfPage, citingAuthorsSummaryForMany, verseRows } from '../core/bible_page'
 import { LoadingSpinner } from './loading_spinner'
 import { EbookDownloads } from './ebook_downloads'
-import { safeHtml } from '../core/safe_html'
 import { SourceLink } from './source_link'
 import { languageName, ParallelPageView, parallelTextLabel } from './parallel_page'
 import { LatinWords } from './latin_words'
 import { NoteSelection } from './note_selection'
-import { markWords } from '../../../core/latin_words'
+import { PageHtml } from './page_html'
+import { noteAt, PageNotes, showNoteCard, useNoteRanges } from './page_notes'
 import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
 import { workPath } from '../core/works'
 
@@ -32,6 +32,8 @@ const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 
 // a page's citations while they load: one array, so what's worked out from them isn't redone
 const NO_CITATIONS: Citation[] = [];
+// the reader's notes on a page, while they load or when signed out (likewise)
+const NO_NOTES: Note[] = [];
 
 // What a reader chose to see of a book with parallel texts: its own text alone, a parallel
 // text alone, or the two side by side
@@ -224,6 +226,27 @@ export const BookPageView = ({
   const latinPage      = book.language === 'la' && !book.isBible;
   const latinParallel  = parallelShown !== null && parallelShown.text.language === 'la' && !book.isBible;
   const pageWords      = useQuery({...pageWordsQuery(book.id, pageId), enabled: latinPage});
+
+  // a signed-in reader's notes on the page: their quotes marked on it, and
+  // listed above its citations (see page_notes.ts); the one pointed at, else
+  // the one chosen (on this page), marked more strongly
+  const signedIn                  = useQuery(currentUserQuery()).data?.user != null;
+  const pageNotes                 = useQuery({
+    ...pageNotesQuery(book.id, page?.pageNumber ?? -1), enabled: signedIn && page !== null,
+  }).data?.items ?? NO_NOTES;
+  const pageText                  = useRef<HTMLDivElement>(null);
+  const [pointedNote, pointNote]  = useState<string | null>(null);
+  const [chosenNote, chooseNote]  = useState<{pageId: number, noteId: string} | null>(null);
+  const activeNote                = pointedNote ?? (chosenNote?.pageId === pageId ? chosenNote.noteId : null);
+  const noteRanges                = useNoteRanges(pageText, pageNotes, activeNote);
+  // a click on a quote marked (not one ending a selection) chooses its note
+  const clickPageText             = (e: React.MouseEvent) => {
+    const id = window.getSelection()?.isCollapsed === false ? null : noteAt(noteRanges, e.clientX, e.clientY);
+    if (id !== null) {
+      chooseNote({pageId, noteId: id});
+      showNoteCard(id);
+    }
+  };
   const parallelWords  = useQuery({
     ...parallelWordsQuery(book.id, parallelShown?.text.id ?? '', pageId), enabled: latinParallel,
   });
@@ -269,7 +292,7 @@ export const BookPageView = ({
                 ),                
                 headerBlocks.map((block) => (
                   __('div', {className: 'page-header-item'},
-                    __('div', {dangerouslySetInnerHTML: {__html: safeHtml(block.html)}}),
+                    __(PageHtml, {html: block.html}),
                   )
                 )),
                 __('div', {className: 'spacer'}),
@@ -309,7 +332,9 @@ export const BookPageView = ({
                   : book.author),
               !sideColumn && bookLinks,
             ),
-            // text selected on the page can be kept as a note (see note_selection.ts)
+            // text selected on the page can be kept as a note (see note_selection.ts); the
+            // reader's notes' quotes are marked in it
+            __('div', {className: 'page-text', ref: pageText, onClick: clickPageText},
             __(NoteSelection, {
               bookId: book.id, pageNumber: page.pageNumber, bookTitle: book.title, printedPageNumber: page.printedPageNumber,
             },
@@ -348,9 +373,18 @@ export const BookPageView = ({
                 )
               ))
             ),
+            ),
           ),
           sideColumn && __('aside', {className: 'cited-by'},
             bookLinks,
+            pageNotes.length > 0 && __(PageNotes, {
+              notes:    pageNotes,
+              ranges:   noteRanges,
+              activeId: activeNote,
+              bookTitle: book.title,
+              onPoint:  pointNote,
+              onChoose: (noteId: string) => chooseNote({pageId, noteId}),
+            }),
             __('h2', {}, 'Cited by'),
 
             match({citations, error: citationsError})
@@ -560,7 +594,7 @@ function Block({block, hrefForCitedBook, latin = false}: {
 }) {
   return (
     __('div', {className: 'block block-' + block.label, ...(latin ? {'data-latin-source': 'page'} : {})},
-      __('div', {dangerouslySetInnerHTML: {__html: latin ? markWords(safeHtml(block.html)) : safeHtml(block.html)}}),
+      __(PageHtml, {html: block.html, latin}),
       block.citations.length > 0 && __('ul', {className: 'citations'},
         block.citations.map(c => {
           const text = [
@@ -669,7 +703,7 @@ function SourcePage({citation}: {citation: Citation}) {
     .otherwise(() => (
       html.length === 0
         ? null
-        : __('div', {className: 'source-page', dangerouslySetInnerHTML: {__html: safeHtml(html)}})
+        : __(PageHtml, {className: 'source-page', html})
     ));
 }
 

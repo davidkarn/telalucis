@@ -254,6 +254,18 @@ const findNotesMarkdown = async(
   return new Map(rows.map((r) => [r.id, r.body_markdown]));
 };
 
+// A reader's notes on a page of a book, the earliest first
+const findPageNotes = async(
+  db: Kysely<Database>, userId: string, bookId: string, pageNumber: number,
+): Promise<Note[]> => (
+  (await notesWithBooks(db, userId)
+    .where('n.book_id', '=', bookId)
+    .where('n.page_number', '=', pageNumber)
+    .orderBy('n.created_at')
+    .orderBy('n.id')
+    .execute()).map(noteOf)
+);
+
 // Some of a reader's notes, by id (those that aren't theirs left out)
 const findNotesById = async(db: Kysely<Database>, userId: string, ids: string[]): Promise<Note[]> => (
   ids.length === 0
@@ -342,7 +354,15 @@ const findTags = async(db: Kysely<Database>, userId: string): Promise<NotesTag[]
 };
 
 export const NoteQueries = {
-  findFolders, findNotes, findNote, findNotesById, findNotesMarkdown, findNotesBooks, findTags, ownsFolder,
+  findFolders,
+  findNotes,
+  findNote,
+  findNotesById,
+  findNotesMarkdown,
+  findNotesBooks,
+  findPageNotes,
+  findTags,
+  ownsFolder,
 };
 
 export const NoteActions = {

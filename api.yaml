@@ -1552,6 +1552,42 @@ paths:
           description: not signed in
         '404':
           description: no such import of theirs
+  /notes/on-page:
+    get:
+      tags:
+        - Notes
+      summary: >-
+        The signed-in reader's notes on a page of a book, the earliest first (to show beside the
+        page, their quotes marked on it).
+      parameters:
+        - name: book
+          in: query
+          required: true
+          description: the book's id
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: true
+          description: the page's number
+          schema:
+            type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Note'
+        '400':
+          description: no book or page given
+        '401':
+          description: not signed in
   /notes/changes:
     get:
       tags:

@@ -920,6 +920,11 @@ export const updateNote = (noteId: string, change: NoteChange): Promise<Note> =>
   requestJson('PATCH', `/notes/${encodeURIComponent(noteId)}`, change)
 );
 
+// GET /notes/on-page: the reader's notes on a page of a book, the earliest first
+export const fetchPageNotes = (bookId: string, pageNumber: number): Promise<{ items: Note[] }> => (
+  requestJson('GET', `/notes/on-page?book=${encodeURIComponent(bookId)}&page=${pageNumber}`)
+);
+
 export const deleteNote = (noteId: string): Promise<void> => (
   requestNoContent('DELETE', `/notes/${encodeURIComponent(noteId)}`)
 );
