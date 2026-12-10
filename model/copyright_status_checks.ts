@@ -152,6 +152,31 @@ const findBooksWithoutCheck = (
 };
 
 // Save a book's check; manual: set by hand (the admin panel). Returns its id.
+// The books whose year of publication is known, through `lastYear`, with
+// their journals' names (for articles) and their latest checks' (null for
+// those never checked): its status, whether it was made by hand, and its
+// notes
+const findDatedBooks = (db: Kysely<Database>, lastYear: number) => (
+  db.selectFrom('books')
+    .leftJoinLateral((eb) => eb.selectFrom('copyright_status_check')
+      .select(['copyright_status_check.copyright_status', 'copyright_status_check.manual', 'copyright_status_check.notes'])
+      .whereRef('copyright_status_check.book_id', '=', 'books.id')
+      .orderBy('copyright_status_check.created_at', 'desc')
+      .orderBy('copyright_status_check.id', 'desc')
+      .limit(1)
+      .as('latest'), (join) => join.onTrue())
+    .leftJoin('journal_issues', 'journal_issues.id', 'books.journal_issue_id')
+    .leftJoin('journals', 'journals.id', 'journal_issues.journal_id')
+    .select([
+      'books.id', 'books.title', 'books.author', 'books.published_year', 'books.language',
+      'journals.name as journal', 'latest.copyright_status as status', 'latest.manual', 'latest.notes',
+    ])
+    .where('books.published_year', '<=', lastYear)
+    .orderBy('books.published_year')
+    .orderBy('books.id')
+    .execute()
+);
+
 const saveCheck = async(
   db: Kysely<Database>, check: CopyrightCheck, manual: boolean = false
 ): Promise<string> => {
@@ -186,6 +211,6 @@ const findLatestStatus = async(
 export const CopyrightStatusCheckSql = { latestStatusOf, isShownInSearches, withheldBookIds };
 export const CopyrightStatusCheckScopes = { shownInSearches };
 export const CopyrightStatusCheckQueries = {
-  findBooksWithoutCheck, findBookStatuses, findLatestStatus,
+  findBooksWithoutCheck, findBookStatuses, findLatestStatus, findDatedBooks,
 };
 export const CopyrightStatusCheckActions = { saveCheck };

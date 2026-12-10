@@ -18,6 +18,9 @@ export interface BooksTable {
   collection_last_volume: ColumnType<number | null, number | null | undefined, number | null>,
   // its text's ('en', 'la'); null when not known
   language: ColumnType<string | null, string | null | undefined, string | null>,
+  // the year it was published (the edition held), null when not known (see
+  // core/publication_years.ts)
+  published_year: ColumnType<number | null, number | null | undefined, number | null>,
 }
 
 // How a book's pages are cited (migrations/0007_create_book_pages_to_citations.ts)

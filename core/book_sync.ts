@@ -5,7 +5,9 @@
 // groups, its part names, parallel texts, authors, other ids and names,
 // categories and copyright check. A book whose only changes are its
 // citations' links (relinking sets their reference_book_id, author and title
-// and their groups) has only those copied. Users' tables (notes, page views,
+// and their groups) has only those copied, and one whose row alone has
+// changed (its year filled in, say) its row, and one whose copyright checks
+// alone have, those. Users' tables (notes, page views,
 // ...) are left alone: a book's row is updated, never deleted, as page_views
 // cascade from it. Rows keep their ids, so the target's library tables must
 // be written only by syncing. Pure data and functions; model/book_sync.ts
@@ -86,6 +88,15 @@ export type Fingerprint = { bookId: string, part: string, value: string };
 // The parts that change when a book's citations are relinked
 export const LINK_PARTS = new Set(['links', 'groups']);
 
+// The part that is the book's row alone (its title, its year, ...)
+export const ROW_PARTS = new Set(['book']);
+
+// The part that is its copyright checks (copyright_status_check)
+export const CHECK_PARTS = new Set(['copyright']);
+
+// Its copyright checks' table
+export const CHECK_TABLE = BOOK_TABLES.find((t) => t.table === 'copyright_status_check')!;
+
 // A part's value where the target keeps its rows (see SyncTable.kept): not
 // compared
 export const KEPT_VALUE = 'kept';
@@ -93,8 +104,14 @@ export const KEPT_VALUE = 'kept';
 export type SyncPlan = {
   // books to copy whole: new to the target, or changed
   books: string[],
-  // books whose citations' links alone have changed
+  // books whose row alone has changed (and their links, it may be)
+  rows: string[],
+  // books whose citations' links alone have changed (and their row, it may
+  // be)
   links: string[],
+  // books whose copyright checks alone have changed (and the others, it may
+  // be)
+  checks: string[],
   // the target's books not in the source (left alone)
   targetOnly: string[],
 };
@@ -104,12 +121,14 @@ const byBook = (prints: Fingerprint[]): Map<string, Map<string, string>> => prin
   new Map<string, Map<string, string>>(),
 );
 
-// Whether two books' parts (all, or the links' only) differ
+// Whether two books' parts of a kind differ
 const differ = (
-  source: Map<string, string>, target: Map<string, string>, links: boolean,
+  source: Map<string, string>, target: Map<string, string>, of: (part: string) => boolean,
 ): boolean => [...new Set([...source.keys(), ...target.keys()])]
-  .filter((part) => LINK_PARTS.has(part) === links && target.get(part) !== KEPT_VALUE)
+  .filter((part) => of(part) && target.get(part) !== KEPT_VALUE)
   .some((part) => source.get(part) !== target.get(part));
+
+const contentPart = (part: string) => !LINK_PARTS.has(part) && !ROW_PARTS.has(part) && !CHECK_PARTS.has(part);
 
 // Which books to sync, comparing the source's books' fingerprints with the
 // target's, of the books given (every book when none are)
@@ -119,12 +138,15 @@ export const syncPlan = (
   const sources = byBook(source);
   const targets = byBook(target);
   const wanted  = only === undefined ? [...sources.keys()] : only.filter((id) => sources.has(id));
-  const books   = wanted.filter((id) => !targets.has(id) || differ(sources.get(id)!, targets.get(id)!, false));
-  const links   = wanted.filter((id) => !books.includes(id) && differ(sources.get(id)!, targets.get(id)!, true));
+  const books   = new Set(wanted.filter((id) => !targets.has(id) || differ(sources.get(id)!, targets.get(id)!, contentPart)));
+  const partly  = (of: (part: string) => boolean) => wanted
+    .filter((id) => !books.has(id) && differ(sources.get(id)!, targets.get(id)!, of));
 
   return {
-    books:      books.sort(),
-    links:      links.sort(),
+    books:      [...books].sort(),
+    rows:       partly((part) => ROW_PARTS.has(part)).sort(),
+    links:      partly((part) => LINK_PARTS.has(part)).sort(),
+    checks:     partly((part) => CHECK_PARTS.has(part)).sort(),
     targetOnly: [...targets.keys()].filter((id) => !sources.has(id)).sort(),
   };
 };

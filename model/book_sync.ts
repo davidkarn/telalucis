@@ -5,7 +5,7 @@
 import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type { Database } from '../api/database.ts';
 import {
-  BOOK_TABLES, KEPT_BOOK_COLUMNS, KEPT_VALUE, LINK_TABLES, SHARED_TABLES,
+  BOOK_TABLES, CHECK_TABLE, KEPT_BOOK_COLUMNS, KEPT_VALUE, LINK_TABLES, SHARED_TABLES,
   type BookScope, type Fingerprint, type SyncTable,
 } from '../core/book_sync.ts';
 import { PageCitedCountsCacheActions } from './page_cited_counts_cache.ts';
@@ -278,6 +278,26 @@ const copyBook = (source: Db, target: Db, columns: Columns, bookId: string): Pro
   })
 );
 
+// Copy a book's row from source to target (and the shared rows it
+// references), in one transaction
+const copyRow = (source: Db, target: Db, columns: Columns, bookId: string): Promise<void> => (
+  target.transaction().execute((trx) => copyBookRow(source, trx, columns, bookId))
+);
+
+// Copy a book's copyright checks from source to target, replacing the
+// target's (but those made by hand there), in one transaction; how many were
+const copyChecks = (source: Db, target: Db, columns: Columns, bookId: string): Promise<number> => (
+  target.transaction().execute(async(trx) => {
+    const t    = CHECK_TABLE;
+    const cols = columnsOf(columns, t.table);
+    await sql`DELETE FROM ${ sql.table(t.table) } WHERE ${ scopeOf(t.scope, bookId) } AND NOT ${ sql.ref(t.kept!) }`.execute(trx);
+    const n = await insertRows(trx, t.table, cols, await findRows(source, t.table, cols, scopeOf(t.scope, bookId)), insertConditions(t));
+    // (a withheld book's citations aren't counted)
+    await PageCitedCountsCacheActions.clearCachedCounts(trx);
+    return n;
+  })
+);
+
 // Copy a book's citations' links (their columns, by id, and their groups)
 // from source to target, in one transaction: how many citations and groups
 // were. Its citations must be the same ones in both (see syncPlan).
@@ -313,4 +333,4 @@ const resetSequences = async(target: Db, columns: Columns): Promise<void> => {
 };
 
 export const BookSyncQueries = { findLatestMigration, findColumns, findFingerprints };
-export const BookSyncActions = { copyBook, copyLinks, resetSequences };
+export const BookSyncActions = { copyBook, copyRow, copyLinks, copyChecks, resetSequences };

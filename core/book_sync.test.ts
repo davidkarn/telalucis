@@ -24,7 +24,9 @@ describe('syncPlan', () => {
       ],
     );
 
-    expect(plan).toEqual({ books: ['new', 'reimported'], links: ['relinked'], targetOnly: ['removed'] });
+    expect(plan).toEqual({
+      books: ['new', 'reimported'], rows: [], links: ['relinked'], checks: [], targetOnly: ['removed'],
+    });
   });
 
   it('counts a part the target has no rows of as changed, and leaves parts the target keeps', () => {
@@ -34,6 +36,22 @@ describe('syncPlan', () => {
     );
 
     expect(plan.books).toEqual(['names']);
+    expect(plan.checks).toEqual([]);
+  });
+
+  it('copies the row alone of a book whose row alone has changed', () => {
+    const plan = syncPlan(
+      [...prints('dated', { ...same, book: 'b' }), ...prints('both', { ...same, book: 'b', links: '6' })],
+      [...prints('dated', same), ...prints('both', same)],
+    );
+
+    expect(plan).toMatchObject({ books: [], rows: ['both', 'dated'], links: ['both'], checks: [] });
+  });
+
+  it('copies the checks alone of a book whose copyright checks alone have changed', () => {
+    const plan = syncPlan([...prints('checked', { ...same, copyright: 'free' })], [...prints('checked', same)]);
+
+    expect(plan).toMatchObject({ books: [], rows: [], checks: ['checked'] });
   });
 
   it('plans only the books given', () => {

@@ -30,6 +30,8 @@ import { ImportPoinsotCommand } from './commands/import_poinsot.command.ts';
 import { ImportSalmanticensesCommand } from './commands/import_salmanticenses.command.ts';
 import { SyncBooksCommand } from './commands/sync_books.command.ts';
 import { QueueNotedBooksCommand } from './commands/queue_noted_books.command.ts';
+import { FillPublicationYearsCommand } from './commands/fill_publication_years.command.ts';
+import { CheckCopyrightRecordsCommand } from './commands/check_copyright_records.command.ts';
 import { PlaceDecretumCommand } from './commands/place_decretum.command.ts';
 import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.command.ts';
 import { ImportAugustineLatinCommand } from './commands/import_augustine_latin.command.ts';
@@ -69,6 +71,8 @@ import { DetectBookLanguagesCommand } from './commands/detect_book_languages.com
     ImportSalmanticensesCommand,
     SyncBooksCommand,
     QueueNotedBooksCommand,
+    FillPublicationYearsCommand,
+    CheckCopyrightRecordsCommand,
     PlaceDecretumCommand,
     ImportAquinasLatinCommand,
     ImportAugustineLatinCommand,
