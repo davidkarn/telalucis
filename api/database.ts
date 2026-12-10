@@ -152,6 +152,15 @@ export interface PageCitedCountsCacheTable {
   created_at: Generated<Date>,
 }
 
+// What GET /books/{bookId}/pages/{pageId}/citations answers for a page, cached
+// (migrations/0061_create_page_citations_cache.ts; model/page_citations_cache.ts)
+export interface PageCitationsCacheTable {
+  book_id: string,
+  page_number: number,
+  citations: ColumnType<unknown, string, string>,
+  created_at: Generated<Date>,
+}
+
 // The citations of each cited book counted, cached
 // (migrations/0059_create_book_cited_counts_cache.ts; model/book_cited_counts_cache.ts)
 export interface BookCitedCountsCacheTable {
@@ -657,6 +666,7 @@ export interface Database {
   footnote_extraction_insight_keywords: FootnoteExtractionInsightKeywordsTable,
   page_cited_counts_cache: PageCitedCountsCacheTable,
   book_cited_counts_cache: BookCitedCountsCacheTable,
+  page_citations_cache: PageCitationsCacheTable,
   book_pages_to_citations: BookPagesToCitationsTable,
   alternate_ids: AlternateIdsTable,
   copyright_status_check: CopyrightStatusCheckTable,

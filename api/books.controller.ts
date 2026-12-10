@@ -1,10 +1,14 @@
-import { Controller, Get, Inject, NotFoundException, Param, Query } from '@nestjs/common';
+import { Controller, Get, Inject, NotFoundException, Param, Query, UseInterceptors } from '@nestjs/common';
 import { BooksService } from './books.service';
 import { LatinService } from './latin.service';
 import { idList } from './categories.controller.ts';
 import { id_param, int_param, optional_int_param, paging_params, string_param } from './params';
+import { PublicCacheInterceptor } from './public_cache.interceptor.ts';
 
+// Every answer here is the same for every reader, so shared caches may keep them (see
+// PublicCacheInterceptor)
 @Controller('books')
+@UseInterceptors(PublicCacheInterceptor)
 export class BooksController {
   constructor(
     @Inject(BooksService) private readonly books: BooksService,

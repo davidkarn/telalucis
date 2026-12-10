@@ -6,7 +6,11 @@ info:
     name: David
   version: '1.0.0'
   title: 'cititations api'
-  description: backend for citations browsing and querying
+  description: >-
+    backend for citations browsing and querying.
+    Every successful GET under /books answers the same for every reader and is sent with
+    `Cache-Control: public, max-age=60, s-maxage=3600, stale-while-revalidate=86400`, so
+    shared caches (Cloudflare) may keep it for an hour; errors are sent without it.
 
 paths:
   /books:

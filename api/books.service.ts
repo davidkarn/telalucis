@@ -24,6 +24,7 @@ import {
 import { isBible } from '../core/bible';
 import { BookScopes, BookSelectors } from '../model/books.js';
 import { BookCitedCountsCacheActions, BookCitedCountsCacheSql } from '../model/book_cited_counts_cache.ts';
+import { PageCitationsCacheActions, PageCitationsCacheQueries } from '../model/page_citations_cache.ts';
 import { BookOverviewQueries } from '../model/book_overview.js';
 import { ParallelTextQueries, type ParallelTextRow } from '../model/parallel_texts.ts';
 import { JournalQueries } from '../model/journals.ts';
@@ -459,10 +460,27 @@ export class BooksService {
   // that's a number; roman numerals and unnumbered pages can't be cited by number), or by the
   // parts of one of its book_pages_to_citations rows; and those books' titles and authors. The
   // text of the page each citing footnote is on is fetched separately, when it is shown
-  // (GET /citations/{citationId}/sourcePage). null when there is no such page.
+  // (GET /citations/{citationId}/sourcePage). null when there is no such page. Cached a page at
+  // a time (model/page_citations_cache.ts): the Bible's most cited pages have thousands.
   async getPageCitations(bookId: string, pageNumber: number): Promise<PageCitationsForApi | null> {
     await assertNotWithheld(this.db, bookId);
 
+    const cached = await PageCitationsCacheQueries.findCachedCitations(this.db, bookId, pageNumber);
+
+    if (cached !== undefined) {
+      return cached as PageCitationsForApi;
+    }
+    else {
+      const citations = await this.findPageCitations(bookId, pageNumber);
+      if (citations !== null) {
+        await PageCitationsCacheActions.saveCachedCitations(this.db, bookId, pageNumber, citations);
+      }
+      return citations;
+    }
+  }
+
+  // getPageCitations, worked out from the citations
+  private async findPageCitations(bookId: string, pageNumber: number): Promise<PageCitationsForApi | null> {
     const page = await this.findPage(bookId, pageNumber);
 
     if (!page) {
