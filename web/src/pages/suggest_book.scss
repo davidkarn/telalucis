@@ -1,0 +1,17 @@
+// The page for suggesting a book (suggest_book.ts), laid out as the contact
+// page is (contact.scss): what it adds
+main.suggest-book-page {
+    form.contact-form label .optional {
+        color: var(--text-muted);
+    }
+
+    .contact-sent button.link {
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--deep-blue);
+        font: inherit;
+        text-decoration: underline;
+        cursor: pointer;
+    }
+}

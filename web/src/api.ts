@@ -844,6 +844,24 @@ export const sendContactMessage = async (form: ContactForm): Promise<void> => {
   }
 };
 
+// POST /book-suggestions: a book suggested for the library (its title, author and where it may
+// be found; the name and email of who suggests it, if given); website: the form's hidden field
+export type BookSuggestionForm = {
+  title: string, author: string, url: string, name: string, email: string, website: string,
+};
+
+export const suggestBook = async (form: BookSuggestionForm): Promise<void> => {
+  const res = await fetch('/api/book-suggestions', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(form),
+  });
+  if (!res.ok) {
+    const message = await res.json().then((b) => b?.message, () => undefined);
+    throw new ApiError(res.status, message ?? `Couldn't send the suggestion: ${res.status} ${res.statusText}`);
+  }
+};
+
 const requestNoContent = async (method: 'DELETE', path: string): Promise<void> => {
   const res = await fetch(`/api${path}`, { method });
   if (!res.ok) {

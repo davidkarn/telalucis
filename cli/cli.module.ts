@@ -29,6 +29,7 @@ import { ImportLiguoriCommand } from './commands/import_liguori.command.ts';
 import { ImportPoinsotCommand } from './commands/import_poinsot.command.ts';
 import { ImportSalmanticensesCommand } from './commands/import_salmanticenses.command.ts';
 import { SyncBooksCommand } from './commands/sync_books.command.ts';
+import { QueueNotedBooksCommand } from './commands/queue_noted_books.command.ts';
 import { PlaceDecretumCommand } from './commands/place_decretum.command.ts';
 import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.command.ts';
 import { ImportAugustineLatinCommand } from './commands/import_augustine_latin.command.ts';
@@ -67,6 +68,7 @@ import { DetectBookLanguagesCommand } from './commands/detect_book_languages.com
     ImportPoinsotCommand,
     ImportSalmanticensesCommand,
     SyncBooksCommand,
+    QueueNotedBooksCommand,
     PlaceDecretumCommand,
     ImportAquinasLatinCommand,
     ImportAugustineLatinCommand,

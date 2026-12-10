@@ -1,17 +1,49 @@
-// The site's footer (footer.ts): its links in small lowercase, centred
+// The site's footer (footer.ts): fixed to the bottom of the screen, one line
+// of the same height on every page (its links scroll sideways where they
+// don't fit, never wrapping to a second line), in small lowercase, centred.
+// The body leaves room for it under the page while it's shown.
+:root {
+    --footer-height: 2rem;
+}
+
+body.has-footer {
+    padding-bottom: var(--footer-height);
+}
+
 footer.site-footer {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    // (under the popups and menus, which may reach the bottom of the screen)
+    z-index: 40;
+    box-sizing: border-box;
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.5rem 1.25rem;
-    padding: 0.5rem 1rem;
+    flex-wrap: nowrap;
+    align-items: center;
+    // (safe: when the links overflow, they start at the left and scroll)
+    justify-content: safe center;
+    gap: 1.25rem;
+    height: var(--footer-height);
+    padding: 0 1rem;
+    overflow-x: auto;
+    overflow-y: hidden;
     border-top: 1px solid var(--light-accent);
+    background: var(--bg);
     font-family: pt sans, sans-serif;
     font-size: 0.75rem;
+    line-height: 1;
+    white-space: nowrap;
     text-transform: lowercase;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+        display: none;
+    }
 
     // (on the links themselves: the library's styles set theirs to none)
     a {
+        flex: none;
         text-transform: lowercase;
         display: inline-flex;
         align-items: center;

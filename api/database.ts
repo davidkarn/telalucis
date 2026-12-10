@@ -431,6 +431,20 @@ export interface KindleClippingsTable {
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
 }
 
+// Books readers suggest the library add (see core/book_suggestions.ts and
+// migrations/0056_create_book_suggestions.ts)
+export interface BookSuggestionsTable {
+  id: Generated<string>,          // bigserial
+  title: string,
+  author: Generated<string>,
+  url: Generated<string>,
+  name: Generated<string>,
+  email: Generated<string>,
+  user_id: string | null,
+  status: Generated<'new' | 'queued' | 'declined'>,
+  created_at: Generated<Date>,
+}
+
 // Every request the web app makes of an LLM, what it sent, what came back and what it cost (see
 // model/llm_requests.ts and migrations/0036_create_llm_requests.ts). cost: US dollars, as
 // OpenRouter reports it, read back as a string (numeric).
@@ -599,6 +613,7 @@ export interface Database {
   note_folders: NoteFoldersTable,
   notes: NotesTable,
   kindle_clippings: KindleClippingsTable,
+  book_suggestions: BookSuggestionsTable,
   note_assets: NoteAssetsTable,
   evernote_notes: EvernoteNotesTable,
   evernote_imports: EvernoteImportsTable,

@@ -224,6 +224,39 @@ paths:
           description: thirty messages sent from this address in the last hour
         '503':
           description: mail isn't configured (SMTP_USER, SMTP_PASS), or couldn't be sent
+  /book-suggestions:
+    post:
+      tags:
+        - Contact
+      summary: Suggest a book for the library to add
+      description: >-
+        The suggestion (a title, its author, and where the book may be found) is kept in
+        book_suggestions, with the reader signed in if any, and sent by email to the site's owner
+        (SMTP_USER, or CONTACT_TO) as the contact form's messages are, replying to the email given
+        if any. It's kept though the email can't be sent. Anyone may suggest, signed in or not,
+        thirty times an hour from one address. A form whose hidden field (website) is filled in is
+        taken as sent and dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, author]
+              properties:
+                title: { type: string, maxLength: 500 }
+                author: { type: string, maxLength: 300 }
+                url: { type: string, maxLength: 2000, description: 'an http(s) address, or empty' }
+                name: { type: string, maxLength: 200 }
+                email: { type: string, maxLength: 320, description: 'to reply to, or empty' }
+                website: { type: string, description: 'hidden from people: filled in only by robots' }
+      responses:
+        '204':
+          description: kept
+        '400':
+          description: a field missing or wrong (message says which)
+        '429':
+          description: thirty suggestions sent from this address in the last hour
   /search:
     get:
       tags:

@@ -11,6 +11,7 @@ import { ChatsService } from './chats.service.ts';
 import { BooksController } from './books.controller';
 import { CategoriesController } from './categories.controller.ts';
 import { ContactController } from './contact.controller.ts';
+import { BookSuggestionsController } from './book_suggestions.controller.ts';
 import { BooksService } from './books.service';
 import { CitationSourcePagesController, CitationsController } from './citations.controller';
 import { CitationsService } from './citations.service';
@@ -39,6 +40,7 @@ import { googleAuthConfig } from '../core/user_auth';
   controllers: [
     CategoriesController,
     ContactController,
+    BookSuggestionsController,
     AdminController, AuthController, AuthorsController, BooksController, ChatsController, CitationsController, CitationSourcePagesController,
     EbooksController, JournalsController, LatinController, NoteFoldersController, NotesController,
     ApiTokensController,

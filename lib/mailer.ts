@@ -14,12 +14,12 @@ const configOf = (env: Record<string, string | undefined>): MailConfig | null =>
   return user.length === 0 || pass.length === 0
     ? null
     : {
-      host: env['SMTP_HOST'] ?? 'smtp.gmail.com',
-      port: Number(env['SMTP_PORT'] ?? 465),
-      user,
-      pass,
-      to:   env['CONTACT_TO'] ?? user,
-    };
+        host: env['SMTP_HOST'] ?? 'smtp.gmail.com',
+        port: Number(env['SMTP_PORT'] ?? 465),
+        user,
+        pass,
+        to:   env['CONTACT_TO'] ?? user,
+      };
 };
 
 let transporter: { key: string, transport: Transporter } | null = null;
@@ -40,9 +40,9 @@ const transportOf = (config: MailConfig): Transporter => {
 // Whether mail can be sent (SMTP_USER and SMTP_PASS set)
 export const mailConfigured = (): boolean => configOf(process.env) !== null;
 
-// Send a message to the site's owner, replying to `replyTo`; throws when it
-// can't be sent
-export const sendToOwner = async(m: { subject: string, text: string, replyTo: string, fromName: string }): Promise<void> => {
+// Send a message to the site's owner, replying to `replyTo` (to the account
+// itself when not given); throws when it can't be sent
+export const sendToOwner = async(m: { subject: string, text: string, replyTo?: string, fromName: string }): Promise<void> => {
   const config = configOf(process.env);
   if (config === null) {
     throw new Error('Mail is not configured: SMTP_USER and SMTP_PASS are not set');
@@ -51,7 +51,7 @@ export const sendToOwner = async(m: { subject: string, text: string, replyTo: st
     // (from the account itself, as Gmail requires, named for the sender)
     from:    { name: `${ m.fromName } via Tela Lucis`, address: config.user },
     to:      config.to,
-    replyTo: m.replyTo,
+    replyTo: m.replyTo ?? config.user,
     subject: m.subject,
     text:    m.text,
   });

@@ -145,8 +145,23 @@ const findPrintedPageNumber = async(
     .executeTakeFirst())?.printed_page_number
 );
 
+// Every reader's Kindle books whose clippings' notes are on no book held
+// (none found, or one no longer held): each Kindle title and author, with
+// how many such notes it has
+const findUnattachedWorks = async(db: Kysely<Database>): Promise<{ title: string, author: string, notes: number }[]> => (
+  (await db.selectFrom('kindle_clippings as k')
+    .innerJoin('notes as n', 'n.id', 'k.note_id')
+    .leftJoin('books as b', 'b.id', 'n.book_id')
+    .select(['k.kindle_title as title', 'k.kindle_author as author', (eb) => eb.fn.countAll<string>().as('notes')])
+    .where('b.id', 'is', null)
+    .groupBy(['k.kindle_title', 'k.kindle_author'])
+    .orderBy('notes', 'desc')
+    .execute()).map((r) => ({ title: r.title, author: r.author, notes: Number(r.notes) }))
+);
+
 export const KindleClippingQueries = {
   findClippings,
+  findUnattachedWorks,
   findUnmatched,
   findLinkedBooks,
   findBooksTitled,
