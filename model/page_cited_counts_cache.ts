@@ -31,11 +31,13 @@ const saveCachedCounts = (db: Kysely<Database>, bookId: string, counts: Map<numb
     .execute()
 );
 
-// Clear every book's cached counts. db: the transaction making the change, so they're cleared
-// with it.
-const clearCachedCounts = (db: Kysely<Database>) => (
-  db.deleteFrom('page_cited_counts_cache').execute()
-);
+// Clear every book's cached counts, and the counts of each book's citations
+// (model/book_cited_counts_cache.ts), which change with them. db: the
+// transaction making the change, so they're cleared with it.
+const clearCachedCounts = async(db: Kysely<Database>): Promise<void> => {
+  await db.deleteFrom('page_cited_counts_cache').execute();
+  await db.deleteFrom('book_cited_counts_cache').execute();
+};
 
 export const PageCitedCountsCacheQueries = { findCachedCounts };
 export const PageCitedCountsCacheActions = { saveCachedCounts, clearCachedCounts };

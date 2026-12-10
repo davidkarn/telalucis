@@ -54,15 +54,24 @@ describe('plainQuote', () => {
 });
 
 describe('notesFilterOf', () => {
+  const none = { words: [], title: null, author: null, tag: null, after: null, unprinted: false };
+
   it('reads the words searched for, and the title and author, made plain', () => {
     expect(notesFilterOf({ q: '  grace  Aquinas grace ', title: ' Summa ', author: '' }))
-      .toEqual({ words: ['grace', 'Aquinas'], title: 'Summa', author: null, tag: null });
+      .toEqual({ ...none, words: ['grace', 'Aquinas'], title: 'Summa' });
   });
 
   it('takes nothing asked for as no filter', () => {
-    expect(notesFilterOf({})).toEqual({ words: [], title: null, author: null, tag: null });
-    expect(notesFilterOf({ q: ['a'], title: 3 })).toEqual({ words: [], title: null, author: null, tag: null });
+    expect(notesFilterOf({})).toEqual(none);
+    expect(notesFilterOf({ q: ['a'], title: 3 })).toEqual(none);
     expect(notesFilterOf({ tag: ' grace ' })).toMatchObject({ tag: 'grace' });
+  });
+
+  it('reads the day or time the notes were made after, and whether only those not printed', () => {
+    expect(notesFilterOf({ after: '2026-11-01T07:00:00.000Z', unprinted: '1' }))
+      .toMatchObject({ after: new Date('2026-11-01T07:00:00.000Z'), unprinted: true });
+    expect(notesFilterOf({ after: '2026-11-01' }).after?.toISOString()).toBe('2026-11-01T00:00:00.000Z');
+    expect(notesFilterOf({ after: 'last week', unprinted: '0' })).toMatchObject({ after: null, unprinted: false });
   });
 });
 

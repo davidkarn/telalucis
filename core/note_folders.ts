@@ -148,17 +148,43 @@ export const newFolderOf = (raw: unknown): Checked<{ name: string, parentId: str
   }
 };
 
-export type FolderChange = { name?: string, parentId?: string | null };
+export type FolderChange = { name?: string, parentId?: string | null, cardCode?: string };
+
+// The longest a folder's card code is
+export const MAX_CARD_CODE_LENGTH = 8;
+
+// A folder's card code, as sent: letters and digits, in capitals, at most
+// MAX_CARD_CODE_LENGTH; not ROOT, the code of the notes in no folder
+export const cardCodeOf = (raw: unknown): Checked<{ cardCode: string }> => {
+  const code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+
+  if (!/^[\p{Lu}\p{N}]+$/u.test(code)) {
+    return { error: 'A card code is letters and digits only' };
+  }
+  else if (code.length > MAX_CARD_CODE_LENGTH) {
+    return { error: `A card code can be at most ${ MAX_CARD_CODE_LENGTH } characters` };
+  }
+  else if (code === 'ROOT') {
+    return { error: 'ROOT is the code of the notes in no folder' };
+  }
+  else {
+    return { cardCode: code };
+  }
+};
 
 // A change to a folder, as sent: its name, the folder it's moved into (null:
-// to the top), or both
+// to the top), its card code, or any of them
 export const folderChangeOf = (raw: unknown): Checked<FolderChange> => {
   const b      = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const name   = 'name' in b ? nameOf(b['name']) : undefined;
   const parent = 'parentId' in b ? parentOf(b['parentId']) : undefined;
+  const code   = 'cardCode' in b ? cardCodeOf(b['cardCode']) : undefined;
 
-  if (name === undefined && parent === undefined) {
+  if (name === undefined && parent === undefined && code === undefined) {
     return { error: 'Nothing to change' };
+  }
+  else if (code !== undefined && 'error' in code) {
+    return code;
   }
   else if (name !== undefined && typeof name === 'object') {
     return name;
@@ -167,7 +193,11 @@ export const folderChangeOf = (raw: unknown): Checked<FolderChange> => {
     return parent;
   }
   else {
-    return { ...(name === undefined ? {} : { name }), ...(parent === undefined ? {} : { parentId: parent }) };
+    return {
+      ...(name === undefined ? {} : { name }),
+      ...(parent === undefined ? {} : { parentId: parent }),
+      ...(code === undefined ? {} : { cardCode: code.cardCode }),
+    };
   }
 };
 

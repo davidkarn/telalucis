@@ -182,6 +182,7 @@ function Notes() {
         ),
         __(NotesFilterBar, {nestable: hasInside}),
         notes.data !== undefined && __(NotesBulkActions, {
+          notes:   notes.data.items,
           shownIds, checkedIds,
           onCheck: (ids: string[]) => setChecked(new Set(ids)),
           total:   notes.data.total,
@@ -322,6 +323,11 @@ function NoteCard({note, folders, checked, toggle}: NoteCardProps) {
           : note.kindle !== null && __('span', {className: 'muted'}, kindlePlace(note.kindle)),
         __('span', {className: 'muted', title: note.kindle === null ? undefined : 'Added on the Kindle'},
           formatDateTime(note.createdAt)),
+        __('span', {
+          className: `note-card-id note-card-${note.printed}`,
+          title:     note.printed === 'never' ? 'Its card id: not printed yet'
+            : note.printed === 'printed' ? 'Its card id: printed' : 'Its card id: changed since it was printed',
+        }, note.cardId),
         __('span', {className: 'spacer'}),
         __('select', {
           value:        note.folderId ?? '',

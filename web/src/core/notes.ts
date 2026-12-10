@@ -60,7 +60,7 @@ export const kindleImportSummary = (r: {
   return `${done}${missing}.`;
 };
 
-type Filter = {q: string, title: string, author: string, tag: string};
+type Filter = {q: string, title: string, author: string, tag: string, after: string, unprinted: string};
 
 // The filters of the notes listed, from the page's URL (?q=, ?title=, ?author=, ?tag=; '' for
 // none)
@@ -69,6 +69,8 @@ export const notesFilterFrom = (params: URLSearchParams): Filter => ({
   title:  params.get('title') ?? '',
   author: params.get('author') ?? '',
   tag:    params.get('tag') ?? '',
+  after:  params.get('after') ?? '',
+  unprinted: params.get('unprinted') ?? '',
 });
 
 export const hasNotesFilter = (filter: Filter): boolean => (

@@ -14,6 +14,8 @@ export const MAX_FOLDER_NAME_LENGTH = 100;
 // The NoteFolder and Note schemas in api.yaml
 export type NoteFolder = {
   id: string, name: string,
+  // the code its notes' card ids begin with (see migrations/0058_note_cards.ts)
+  cardCode: string,
   // the folder it's in (null: at the top)
   parentId: string | null,
   // its own notes, and those of the folders in it too
@@ -52,7 +54,14 @@ export type Note = {
   version: number,
   createdAt: string,
   updatedAt: string,
+  // its id as an index card, given when it's made ("THEO-14"); and whether
+  // it's been printed as cards: never, as it is, or changed since (see
+  // migrations/0058_note_cards.ts)
+  cardId: string,
+  printed: NotePrinted,
 };
+
+export type NotePrinted = 'never' | 'printed' | 'changed';
 
 // The notes listed: all of them, those in no folder, or those in one
 export type NotesShown = { all: true } | { unfiled: true } | { folderId: string, nested: boolean };
@@ -344,6 +353,10 @@ export type NotesFilter = {
   words: string[], title: string | null, author: string | null,
   // a tag the notes have (as it's written, case aside); null: any
   tag: string | null,
+  // made at this time or after (null: any time)
+  after: Date | null,
+  // only those never printed as cards, or changed since they were
+  unprinted: boolean,
 };
 
 const filterText = (raw: unknown): string | null => {
@@ -351,15 +364,25 @@ const filterText = (raw: unknown): string | null => {
   return text.length > 0 ? text : null;
 };
 
+// A time asked for (an ISO date or time: "2026-11-01", "2026-11-01T07:00:00.000Z");
+// null for none, or one that isn't
+const timeOf = (raw: unknown): Date | null => {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  const time = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(text) ? new Date(text) : null;
+  return time !== null && !Number.isNaN(time.getTime()) ? time : null;
+};
+
 // A filter of notes, as asked for: ?q=<words>&title=<text>&author=<text>&tag=<tag>,
-// each left out for none
+// &after=<date or time>, &unprinted=1, each left out for none
 export const notesFilterOf = (query: {
-  q?: unknown, title?: unknown, author?: unknown, tag?: unknown,
+  q?: unknown, title?: unknown, author?: unknown, tag?: unknown, after?: unknown, unprinted?: unknown,
 }): NotesFilter => ({
-  words:  [...new Set((filterText(query.q) ?? '').split(' ').filter((w) => w.length > 0))],
-  title:  filterText(query.title),
-  author: filterText(query.author),
-  tag:    filterText(query.tag),
+  words:     [...new Set((filterText(query.q) ?? '').split(' ').filter((w) => w.length > 0))],
+  title:     filterText(query.title),
+  author:    filterText(query.author),
+  tag:       filterText(query.tag),
+  after:     timeOf(query.after),
+  unprinted: query.unprinted === '1' || query.unprinted === 'true',
 });
 
 // SQL's ILIKE pattern for text found anywhere, its own % and _ taken as they are

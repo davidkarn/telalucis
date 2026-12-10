@@ -17,7 +17,7 @@ RUN npm ci
 # the web app imports ../lib/lib.ts (components/pager.ts), ../core/latin_words.ts
 # (components/book_page.ts, api.ts) and ../core/parallel_rows.ts (components/parallel_page.ts)
 COPY lib /app/lib
-COPY core/latin_words.ts core/parallel_rows.ts /app/core/
+COPY core/latin_words.ts core/parallel_rows.ts core/note_cards.ts /app/core/
 COPY web ./
 RUN npx vite build
 

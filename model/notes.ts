@@ -6,7 +6,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import {
-  containsPattern, type NewNote, type Note, type NoteChange, type NoteFolder, type NotesFilter,
+  containsPattern, type NewNote, type Note, type NoteChange, type NoteFolder, type NotePrinted, type NotesFilter,
   type NotesShown,
 } from '../core/notes.ts';
 import {
@@ -16,7 +16,9 @@ import {
 // How many notes a list shows, the latest first
 const NOTES_LISTED = 1000;
 
-type FolderRow = { id: string, name: string, parent_id: string | null, note_count: number, created_at: Date };
+type FolderRow = {
+  id: string, name: string, parent_id: string | null, card_code: string, note_count: number, created_at: Date,
+};
 
 // Folders as listed, each with its notes counted with those of the folders
 // in it
@@ -28,6 +30,7 @@ const foldersOf = (rows: FolderRow[]): NoteFolder[] => {
     id:         r.id,
     name:       r.name,
     parentId:   r.parent_id,
+    cardCode:   r.card_code,
     noteCount:  r.note_count,
     totalCount: r.note_count + descendantIds(refs, r.id).reduce((n, id) => n + (own.get(id) ?? 0), 0),
     createdAt:  r.created_at.toISOString(),
@@ -40,6 +43,7 @@ type NoteRow = {
   body: string, created_at: Date, updated_at: Date, kindle_title: string | null,
   kindle_author: string | null, kindle_page: string | null, location_start: number | null,
   location_end: number | null, title: string, body_html: string, tags: string[], version: number,
+  card_id: string, printed: NotePrinted,
 };
 
 const noteOf = (r: NoteRow): Note => ({
@@ -65,7 +69,18 @@ const noteOf = (r: NoteRow): Note => ({
   version:           r.version,
   createdAt:         r.created_at.toISOString(),
   updatedAt:         r.updated_at.toISOString(),
+  cardId:            r.card_id,
+  printed:           r.printed,
 });
+
+// SQL: a hash of what a note says as a card (its title, quote, text and
+// tags), kept when it's printed, to tell whether it's changed since
+const contentHashSql = sql<string>`md5(concat_ws(chr(31), n.title, n.quote, n.body_html, array_to_string(n.tags, chr(31))))`;
+
+// SQL: whether a note (with its print, p) was never printed as cards, is
+// printed as it is, or changed since
+const printedSql = sql<NotePrinted>`case when p.note_id is null then 'never'
+  when p.content_hash = ${ contentHashSql } then 'printed' else 'changed' end`;
 
 // A reader's notes with their books' titles and authors (a book no longer
 // held: none), and where on a Kindle those from its clippings are
@@ -73,11 +88,12 @@ const notesWithBooks = (db: Kysely<Database>, userId: string) => (
   db.selectFrom('notes as n')
     .leftJoin('books as b', 'b.id', 'n.book_id')
     .leftJoin('kindle_clippings as k', 'k.note_id', 'n.id')
+    .leftJoin('note_prints as p', 'p.note_id', 'n.id')
     .select([
       'n.id', 'n.folder_id', 'n.book_id', 'b.title as book_title', 'b.author as book_author',
       'n.page_number', 'n.printed_page_number', 'n.quote', 'n.body', 'n.created_at', 'n.updated_at',
       'k.kindle_title', 'k.kindle_author', 'k.kindle_page', 'k.location_start', 'k.location_end',
-      'n.title', 'n.body_html', 'n.tags', 'n.version',
+      'n.title', 'n.body_html', 'n.tags', 'n.version', 'n.card_id', printedSql.as('printed'),
     ])
     .where('n.user_id', '=', userId)
 );
@@ -86,7 +102,7 @@ const notesWithBooks = (db: Kysely<Database>, userId: string) => (
 const findFolders = async(db: Kysely<Database>, userId: string): Promise<NoteFolder[]> => {
   const rows = await db.selectFrom('note_folders as f')
     .select([
-      'f.id', 'f.name', 'f.parent_id', 'f.created_at',
+      'f.id', 'f.name', 'f.parent_id', 'f.card_code', 'f.created_at',
       sql<number>`(select count(*)::int from notes n where n.folder_id = f.id)`.as('note_count'),
     ])
     .where('f.user_id', '=', userId)
@@ -129,6 +145,8 @@ const filteredSql = (filter: NotesFilter) => sql.join([
   ...(filter.title === null ? [] : [sql`${ bookTitleSql } ilike ${ containsPattern(filter.title) }`]),
   ...(filter.author === null ? [] : [sql`${ bookAuthorSql } ilike ${ containsPattern(filter.author) }`]),
   ...(filter.tag === null ? [] : [hasTagSql(filter.tag)]),
+  ...(filter.after === null ? [] : [sql`n.created_at >= ${ filter.after }`]),
+  ...(filter.unprinted ? [sql`(p.note_id is null or p.content_hash <> ${ contentHashSql })`] : []),
 ], sql` and `);
 
 export type NotesFound = { items: Note[], total: number };
@@ -364,19 +382,68 @@ const updateFolder = async(
   const parentId = change.parentId === undefined ? folder?.parentId ?? null : change.parentId;
   const refused  = folder === undefined ? null : placeRefusal(folders, id, parentId, name);
 
+  const code = change.cardCode === undefined || folder === undefined
+    ? null
+    : await cardCodeRefusal(trx, userId, id, change.cardCode);
+
   if (folder === undefined) {
     return undefined;
   }
   else if (refused !== null) {
     return { refused };
   }
+  else if (code !== null) {
+    return { refused: code };
+  }
   else {
-    await trx.updateTable('note_folders').set({ name, parent_id: parentId })
+    await trx.updateTable('note_folders')
+      .set({ name, parent_id: parentId, ...(change.cardCode === undefined ? {} : { card_code: change.cardCode }) })
       .where('id', '=', id).where('user_id', '=', userId)
       .execute();
     return { made: (await findFolders(trx, userId)).find((f) => f.id === id)! };
   }
 });
+
+// Why a folder can't have a card code: another of the reader's folders has
+// it, or the card ids of notes it didn't number begin with it (null: it
+// can). Its own code may be kept.
+const cardCodeRefusal = async(
+  db: Kysely<Database>, userId: string, folderId: string, code: string,
+): Promise<string | null> => {
+  const folder = await db.selectFrom('note_folders').select('card_code')
+    .where('id', '=', folderId).where('user_id', '=', userId)
+    .executeTakeFirst();
+  const other  = await db.selectFrom('note_folders').select('name')
+    .where('user_id', '=', userId).where('card_code', '=', code).where('id', '<>', folderId)
+    .executeTakeFirst();
+  const used   = await db.selectFrom('notes').select('card_id')
+    .where('user_id', '=', userId).where('card_id', 'like', `${ code }-%`)
+    .executeTakeFirst();
+
+  if (folder?.card_code === code) {
+    return null;
+  }
+  else if (other !== undefined) {
+    return `The folder "${ other.name }" has the card code ${ code }`;
+  }
+  else if (used !== undefined) {
+    return `The card code ${ code } has been used (${ used.card_id }): choose another`;
+  }
+  else {
+    return null;
+  }
+};
+
+// Mark a reader's notes printed as cards, as they are now; how many were
+const markPrinted = async(db: Kysely<Database>, userId: string, noteIds: string[]): Promise<number> => {
+  const result = await sql`
+    insert into note_prints (note_id, printed_at, content_hash)
+    select n.id, now(), ${ contentHashSql } from notes n
+    where n.user_id = ${ userId } and n.id = any(${ noteIds }::bigint[])
+    on conflict (note_id) do update set printed_at = excluded.printed_at, content_hash = excluded.content_hash`
+    .execute(db);
+  return Number(result.numAffectedRows ?? 0);
+};
 
 // Delete one of a reader's folders, what it held moved up into its own (its
 // folders renamed where one there has the same name); whether there was one
@@ -492,6 +559,7 @@ export const NoteQueries = {
 
 export const NoteActions = {
   createNote,
+  markPrinted,
   updateNote,
   deleteNote,
   moveNotes,

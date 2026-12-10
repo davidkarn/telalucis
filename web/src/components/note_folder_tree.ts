@@ -2,15 +2,17 @@
 // as a tree: each under the folder it's in, indented, those with folders in
 // them opened and closed (what's closed kept in the browser; the folder shown
 // and those it's in always open). Each has a menu: a new folder in it,
-// renaming it, moving it (into another, or to the top), splitting it into a
-// folder for each book of its notes (shown first: see SplitDialog), merging
+// renaming it, changing its card code (what the card ids of the notes made
+// in it from then on begin with), moving it (into another, or to the top),
+// splitting it into a folder for each book of its notes (shown first: see
+// SplitDialog), merging
 // the folders in it back into it, and deleting it (what it held moved up
 // into the folder it's in).
 import { createElement as __, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ChevronDown, ChevronRight, Ellipsis, Folder, FolderInput, FolderOpen, FolderPlus, Merge, Pencil, Split,
+  ChevronDown, ChevronRight, Ellipsis, Folder, FolderInput, FolderOpen, FolderPlus, IdCard, Merge, Pencil, Split,
   Trash2, X,
 } from 'lucide-react'
 import {
@@ -96,6 +98,11 @@ export function NoteFolderTree({folders, current, search, onFollow}: {
     onSuccess:  refetch,
     onError:    failed,
   });
+  const recode = useMutation({
+    mutationFn: ({id, cardCode}: {id: string, cardCode: string}) => updateNoteFolder(id, {cardCode}),
+    onSuccess:  refetch,
+    onError:    failed,
+  });
   const remove = useMutation({
     mutationFn: (folder: NoteFolder) => deleteNoteFolder(folder.id),
     onSuccess:  async (_, folder) => {
@@ -130,6 +137,16 @@ export function NoteFolderTree({folders, current, search, onFollow}: {
         const name = askName('Rename the folder', folder.name);
         if (name !== null && name !== folder.name) {
           rename.mutate({id: folder.id, name});
+        }
+      }},
+      {label: `Card code (${folder.cardCode})…`, icon: IdCard, run: () => {
+        const code = askName(
+          `The card code of "${folder.name}": the card ids of the notes made in it from now on begin with it `
+          + '(those made already keep theirs). Letters and digits, at most 8.',
+          folder.cardCode,
+        )?.toUpperCase() ?? null;
+        if (code !== null && code !== folder.cardCode) {
+          recode.mutate({id: folder.id, cardCode: code});
         }
       }},
       {label: 'Move to…', icon: FolderInput, run: () => setDialog({kind: 'move', folder})},

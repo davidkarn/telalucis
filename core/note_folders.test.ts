@@ -87,6 +87,13 @@ describe('reading folders as sent', () => {
     expect(folderChangeOf({})).toHaveProperty('error');
     expect(folderChangeOf({ parentId: 'x' })).toHaveProperty('error');
   });
+
+  it('reads a card code, in capitals: letters and digits, not too long, not ROOT', () => {
+    expect(folderChangeOf({ cardCode: ' theo2 ' })).toEqual({ cardCode: 'THEO2' });
+    expect(folderChangeOf({ cardCode: 'th-eo' })).toHaveProperty('error');
+    expect(folderChangeOf({ cardCode: 'ABCDEFGHI' })).toHaveProperty('error');
+    expect(folderChangeOf({ cardCode: 'root' })).toHaveProperty('error');
+  });
 });
 
 describe('splitPlan', () => {

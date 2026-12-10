@@ -22,7 +22,8 @@ import {
   PageCitedCountsCacheActions, PageCitedCountsCacheQueries,
 } from '../model/page_cited_counts_cache';
 import { isBible } from '../core/bible';
-import { BookScopes, BookSelectors, BookSql } from '../model/books.js';
+import { BookScopes, BookSelectors } from '../model/books.js';
+import { BookCitedCountsCacheActions, BookCitedCountsCacheSql } from '../model/book_cited_counts_cache.ts';
 import { BookOverviewQueries } from '../model/book_overview.js';
 import { ParallelTextQueries, type ParallelTextRow } from '../model/parallel_texts.ts';
 import { JournalQueries } from '../model/journals.ts';
@@ -72,8 +73,16 @@ export type ParallelPageForApi = {
 };
 
 const parallelTextOf = (t: ParallelTextRow): ParallelTextForApi => ({
-  id: t.id, language: t.language, relation: t.relation, title: t.title, translator: t.translator,
-  source: t.source, edition: t.edition, url: t.url, license: t.license, attribution: t.attribution,
+  id:          t.id,
+  language:    t.language,
+  relation:    t.relation,
+  title:       t.title,
+  translator:  t.translator,
+  source:      t.source,
+  edition:     t.edition,
+  url:         t.url,
+  license:     t.license,
+  attribution: t.attribution,
 });
 
 export type BookForApi = BookSummary & {
@@ -151,13 +160,14 @@ export class BooksService {
   // The books other books cite most, the most first (language: only books in
   // it); those likely under copyright left out
   async mostCited(opts: { length: number, language?: string | undefined }): Promise<BookSummary[]> {
+    await BookCitedCountsCacheActions.fillCachedCounts(this.db);
     const rows = await withScopes(
       this.db.selectFrom('books'), [
         BookScopes.inLanguage(opts.language),
         CopyrightStatusCheckScopes.shownInSearches(),
       ])
       .select(['books.id', 'books.title', 'books.author', 'books.url', 'books.cover_photo_path', BookSelectors.pageCount])
-      .innerJoin(BookSql.citedCountsSql().as('cited'), (join) => join.onRef('cited.book_id', '=', 'books.id'))
+      .innerJoin(BookCitedCountsCacheSql.cachedCountsSql().as('cited'), (join) => join.onRef('cited.book_id', '=', 'books.id'))
       .select('cited.n')
       .orderBy('cited.n', 'desc')
       .orderBy('books.title')
@@ -247,7 +257,7 @@ export class BooksService {
   ): Promise<BookForApi | null> {
     await assertNotWithheld(this.db, bookId);
 
-    const book   = await this.db
+    const book    = await this.db
       .selectFrom('books')
       .select((eb) => [
         'books.id', 'books.title', 'books.author', 'books.url', 'books.cover_photo_path',
@@ -255,10 +265,10 @@ export class BooksService {
       ])
       .where('books.id', '=', bookId)
       .executeTakeFirst();
-    const layout = book ? await this.layoutOf(bookId, opts) : null;
-    const texts  = book ? await ParallelTextQueries.findParallelTexts(this.db, bookId) : [];
-    const issue  = book ? await JournalQueries.findIssueOfBook(this.db, bookId) : undefined;
-    const placed = book ? await CollectionQueries.findCollectionOfBook(this.db, bookId) : undefined;
+    const layout  = book ? await this.layoutOf(bookId, opts) : null;
+    const texts   = book ? await ParallelTextQueries.findParallelTexts(this.db, bookId) : [];
+    const issue   = book ? await JournalQueries.findIssueOfBook(this.db, bookId) : undefined;
+    const placed  = book ? await CollectionQueries.findCollectionOfBook(this.db, bookId) : undefined;
     const authors = book ? await BookOverviewQueries.findAuthors(this.db, bookId) : [];
 
     if (!book || layout === null) {
@@ -272,21 +282,21 @@ export class BooksService {
       });
 
       return {
-        id:           book.id,
-        title:        book.title,
-        author:       book.author,
+        id:            book.id,
+        title:         book.title,
+        author:        book.author,
         ...(book.url ? { url: book.url } : {}),
         ...(book.cover_photo_path ? { coverPhotoPath: book.cover_photo_path } : {}),
-        pageCount:    pages.length,
-        citedByCount: Number(book.cited_by_count ?? 0),
-        isBible:      isBible(await AlternateIdsQueries.findAlternateIds(this.db, bookId)),
+        pageCount:     pages.length,
+        citedByCount:  Number(book.cited_by_count ?? 0),
+        isBible:       isBible(await AlternateIdsQueries.findAlternateIds(this.db, bookId)),
         authors,
         language:      book.language,
         parallelTexts: texts.map(parallelTextOf),
         journalIssue:  issue === undefined ? null : toIssue(issue),
         collection:    placed ?? null,
         volume,
-        volumes:      volumes.map((v): VolumeSummary => {
+        volumes:       volumes.map((v): VolumeSummary => {
           const label = labelOf(v);
           return {
             volume:      v.number,

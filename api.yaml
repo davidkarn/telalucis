@@ -1233,6 +1233,20 @@ paths:
           description: a tag the notes must have (case aside)
           schema:
             type: string
+        - name: after
+          in: query
+          required: false
+          description: >-
+            only the notes made at or after this date or time (ISO 8601: 2026-11-01, or
+            2026-11-01T07:00:00.000Z)
+          schema:
+            type: string
+        - name: unprinted
+          in: query
+          required: false
+          description: '"1" for only the notes never printed as cards, or changed since they were'
+          schema:
+            type: string
       responses:
         '200':
           content:
@@ -1435,6 +1449,40 @@ paths:
                     type: integer
         '400':
           description: no notes, too many, or no such folder of theirs
+        '401':
+          description: not signed in
+  /notes/printed:
+    post:
+      tags:
+        - Notes
+      summary: >-
+        Mark some of the reader's notes printed as index cards, as they are now: they're no longer
+        listed with ?unprinted=1 until they're changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [noteIds]
+              properties:
+                noteIds:
+                  description: at least one, at most 1000; any not theirs are left alone
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [printed]
+                properties:
+                  printed:
+                    type: integer
+        '400':
+          description: no notes, or too many
         '401':
           description: not signed in
   /notes/delete:
@@ -1934,8 +1982,9 @@ paths:
       tags:
         - Notes
       summary: >-
-        Rename one of the reader's folders, or move it (with what it holds) into another of theirs,
-        or to the top; never into itself or a folder in it.
+        Rename one of the reader's folders, move it (with what it holds) into another of theirs, or
+        to the top (never into itself or a folder in it), or change its card code (that of the
+        card ids of the notes made in it from then on).
       requestBody:
         required: true
         content:
@@ -1949,6 +1998,11 @@ paths:
                   description: the folder it's moved into; null for the top
                   type: string
                   nullable: true
+                cardCode:
+                  description: >-
+                    letters and digits, at most 8 (taken in capitals), not ROOT; no other folder's,
+                    nor one in a card id already
+                  type: string
       responses:
         '200':
           content:
@@ -1958,7 +2012,8 @@ paths:
         '400':
           description: >-
             nothing to change, no name or one too long; no such folder to move it into, a folder in
-            itself, one there of that name, or folders too deep
+            itself, one there of that name, or folders too deep; a card code that isn't one, or
+            that's taken
         '401':
           description: not signed in
         '404':
@@ -3189,6 +3244,7 @@ components:
         - id
         - name
         - parentId
+        - cardCode
         - noteCount
         - totalCount
         - createdAt
@@ -3196,6 +3252,11 @@ components:
         id:
           type: string
         name:
+          type: string
+        cardCode:
+          description: >-
+            what the card ids of the notes made in it begin with (made from its name: "Natural
+            Law" NL)
           type: string
         parentId:
           description: the folder it's in; null at the top
@@ -3231,6 +3292,8 @@ components:
         - version
         - createdAt
         - updatedAt
+        - cardId
+        - printed
       properties:
         id:
           type: string
@@ -3285,6 +3348,15 @@ components:
         updatedAt:
           type: string
           format: date-time
+        cardId:
+          description: >-
+            its id as an index card, given when it's made and never changed: its folder's card code
+            then (ROOT for none) and a number (THEO-14)
+          type: string
+        printed:
+          description: whether it's been printed as cards, as it is, or changed since
+          type: string
+          enum: [never, printed, changed]
     SyncNote:
       description: a note as synced, with its text as Markdown
       allOf:

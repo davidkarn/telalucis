@@ -5,7 +5,9 @@
 // ?author=), written once typing stops; a note's filter icons set them too.
 // The tag the notes are shown for (?tag=, chosen on a note or in the sidebar)
 // is shown here, to remove. A folder with folders in it (nestable) can show
-// their notes with its own (?nested=1).
+// their notes with its own (?nested=1). For keeping a box of index cards up
+// to date: only the notes made on a day or after (?after=YYYY-MM-DD), and
+// only those never printed as cards, or changed since (?unprinted=1).
 import { createElement as __ } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -25,6 +27,8 @@ export function NotesFilterBar({nestable = false}: {nestable?: boolean}) {
   const [params, setParams] = useSearchParams();
   const tag                 = params.get('tag') ?? '';
   const nested              = params.get('nested') === '1';
+  const after               = params.get('after') ?? '';
+  const unprinted           = params.get('unprinted') === '1';
   const books               = useQuery(notesBooksQuery());
   const titles              = [...new Set(books.data?.items.map((b) => b.title) ?? [])];
   const authors             = [...new Set(books.data?.items.map((b) => b.author) ?? [])]
@@ -60,6 +64,25 @@ export function NotesFilterBar({nestable = false}: {nestable?: boolean}) {
           onClick: () => setParams((p) => withParam(p, 'tag', null)),
         }, __(X, {size: 12})),
       ),
+      __('label', {className: 'notes-filter-after', title: 'Only the notes made on this day or after'},
+        'Made since',
+        __('input', {
+          type:         'date',
+          value:        after,
+          'aria-label': 'Only the notes made on this day or after',
+          onChange:     (e: React.ChangeEvent<HTMLInputElement>) => (
+            setParams((p) => withParam(p, 'after', e.target.value.length > 0 ? e.target.value : null))
+          ),
+        }),
+      ),
+      __('label', {className: 'notes-filter-nested', title: 'Only the notes never printed as cards, or changed since'},
+        __('input', {
+          type:     'checkbox',
+          checked:  unprinted,
+          onChange: () => setParams((p) => withParam(p, 'unprinted', unprinted ? null : '1')),
+        }),
+        'Not printed yet, or changed',
+      ),
       nestable && __('label', {className: 'notes-filter-nested'},
         __('input', {
           type:     'checkbox',
@@ -68,14 +91,14 @@ export function NotesFilterBar({nestable = false}: {nestable?: boolean}) {
         }),
         'Include its folders',
       ),
-      hasNotesFilter({q, title, author, tag}) && __('button', {
+      hasNotesFilter({q, title, author, tag, after, unprinted: unprinted ? '1' : ''}) && __('button', {
         type:      'button',
         className: 'notes-filter-clear',
         onClick:   () => {
           setQ('');
           setTitle('');
           setAuthor('');
-          setParams((p) => withParam(p, 'tag', null));
+          setParams((p) => withParam(withParam(withParam(p, 'tag', null), 'after', null), 'unprinted', null));
         },
       }, __(X, {size: 14, 'aria-hidden': true}), 'Clear'),
     )

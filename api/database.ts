@@ -152,6 +152,13 @@ export interface PageCitedCountsCacheTable {
   created_at: Generated<Date>,
 }
 
+// The citations of each cited book counted, cached
+// (migrations/0059_create_book_cited_counts_cache.ts; model/book_cited_counts_cache.ts)
+export interface BookCitedCountsCacheTable {
+  book_id: string,
+  n: number,
+}
+
 // Another id a book goes by: citations pointing at alternate_id count as citations of book_id
 export interface AlternateIdsTable {
   book_id: string,
@@ -331,6 +338,7 @@ export interface NoteFoldersTable {
   user_id: string,
   name: string,
   parent_id: string | null,       // the folder it's in; null at the top
+  card_code: Generated<string>,   // its notes' card ids' (made from its name when not given)
   created_at: Generated<Date>,
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
 }
@@ -351,6 +359,21 @@ export interface NotesTable {
   body_markdown: string | null,   // as written in a vault; null once written as HTML
   created_at: Generated<Date>,
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
+  card_id: Generated<string>,     // given by a trigger when it's made ("THEO-14")
+}
+
+// The numbers of the cards given in each folder (and in none), and the
+// notes printed as cards (see migrations/0058_note_cards.ts)
+export interface NoteCardCountersTable {
+  user_id: string,
+  folder_id: string | null,
+  next_number: number,
+}
+
+export interface NotePrintsTable {
+  note_id: string,
+  printed_at: Generated<Date>,
+  content_hash: string,
 }
 
 // The notes and folders last changed, and personal tokens to sync notes with
@@ -615,6 +638,8 @@ export interface Database {
   chat_flags: ChatFlagsTable,
   note_folders: NoteFoldersTable,
   notes: NotesTable,
+  note_card_counters: NoteCardCountersTable,
+  note_prints: NotePrintsTable,
   kindle_clippings: KindleClippingsTable,
   book_suggestions: BookSuggestionsTable,
   note_assets: NoteAssetsTable,
@@ -631,6 +656,7 @@ export interface Database {
   footnote_extraction_insights: FootnoteExtractionInsightsTable,
   footnote_extraction_insight_keywords: FootnoteExtractionInsightKeywordsTable,
   page_cited_counts_cache: PageCitedCountsCacheTable,
+  book_cited_counts_cache: BookCitedCountsCacheTable,
   book_pages_to_citations: BookPagesToCitationsTable,
   alternate_ids: AlternateIdsTable,
   copyright_status_check: CopyrightStatusCheckTable,

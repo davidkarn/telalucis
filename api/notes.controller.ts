@@ -101,13 +101,14 @@ export class NotesController {
 
   // ?folder=<id> for a folder's (with &nested=1, those of the folders in it
   // too), ?folder=unfiled for those in none; all of them without.
-  // ?q=<words>, ?title=, ?author=: only those with them (see NotesFilter in
-  // core/notes.ts).
+  // ?q=<words>, ?title=, ?author=: only those with them; ?after=<date or
+  // time>: made then or after; ?unprinted=1: never printed as cards, or
+  // changed since (see NotesFilter in core/notes.ts).
   @Get()
   async list(
     @Req() req: Request, @Query('folder') folder: unknown, @Query('nested') nested: unknown,
     @Query('q') q: unknown, @Query('title') title: unknown, @Query('author') author: unknown,
-    @Query('tag') tag: unknown,
+    @Query('tag') tag: unknown, @Query('after') after: unknown, @Query('unprinted') unprinted: unknown,
   ) {
     const userId = userIdOf(req);
     const shown  = notesShownOf(folder, nested);
@@ -116,7 +117,7 @@ export class NotesController {
       throw new NotFoundException('No such folder');
     }
     else {
-      return NoteQueries.findNotes(this.db, userId, shown, notesFilterOf({ q, title, author, tag }));
+      return NoteQueries.findNotes(this.db, userId, shown, notesFilterOf({ q, title, author, tag, after, unprinted }));
     }
   }
 
@@ -284,6 +285,15 @@ export class NotesController {
     const userId = userIdOf(req);
     const move   = checked(notesMoveOf(body));
     return { moved: madeOrRefused(await NoteActions.moveNotes(this.db, userId, move.noteIds, move.folderId), 'folder') };
+  }
+
+  // Mark some of the reader's notes printed as cards, as they are now (see
+  // migrations/0058_note_cards.ts)
+  @Post('printed')
+  @HttpCode(200)
+  async printed(@Req() req: Request, @Body() body: unknown) {
+    const userId = userIdOf(req);
+    return { printed: await NoteActions.markPrinted(this.db, userId, checked(noteIdsOf(body)).noteIds) };
   }
 
   // Delete some of the reader's notes

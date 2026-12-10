@@ -1,17 +1,20 @@
 // Above the notes listed (see pages/notes.ts): how many there are, a box
-// checking all of them (or none), and with some checked, moving them to a
-// folder (or none) or deleting them. Only the notes shown can be checked, so
+// checking all of them (or none), and with some checked, printing them as
+// index cards (see note_cards_print.ts), moving them to a folder (or none)
+// or deleting them. Only the notes shown can be checked, so
 // none hidden by a filter or another folder is moved or deleted.
-import { createElement as __ } from 'react'
+import { createElement as __, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Trash2 } from 'lucide-react'
-import { deleteNotes, moveNotes, type NoteFolder } from '../api'
+import { Printer, Trash2 } from 'lucide-react'
+import { deleteNotes, moveNotes, type Note, type NoteFolder } from '../api'
+import { NoteCardsPrint } from './note_cards_print'
 import { formatCount } from '../lib'
 import { folderOptions } from './folder_options'
 import './notes_bulk_actions.scss'
 
 type NotesBulkActionsProps = {
-  // the notes shown, and those of them checked
+  // the notes shown (and their ids), and those of them checked
+  notes: Note[],
   shownIds: string[],
   checkedIds: string[],
   onCheck: (ids: string[]) => void,
@@ -23,8 +26,9 @@ type NotesBulkActionsProps = {
 // The "Move to" choice for no folder (a folder's is its id)
 const NO_FOLDER = 'none';
 
-export function NotesBulkActions({shownIds, checkedIds, onCheck, total, folders}: NotesBulkActionsProps) {
-  const queryClient = useQueryClient();
+export function NotesBulkActions({notes, shownIds, checkedIds, onCheck, total, folders}: NotesBulkActionsProps) {
+  const queryClient           = useQueryClient();
+  const [printing, setPrinting] = useState<Note[] | null>(null);
   const done        = async () => {
     onCheck([]);
     await queryClient.invalidateQueries({queryKey: ['notes']});
@@ -61,6 +65,17 @@ export function NotesBulkActions({shownIds, checkedIds, onCheck, total, folders}
         }),
         checkedIds.length > 0 ? `${formatCount(checkedIds.length)} selected` : count,
       ),
+      checkedIds.length > 0 && __('button', {
+        type:      'button',
+        className: 'notes-print-checked',
+        disabled:  pending,
+        onClick:   () => {
+          // (in the order they're listed)
+          const checked = new Set(checkedIds);
+          setPrinting(notes.filter((n) => checked.has(n.id)));
+        },
+      }, __(Printer, {size: 14, 'aria-hidden': true}), 'Print as cards'),
+      printing !== null && __(NoteCardsPrint, {notes: printing, folders, onClose: () => setPrinting(null)}),
       checkedIds.length > 0 && __('select', {
         value:        '',
         'aria-label': 'Move the notes selected to a folder',

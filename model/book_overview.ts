@@ -6,7 +6,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import { AlternateIdsSql } from './alternate_ids.ts';
-import { BookSql } from './books.ts';
+import { BookCitedCountsCacheActions, BookCitedCountsCacheSql } from './book_cited_counts_cache.ts';
 import { CopyrightStatusCheckSql } from './copyright_status_checks.ts';
 
 // The groups of categories a book's likeness to others is judged by: what it's
@@ -88,8 +88,9 @@ const findCitedBooks = async(db: Kysely<Database>, bookId: string, length: numbe
 // (LIKENESS_GROUPS): ranked by how many they share, each worth the log of
 // their citations (a book sharing two, cited 6 times, under one sharing
 // one, cited 900)
-const findRelatedBooks = async(db: Kysely<Database>, bookId: string, length: number): Promise<OverviewBook[]> => (
-  (await sql<BookRow & { shared: number }>`
+const findRelatedBooks = async(db: Kysely<Database>, bookId: string, length: number): Promise<OverviewBook[]> => {
+  await BookCitedCountsCacheActions.fillCachedCounts(db);
+  return (await sql<BookRow & { shared: number }>`
     with mine as (
       select bc.category_id
       from book_categories bc
@@ -100,15 +101,15 @@ const findRelatedBooks = async(db: Kysely<Database>, bookId: string, length: num
     select b.id, b.title, b.author, cited.n, count(*)::int as shared
     from books b
     join book_categories bc on bc.book_id = b.id and bc.category_id in (select category_id from mine)
-    join ${ BookSql.citedCountsSql() } cited on cited.book_id = b.id
+    join ${ BookCitedCountsCacheSql.cachedCountsSql() } cited on cited.book_id = b.id
     where b.id <> ${ bookId }
       and b.id not in (select alternate_id from alternate_ids where book_id = ${ bookId })
       and ${ CopyrightStatusCheckSql.isShownInSearches('b.id') }
     group by b.id, b.title, b.author, cited.n
     order by count(*) * ln(cited.n + 1) desc, cited.n desc, b.title
     limit ${ length }
-  `.execute(db)).rows.map(bookOf)
-);
+  `.execute(db)).rows.map(bookOf);
+};
 
 export const BookOverviewQueries = {
   findAuthors, findCategories, findCitingBooks, findCitedBooks, findRelatedBooks,

@@ -785,6 +785,8 @@ export type NoteFolder = {
   id: string, name: string,
   // the folder it's in; null at the top
   parentId: string | null,
+  // what the card ids of the notes made in it begin with ("THEO")
+  cardCode: string,
   // its own notes, and with those of the folders in it
   noteCount: number, totalCount: number,
   createdAt: string,
@@ -819,6 +821,10 @@ export type Note = {
   version: number,
   createdAt: string,
   updatedAt: string,
+  // its id as an index card, given when it's made and never changed ("THEO-14"); and whether
+  // it's been printed as cards: never, as it is, or changed since
+  cardId: string,
+  printed: 'never' | 'printed' | 'changed',
 };
 
 // The notes listed: all of them (null), those in no folder ('unfiled'), or a folder's
@@ -872,7 +878,17 @@ const requestNoContent = async (method: 'DELETE', path: string): Promise<void> =
 
 // What the notes listed are narrowed to ('' for nothing): words each must have (in its quote,
 // text, or its book's title or author), and text its book's title and author must have
-export type NotesFilter = { q: string, title: string, author: string, tag: string };
+// after: a date (YYYY-MM-DD), the notes made on it or after, in the reader's time; unprinted:
+// '1' for only those never printed as cards, or changed since ('' for any)
+export type NotesFilter = {
+  q: string, title: string, author: string, tag: string, after: string, unprinted: string,
+};
+
+// The start of a day (YYYY-MM-DD) in the reader's time, as the API takes it
+const startOfDay = (date: string): string => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y!, m! - 1, d!).toISOString();
+};
 
 // GET /notes: the notes of a folder (see NotesFolder) filtered, at most 1000, the latest first,
 // and how many there are in all
@@ -883,7 +899,8 @@ export const fetchNotes = (
   const params = new URLSearchParams([
     ...(folder === null ? [] : [['folder', folder]]),
     ...(nested ? [['nested', '1']] : []),
-    ...Object.entries(filter).filter(([, v]) => v.length > 0),
+    ...Object.entries(filter).filter(([, v]) => v.length > 0)
+      .map(([k, v]) => [k, k === 'after' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? startOfDay(v) : v]),
   ]);
   const query  = params.size > 0 ? `?${params}` : '';
   return requestJson('GET', `/notes${query}`);
@@ -935,6 +952,11 @@ export const moveNotes = (noteIds: string[], folderId: string | null): Promise<{
 
 export const deleteNotes = (noteIds: string[]): Promise<{ deleted: number }> => (
   requestJson('POST', '/notes/delete', { noteIds })
+);
+
+// POST /notes/printed: notes marked printed as cards, as they are now
+export const markNotesPrinted = (noteIds: string[]): Promise<{ printed: number }> => (
+  requestJson('POST', '/notes/printed', { noteIds })
 );
 
 export const createNote = (note: {
@@ -1009,9 +1031,9 @@ export const createNoteFolder = (name: string, parentId: string | null = null): 
   requestJson('POST', '/note-folders', {name, parentId})
 );
 
-// A folder renamed, or moved into another (parentId; null: to the top)
+// A folder renamed, moved into another (parentId; null: to the top), or given another card code
 export const updateNoteFolder = (
-  folderId: string, change: { name?: string, parentId?: string | null },
+  folderId: string, change: { name?: string, parentId?: string | null, cardCode?: string },
 ): Promise<NoteFolder> => requestJson('PATCH', `/note-folders/${encodeURIComponent(folderId)}`, change);
 
 export const renameNoteFolder = (folderId: string, name: string): Promise<NoteFolder> => (

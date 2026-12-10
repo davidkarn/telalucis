@@ -278,6 +278,25 @@ li.note-card {
     .note-actions {
         font-size: 0.8125rem;
 
+        // its card id: dotted when not printed yet, marked when changed since
+        .note-card-id {
+            padding: 0 0.375rem;
+            border: 1px solid var(--light-accent);
+            border-radius: 3px;
+            color: var(--gray-purple);
+            font-family: ui-monospace, monospace;
+            font-size: 0.75rem;
+
+            &.note-card-never {
+                border-style: dashed;
+            }
+
+            &.note-card-changed {
+                border-color: var(--accent-color);
+                color: var(--accent-color);
+            }
+        }
+
         a {
             display: inline-flex;
             align-items: center;
