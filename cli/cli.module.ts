@@ -35,6 +35,7 @@ import { CheckCopyrightRecordsCommand } from './commands/check_copyright_records
 import { PlaceDecretumCommand } from './commands/place_decretum.command.ts';
 import { ImportAquinasLatinCommand } from './commands/import_aquinas_latin.command.ts';
 import { ImportAugustineLatinCommand } from './commands/import_augustine_latin.command.ts';
+import { ImportVaticanDocumentsCommand } from './commands/import_vatican_documents.command.ts';
 import { ImportLatinDictionaryCommand } from './commands/import_latin_dictionary.command.ts';
 import { DetectBookLanguagesCommand } from './commands/detect_book_languages.command.ts';
 
@@ -76,6 +77,7 @@ import { DetectBookLanguagesCommand } from './commands/detect_book_languages.com
     PlaceDecretumCommand,
     ImportAquinasLatinCommand,
     ImportAugustineLatinCommand,
+    ImportVaticanDocumentsCommand,
     ImportLatinDictionaryCommand,
     DetectBookLanguagesCommand,
     ReplCommand,

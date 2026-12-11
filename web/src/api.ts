@@ -350,7 +350,8 @@ export const fetchCitationSourcePage = (citationId: string): Promise<CitationSou
 export type AdminSession = { signedIn: boolean, passwordSignIn: boolean, googleSignIn: boolean };
 
 export type QueueStatus =
-  'pending' | 'queued' | 'inProgress' | 'processingContents' | 'imported' | 'importedAndCrawled' | 'complete';
+  'pending' | 'queued' | 'inProgress' | 'processingContents' | 'imported' | 'importedAndCrawled' | 'complete'
+  | 'removed';
 
 export type AdminDashboard = {
   statusCounts: { status: QueueStatus, count: number }[],  // every status, in pipeline order

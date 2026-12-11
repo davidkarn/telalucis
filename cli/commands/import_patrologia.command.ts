@@ -43,8 +43,8 @@ import {
   volumeText, worksList, type ContentsDivision, type ContentsEntry,
 } from '../../core/patrologia_contents.ts';
 import {
-  continuesWork, PATROLOGIA_LATINA, patrologiaWork, volumeRuns, type PatrologiaVolume, type PatrologiaWork,
-  type WorkPart,
+  continuesWork, PATROLOGIA_LATINA, patrologiaWork, uniqueWorkId, volumeRuns, type PatrologiaVolume,
+  type PatrologiaWork, type WorkPart,
 } from '../../core/patrologia_works.ts';
 import { linkUnlinkedCitations, relinkSummary } from '../../lib/citation_relinking.ts';
 import { extractInBatches } from '../../lib/footnote_batch_extraction.ts';
@@ -147,10 +147,14 @@ export class ImportPatrologiaCommand extends CommandRunner {
 
     const saved: string[] = [];
     const cited: Cited[]  = [];
+    // the works' ids so far, so none is given another's (see uniqueWorkId)
+    const ids               = new Set<string>();
     let pending: WorkPart[] = [];
-    const finish = async(parts: WorkPart[]) => {
+    const finish            = async(parts: WorkPart[]) => {
       if (parts.length > 0) {
-        const work = patrologiaWork(parts);
+        const made = patrologiaWork(parts);
+        const work = { ...made, id: uniqueWorkId(made.id, ids) };
+        ids.add(work.id);
         if (options.citationsOnly === true) {
           cited.push(citedIn(work));
         }
@@ -298,7 +302,7 @@ export class ImportPatrologiaCommand extends CommandRunner {
   private async divisionsOf(
     text: string, works: string, model: string, only?: number,
   ): Promise<Contents['divisions']> {
-    const asked = only === undefined ? '' : `\n\nGive the parts of work ${ only } only.`;
+    const asked  = only === undefined ? '' : `\n\nGive the parts of work ${ only } only.`;
     const answer = parseJsonResponse<{ works: Contents['divisions'] }>(await makeOpenRouterRequest([
       { role: 'system', content: DIVISIONS_PROMPT },
       { role: 'user', content: `${ text }\n\n${ works }${ asked }` },
@@ -331,8 +335,8 @@ export class ImportPatrologiaCommand extends CommandRunner {
         ? {}
         : { model: options.citationsModel })
       : null;
-    const { placed } = extracted === null ? { placed: [] } : placeCitations(work.pages, extracted.citations);
-    const ifSaved    = (step: AppAction): AppActionStep => (results) => (
+    const { placed }                           = extracted === null ? { placed: [] } : placeCitations(work.pages, extracted.citations);
+    const ifSaved                              = (step: AppAction): AppActionStep => (results) => (
       results['saveBook']?.success === true ? step : null
     );
 

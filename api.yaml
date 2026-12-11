@@ -2357,6 +2357,7 @@ paths:
               - imported
               - importedAndCrawled
               - complete
+              - removed
         - name: sort
           description: >-
             status (the default): by status in the order a book goes through them; created: by when
@@ -3725,6 +3726,7 @@ components:
         - imported
         - importedAndCrawled
         - complete
+        - removed
     AdminDashboard:
       type: object
       required:

@@ -4,6 +4,7 @@ import type { QueueStatus } from '../api';
 // core/queued_books.ts)
 export const QUEUE_STATUSES: QueueStatus[] = [
   'pending', 'queued', 'inProgress', 'processingContents', 'imported', 'importedAndCrawled', 'complete',
+  'removed',
 ];
 
 // A queue status as the admin dashboard shows it: what the book is waiting for
@@ -15,6 +16,7 @@ export const STATUS_LABELS: Record<QueueStatus, string> = {
   imported:           'Imported, to crawl',
   importedAndCrawled: 'Crawled',
   complete:           'Complete',
+  removed:            'Removed',
 };
 
 // The statuses a command takes books from in queue order (ocr-queued-books, process-ocred-books,

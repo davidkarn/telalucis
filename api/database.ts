@@ -119,7 +119,8 @@ export interface QueuedBookImportsTable {
   author: string,
   archive_url: string | null,
   pdf_url: string | null,
-  status: 'queued' | 'pending' | 'inProgress' | 'processingContents' | 'imported' | 'importedAndCrawled' | 'complete',
+  status: 'queued' | 'pending' | 'inProgress' | 'processingContents' | 'imported' | 'importedAndCrawled' | 'complete'
+    | 'removed',
   imported_book_id: string | null,
   prioritized_at: Date | null,    // when moved to the top of the queue; null if never
   created_at: Generated<Date>,

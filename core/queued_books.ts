@@ -6,9 +6,11 @@ export type QueueStatus = QueuedBookImportsTable['status'];
 
 // The statuses in the order a book goes through them: found on archive.org and queued, OCR'd
 // (inProgress), imported (processingContents, then imported), its citations crawled. pending is
-// set by nothing in the pipeline, and comes first.
+// set by nothing in the pipeline, and comes first. removed: taken out of the queue by hand,
+// never imported; kept so the book isn't queued again when it's cited.
 export const QUEUE_STATUSES: QueueStatus[] = [
   'pending', 'queued', 'inProgress', 'processingContents', 'imported', 'importedAndCrawled', 'complete',
+  'removed',
 ];
 
 // The books waiting at the front of the queue, the next to be OCR'd

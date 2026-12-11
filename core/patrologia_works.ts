@@ -58,6 +58,19 @@ export const workId = (volume: number, column: number | null, title: string): st
   return `pl-${ volume }-${ column ?? 0 }-${ slug }`;
 };
 
+// A work's id made unique among those of the works before it (`taken`):
+// two works can begin on the same column with the same title ("Notitia
+// historica", one for each of two authors), or titles the same in their
+// first 60 letters; the second is numbered ("pl-132-1063-notitia-historica-2")
+export const uniqueWorkId = (id: string, taken: ReadonlySet<string>): string => {
+  const numbered = (n: number): string => (n === 1 ? id : `${ id }-${ n }`);
+  let n          = 1;
+  while (taken.has(numbered(n))) {
+    n += 1;
+  }
+  return numbered(n);
+};
+
 // An author's name as one name: " and " is between names (see core/authors.ts)
 const oneName = (author: string) => author.replace(/\s+(?:and|&)\s+/gi, ', ').trim();
 
@@ -112,7 +125,7 @@ export const volumeRuns = (v: PatrologiaVolume): Run[] => {
       return i === romanUsed && front.length > 0 ? [{ entry, divisions: [], scans: front }] : [];
     }
     else {
-      const read  = v.columns
+      const read = v.columns
         .map((c, k) => ({ c, k }))
         .filter(({ c }) => c !== undefined && c + 1 >= begun && c <= end)
         .map(({ k }) => k);
@@ -121,8 +134,8 @@ export const volumeRuns = (v: PatrologiaVolume): Run[] => {
       const before = read[0] === undefined ? 0 : Math.ceil(Math.max(0, v.columns[read[0]]! - begun) / 2);
       const back   = v.scans.map((_, k) => k)
         .filter((k) => read[0] !== undefined && k < read[0] && k >= read[0] - before && v.columns[k] === undefined);
-      const first = back.length === before ? (back[0] ?? read[0]) : read[0];
-      const last  = read.at(-1);
+      const first  = back.length === before ? (back[0] ?? read[0]) : read[0];
+      const last   = read.at(-1);
       // the pages between, plates among them, too
       const scans = first === undefined || last === undefined
         ? []

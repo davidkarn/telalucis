@@ -1,9 +1,9 @@
 import { describe, expect, it } from '@jest/globals';
 import type { SuryaPage } from '../types.ts';
 import type { ContentsEntry } from './patrologia_contents.ts';
-import { patrologiaWorks, romanNumeral, workId, type PatrologiaVolume } from './patrologia_works.ts';
+import { patrologiaWorks, romanNumeral, uniqueWorkId, workId, type PatrologiaVolume } from './patrologia_works.ts';
 
-const scan = (page: number): SuryaPage => ({ page, blocks: [], image_bbox: [0, 0, 1000, 1500] });
+const scan  = (page: number): SuryaPage => ({ page, blocks: [], image_bbox: [0, 0, 1000, 1500] });
 const entry = (title: string, column: number | null, kind: ContentsEntry['kind'] = 'work', continued = false) => ({
   kind, heading: 'S. ANSELMUS', author: 'Anselm, Saint, 1033-1109', title, column, continued,
 });
@@ -56,5 +56,16 @@ describe('workId', () => {
     expect(workId(150, 101, 'Commentarii in omnes Pauli Epistolas'))
       .toBe('pl-150-101-commentarii-in-omnes-pauli-epistolas');
     expect(romanNumeral(189)).toBe('CLXXXIX');
+  });
+});
+
+describe('uniqueWorkId', () => {
+  it('keeps an id no work before has, and numbers one that is taken', () => {
+    expect(uniqueWorkId('pl-132-1063-notitia-historica', new Set())).toBe('pl-132-1063-notitia-historica');
+    expect(uniqueWorkId('pl-132-1063-notitia-historica', new Set(['pl-132-1063-notitia-historica'])))
+      .toBe('pl-132-1063-notitia-historica-2');
+    expect(uniqueWorkId('pl-87-213-notitia-historica', new Set([
+      'pl-87-213-notitia-historica', 'pl-87-213-notitia-historica-2',
+    ]))).toBe('pl-87-213-notitia-historica-3');
   });
 });

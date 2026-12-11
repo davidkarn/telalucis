@@ -13,6 +13,7 @@ import { JournalActions } from '../model/journals.ts';
 import { CategoryActions } from '../model/categories.ts';
 import { BookPartNameActions } from '../model/book_part_names.ts';
 import { CollectionActions } from '../model/collections.ts';
+import { PublicationYearActions } from '../model/publication_years.ts';
 
 const modelActions = {
   QueuedBookImports:          QueuedBookImportsActions,
@@ -25,6 +26,7 @@ const modelActions = {
   Categories:                 CategoryActions,
   BookPartNames:              BookPartNameActions,
   Collections:                CollectionActions,
+  PublicationYears:           PublicationYearActions,
 };
 
 // A function's parameters after the first (the db the executor passes itself)

@@ -136,7 +136,8 @@
 
         // done with: no longer waiting on anything
         .status-importedAndCrawled,
-        .status-complete {
+        .status-complete,
+        .status-removed {
             color: var(--text-muted);
         }
 
