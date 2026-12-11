@@ -54,29 +54,41 @@ export const replacePageCitations = (
   return rows.length;
 });
 
+// Each part's columns, named once (not again for each of a large book's rows)
+const PART_COLUMNS = Array.from({ length: MAX_PARTS }, (_, i) => ({
+  type:  `citation_part_${ i + 1 }_type`,
+  value: `citation_part_${ i + 1 }_value`,
+}));
+
+// The columns findCitedPages reads: not the row's id and book, which a large book (the
+// Salmanticenses' 69,000 rows) would send again in each row, doubling what's sent and parsed
+const CITED_PAGE_COLUMNS = [
+  'page_number', 'edition', ...PART_COLUMNS.flatMap((c) => [c.type, c.value]),
+] as (keyof BookPagesToCitationsTable)[];
+
 // A book's pages' citation parts, one entry per book_pages_to_citations row, in page order (see
 // core/contents.ts and core/volumes.ts); empty when the book has no rows
 export const findCitedPages = async(
   db: Kysely<Database>, bookId: string
 ): Promise<{ pageId: number, parts: CitationPart[], edition: string | null }[]> => {
   const rows = await db.selectFrom('book_pages_to_citations')
-    .selectAll()
+    .select(CITED_PAGE_COLUMNS)
     .where('book_id', '=', bookId)
     .orderBy('page_number')
     .orderBy('id')
     .execute();
 
   return rows.map((row) => {
+    const r                     = row as unknown as Record<string, string | number | null>;
     const parts: CitationPart[] = [];
-    for (let n = 1; n <= MAX_PARTS; n++) {
-      const r     = row as unknown as Record<string, string | number | null>;
-      const type  = r[`citation_part_${ n }_type`];
-      const value = r[`citation_part_${ n }_value`];
+    for (const column of PART_COLUMNS) {
+      const type  = r[column.type];
+      const value = r[column.value];
       if (typeof type === 'string' && typeof value === 'number') {
         parts.push({ type, value });
       }
     }
-    return { pageId: row.page_number, parts, edition: row.edition };
+    return { pageId: r['page_number'] as number, parts, edition: r['edition'] as string | null };
   });
 };
 

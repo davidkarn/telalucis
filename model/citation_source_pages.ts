@@ -2,7 +2,7 @@
 // core/citation_pages.ts).
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
-import type { SourceBlock } from '../core/citation_pages.ts';
+import { footnoteContext, inTextContext, type SourceBlock } from '../core/citation_pages.ts';
 
 // A citation's footnote block and identifier, with every block of the page the footnote is on in
 // reading order; undefined when there is no such citation
@@ -108,4 +108,25 @@ export const findInTextContextBlocks = async(
     .execute();
 
   return new Map(rows.map((r) => [r.citation_id, { html: r.html, raw: r.raw }]));
+};
+
+// Work out citations' source snippets from their citing pages: a footnote's, the words around its
+// marker (see footnoteContext); one in the text's (the Patrologia's Scripture: no identifier), the
+// words around it (see inTextContext); '' for one whose marker or words aren't found
+export const makeSourceSnippets = async(
+  db: Kysely<Database>, citations: { id: string, source_footnote_identifier: string }[],
+): Promise<{ citationId: string, snippet: string }[]> => {
+  const inText = (c: { source_footnote_identifier: string }) => c.source_footnote_identifier === '';
+  const blocks = await findFootnoteContextBlocks(db, citations.filter((c) => !inText(c)).map((c) => c.id));
+  const own    = await findInTextContextBlocks(db, citations.filter(inText).map((c) => c.id));
+
+  return citations.map((c) => {
+    const block = own.get(c.id);
+    return {
+      citationId: c.id,
+      snippet:    inText(c)
+        ? (block === undefined ? null : inTextContext(block.html, block.raw)) ?? ''
+        : footnoteContext(blocks.get(c.id) ?? [], c.source_footnote_identifier) ?? '',
+    };
+  });
 };

@@ -16,8 +16,7 @@ import { BookPartNameQueries } from '../model/book_part_names';
 import { AlternateIdsQueries } from '../model/alternate_ids';
 import { CopyrightStatusCheckScopes } from '../model/copyright_status_checks';
 import { assertNotWithheld } from './copyright';
-import { footnoteContext, inTextContext } from '../core/citation_pages';
-import { findFootnoteContextBlocks, findInTextContextBlocks, saveSourceSnippets } from '../model/citation_source_pages';
+import { makeSourceSnippets, saveSourceSnippets } from '../model/citation_source_pages';
 import {
   PageCitedCountsCacheActions, PageCitedCountsCacheQueries,
 } from '../model/page_cited_counts_cache';
@@ -514,23 +513,12 @@ export class BooksService {
   }
 
   // Each citation's source snippet, by citation id: cached ones as they are, the others worked
-  // out from their citing pages and then cached: a footnote's, the words around its marker (see
-  // footnoteContext); one in the text's (the Patrologia's Scripture), the words around it (see
-  // inTextContext; one cached empty before these were made, worked out again); none for a
-  // citation whose marker or words aren't found
+  // out from their citing pages (see makeSourceSnippets) and then cached, '' for one whose marker
+  // or words aren't found, so it isn't worked out again; none for those
   private async sourceSnippets(citations: {
     id: string, source_footnote_identifier: string, source_snippet: string | null,
   }[]): Promise<Record<string, string>> {
-    const inText  = (c: { source_footnote_identifier: string }) => c.source_footnote_identifier === '';
-    const missing = citations.filter((c) => c.source_snippet === null || (inText(c) && c.source_snippet === ''));
-    const blocks  = await findFootnoteContextBlocks(this.db, missing.filter((c) => !inText(c)).map((c) => c.id));
-    const own     = await findInTextContextBlocks(this.db, missing.filter(inText).map((c) => c.id));
-    const made    = missing.map((c) => ({
-      citationId: c.id,
-      snippet:    inText(c)
-        ? (own.has(c.id) ? inTextContext(own.get(c.id)!.html, own.get(c.id)!.raw) : null) ?? ''
-        : footnoteContext(blocks.get(c.id) ?? [], c.source_footnote_identifier) ?? '',
-    }));
+    const made = await makeSourceSnippets(this.db, citations.filter((c) => c.source_snippet === null));
     await saveSourceSnippets(this.db, made);
 
     const madeById = new Map(made.map((m) => [m.citationId, m.snippet]));
