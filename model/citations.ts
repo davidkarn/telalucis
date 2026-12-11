@@ -24,24 +24,50 @@ const citesPrintedPage = (printed: number, cit = 'citations') => sql<boolean>`ex
     and ('page', ${ printed }::integer) in (${ groupPartPairs('grp') }))`;
 
 // The ids of the citations of a page by its citation parts: a citation_groups row having each part
-// of one of the page's book_pages_to_citations rows (its first part first). Found from the page's
-// rows, through citation_groups_parts_lookup_idx, rather than by checking each citation of the
-// book: the Bible has 98,879.
-const citingIdsByParts = (bookId: string, pageNumber: number) => sql<string>`(
-  select grp.citation_id
-  from book_pages_to_citations bpc
-  join citation_groups grp
-    on grp.part1_type = bpc.citation_part_1_type
-    and grp.part1_value = bpc.citation_part_1_value
-  where bpc.book_id = ${ bookId } and bpc.page_number = ${ pageNumber }
-    and ${ groupHasRowParts('bpc', 'grp') })`;
+// of one of the page's book_pages_to_citations rows (its first part first). Found one of two ways:
+// - fromBookCitations: from the book's own citations (pointing at it or one of its alternate ids),
+//   their groups checked against the page's rows: for a book cited little, whose page's first
+//   part may be one many others' citations share ("book 1": all of Genesis, and every work's
+//   first book; tens of thousands of groups, each citation of which was read to be left out)
+// - else from the page's rows, through citation_groups_parts_covering_idx, rather than by
+//   checking each citation of the book: the Bible has 521,000
+const citingIdsByParts = (bookId: string, pageNumber: number, fromBookCitations: boolean) => (
+  fromBookCitations
+    // the book's citations, then each one's groups (offset 0 keeps the planner from starting
+    // from the page's parts after all: it takes their groups to be few)
+    ? sql<string>`(
+      select grp.citation_id
+      from (
+        select citations.id from citations
+        where citations.reference_book_id in ${ AlternateIdsSql.idsCitedAs(bookId) }
+        offset 0
+      ) cited
+      cross join lateral (
+        select g.* from citation_groups g where g.citation_id = cited.id offset 0
+      ) grp
+      join book_pages_to_citations bpc
+        on bpc.book_id = ${ bookId } and bpc.page_number = ${ pageNumber }
+        and grp.part1_type = bpc.citation_part_1_type
+        and grp.part1_value = bpc.citation_part_1_value
+      where ${ groupHasRowParts('bpc', 'grp') })`
+    : sql<string>`(
+      select grp.citation_id
+      from book_pages_to_citations bpc
+      join citation_groups grp
+        on grp.part1_type = bpc.citation_part_1_type
+        and grp.part1_value = bpc.citation_part_1_value
+      where bpc.book_id = ${ bookId } and bpc.page_number = ${ pageNumber }
+        and ${ groupHasRowParts('bpc', 'grp') })`
+);
 
-
-const citesPage = <O>(bookId: string, printedNumber: string|null, pageNumber: number) => (
+// Citations of the book's page: by its printed number, or by its parts (see citingIdsByParts)
+const citesPage = <O>(
+  bookId: string, printedNumber: string|null, pageNumber: number, fromBookCitations = false,
+) => (
   (query: DbSelectQuery<'citations', O>) => query.where((eb) => (
     eb.or([
       ...(printedNumber === null ? [] : [citesPrintedPage(printedNumber)]),
-      eb('citations.id', 'in', citingIdsByParts(bookId, pageNumber)),
+      eb('citations.id', 'in', citingIdsByParts(bookId, pageNumber, fromBookCitations)),
     ])
   ))
 );

@@ -486,9 +486,10 @@ export class BooksService {
       return null;
     }
     else {
-      const printedNumber    = citablePageNumber(page.printed_page_number);
-      const foreignCitations = await PageCitationQueries.citationsOfPage(
-        this.db, bookId, { pageNumber: page.page_number, printedNumber }
+      const printedNumber     = citablePageNumber(page.printed_page_number);
+      const fromBookCitations = await PageCitationQueries.isCitedLittle(this.db, bookId);
+      const foreignCitations  = await PageCitationQueries.citationsOfPage(
+        this.db, bookId, { pageNumber: page.page_number, printedNumber, fromBookCitations }
       )
         .select((eb) => [...citation_columns(eb), 'citations.source_snippet'])
         .execute();

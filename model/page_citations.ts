@@ -18,12 +18,16 @@ const groupPartRows = (grp: string) => sql`(values ${ sql.join(CITATION_RANGE.ma
 // model/alternate_ids.ts): those with a "page" location equal to its printed page number (when that
 // is a number), or that cite it by the parts of one of its book_pages_to_citations rows (see
 // citesPageByParts). Callers choose the columns.
+//
+// fromBookCitations (see isCitedLittle): found from the book's citations, not from the page's
+// parts (see citingIdsByParts in model/citations.ts)
 const citationsOfPage = (
-  db: Kysely<Database>, bookId: string, page: { pageNumber: number, printedNumber: number | null }
+  db: Kysely<Database>, bookId: string,
+  page: { pageNumber: number, printedNumber: number | null, fromBookCitations?: boolean },
 ) => (
   withScopes(db.selectFrom('citations'), [
     CitationScopes.citesBook(bookId),
-    CitationScopes.citesPage(bookId, page.printedNumber, page.pageNumber)
+    CitationScopes.citesPage(bookId, page.printedNumber, page.pageNumber, page.fromBookCitations ?? false)
   ])
     // not those in withheld books (likely under copyright), whose pages can't be shown
     .where(CopyrightStatusCheckSql.isShownInSearches('citations.source_book_id'))
@@ -31,6 +35,24 @@ const citationsOfPage = (
     .orderBy('citations.source_footnote_page')
     .orderBy('citations.id')
 );
+
+// Under this many citations of a book, its pages' citations are found from them (see
+// citationsOfPage): checking each of a few thousand citations' groups costs less than the
+// tens of thousands a page's broad first part can share with other books
+const CITED_LITTLE = 5000;
+
+// Whether the book is cited fewer than CITED_LITTLE times (by its id or an alternate one):
+// counted only that far, through citations_reference_book_id_idx
+const isCitedLittle = async(db: Kysely<Database>, bookId: string): Promise<boolean> => {
+  const counted = await sql<{ n: string }>`
+    select count(*) as n from (
+      select 1 from citations
+      where citations.reference_book_id in ${ AlternateIdsSql.idsCitedAs(bookId) }
+      limit ${ CITED_LITTLE }
+    ) cited`.execute(db);
+
+  return Number(counted.rows[0]?.n ?? 0) < CITED_LITTLE;
+};
 
 // SQL: part n of the book_pages_to_citations row `bpc` is null (asks for nothing) or is part n
 // of the citation_groups row `grp`
@@ -128,4 +150,4 @@ const findBooks = async(db: Kysely<Database>, bookIds: string[]) => {
   }
 };
 
-export const PageCitationQueries = { citationsOfPage, citedCountsByPage, findBooks };
+export const PageCitationQueries = { citationsOfPage, citedCountsByPage, findBooks, isCitedLittle };

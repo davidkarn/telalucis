@@ -167,7 +167,10 @@ const findCiting = async(
   bookIds?: string[],
 ): Promise<Candidate[]> => {
   const printed   = /^\d+$/.test(page.printedPageNumber) ? Number(page.printedPageNumber) : null;
-  const citations = await PageCitationQueries.citationsOfPage(db, page.bookId, { pageNumber: page.pageNumber, printedNumber: printed })
+  const little    = await PageCitationQueries.isCitedLittle(db, page.bookId);
+  const citations = await PageCitationQueries.citationsOfPage(db, page.bookId, {
+    pageNumber: page.pageNumber, printedNumber: printed, fromBookCitations: little,
+  })
     .select(['citations.source_book_id', 'citations.source_footnote_page'])
     .where('citations.source_book_id', '!=', page.bookId)
     .$if(bookIds !== undefined, (q) => q.where('citations.source_book_id', 'in', bookIds!.length > 0 ? bookIds! : ['']))
