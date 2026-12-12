@@ -145,7 +145,42 @@ export type SeoDocument = {
   imageUrl?: string,
   jsonLd?: Record<string, unknown>,
   body: string,
+  // what the app would ask the API for first, given it here so it can show the page without
+  // waiting for it (INITIAL_DATA_ID; see web/src/core/initial_data.ts)
+  initialData?: unknown,
+  // the API paths the app asks for next (as /api/...), fetched while its script loads
+  preloads?: string[],
 };
+
+// The id of the <script> holding a page's initialData
+export const INITIAL_DATA_ID = 'initial-data';
+
+// A book's page's initialData (read by web/src/core/initial_data.ts): the book as GET
+// /books/{bookId} gives it opened as the path opens it (volume, pageId: the path's), and the page
+// as GET /books/{bookId}/pages/{pageId} gives it, when the path has one
+export const bookInitialData = (
+  open: { bookId: string, volume?: number | undefined, pageId?: number | undefined },
+  book: unknown, page: unknown,
+) => ({
+  book: {
+    bookId: open.bookId,
+    ...(open.volume === undefined ? {} : { volume: open.volume }),
+    ...(open.pageId === undefined ? {} : { pageId: open.pageId }),
+    data:   book,
+  },
+  ...(open.pageId === undefined || page === null ? {} : {
+    page: { bookId: open.bookId, pageId: open.pageId, data: page },
+  }),
+});
+
+// What the app asks for next, opening a book's page in volume `volume` (as web/src/api.ts asks
+// for them): the volume's pages' citations counted, and the page's citations in other books
+export const bookPreloads = (bookId: string, volume: number, pageId: number | undefined): string[] => [
+  `/api/books/${ encodeURIComponent(bookId) }/pageOrder?volume=${ volume }`,
+  ...(pageId === undefined ? [] : [
+    `/api/books/${ encodeURIComponent(bookId) }/pages/${ pageId }/citations`,
+  ]),
+];
 
 // The robots directive of a page: links are followed even on pages not indexed
 export const robotsOf = (doc: Pick<SeoDocument, 'index'>): string => (
@@ -170,6 +205,13 @@ const headTags = (doc: SeoDocument): string => [
   `<meta name="twitter:card" content="${ doc.imageUrl === undefined ? 'summary' : 'summary_large_image' }">`,
   ...(doc.jsonLd === undefined ? [] : [
     `<script type="application/ld+json">${ scriptJson(doc.jsonLd) }</script>`,
+  ]),
+  // as the app's fetch asks for them (same-origin, so crossorigin's credentials are sent)
+  ...(doc.preloads ?? []).map((href) => (
+    `<link rel="preload" as="fetch" crossorigin="anonymous" href="${ escapeHtml(href) }">`
+  )),
+  ...(doc.initialData === undefined ? [] : [
+    `<script type="application/json" id="${ INITIAL_DATA_ID }">${ scriptJson(doc.initialData) }</script>`,
   ]),
 ].join('\n    ');
 

@@ -62,17 +62,19 @@ const findBookLinks = async(db: Kysely<Database>, bookId: string): Promise<{
   authors: { id: string, name: string }[],
   issue: { journalId: string, issueId: string } | null,
 }> => {
-  const authors = await db.selectFrom('book_authors')
-    .innerJoin('authors', 'authors.id', 'book_authors.author_id')
-    .select(['authors.id', 'authors.name'])
-    .where('book_authors.book_id', '=', bookId)
-    .orderBy('book_authors.position')
-    .execute();
-  const issue   = await db.selectFrom('books')
-    .innerJoin('journal_issues', 'journal_issues.id', 'books.journal_issue_id')
-    .select(['journal_issues.journal_id as journalId', 'journal_issues.id as issueId'])
-    .where('books.id', '=', bookId)
-    .executeTakeFirst();
+  const [authors, issue] = await Promise.all([
+    db.selectFrom('book_authors')
+      .innerJoin('authors', 'authors.id', 'book_authors.author_id')
+      .select(['authors.id', 'authors.name'])
+      .where('book_authors.book_id', '=', bookId)
+      .orderBy('book_authors.position')
+      .execute(),
+    db.selectFrom('books')
+      .innerJoin('journal_issues', 'journal_issues.id', 'books.journal_issue_id')
+      .select(['journal_issues.journal_id as journalId', 'journal_issues.id as issueId'])
+      .where('books.id', '=', bookId)
+      .executeTakeFirst(),
+  ]);
 
   return { authors, issue: issue ?? null };
 };

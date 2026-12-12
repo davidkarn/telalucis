@@ -253,21 +253,24 @@ export class BooksService {
   async get(
     bookId: string, opts: { volume?: number | undefined, pageId?: number | undefined } = {}
   ): Promise<BookForApi | null> {
-    await assertNotWithheld(this.db, bookId);
-
-    const book    = await this.db
-      .selectFrom('books')
-      .select((eb) => [
-        'books.id', 'books.title', 'books.author', 'books.url', 'books.cover_photo_path',
-        'books.language', BookSelectors.citedByCount(eb),
-      ])
-      .where('books.id', '=', bookId)
-      .executeTakeFirst();
-    const layout  = book ? await this.layoutOf(bookId, opts) : null;
-    const texts   = book ? await ParallelTextQueries.findParallelTexts(this.db, bookId) : [];
-    const issue   = book ? await JournalQueries.findIssueOfBook(this.db, bookId) : undefined;
-    const placed  = book ? await CollectionQueries.findCollectionOfBook(this.db, bookId) : undefined;
-    const authors = book ? await BookOverviewQueries.findAuthors(this.db, bookId) : [];
+    // all at once, the database being a round trip away: each is empty for a book not there
+    const [, book, layout, texts, issue, placed, authors, alternateIds] = await Promise.all([
+      assertNotWithheld(this.db, bookId),
+      this.db
+        .selectFrom('books')
+        .select((eb) => [
+          'books.id', 'books.title', 'books.author', 'books.url', 'books.cover_photo_path',
+          'books.language', BookSelectors.citedByCount(eb),
+        ])
+        .where('books.id', '=', bookId)
+        .executeTakeFirst(),
+      this.layoutOf(bookId, opts),
+      ParallelTextQueries.findParallelTexts(this.db, bookId),
+      JournalQueries.findIssueOfBook(this.db, bookId),
+      CollectionQueries.findCollectionOfBook(this.db, bookId),
+      BookOverviewQueries.findAuthors(this.db, bookId),
+      AlternateIdsQueries.findAlternateIds(this.db, bookId),
+    ]);
 
     if (!book || layout === null) {
       return null;
@@ -287,7 +290,7 @@ export class BooksService {
         ...(book.cover_photo_path ? { coverPhotoPath: book.cover_photo_path } : {}),
         pageCount:     pages.length,
         citedByCount:  Number(book.cited_by_count ?? 0),
-        isBible:       isBible(await AlternateIdsQueries.findAlternateIds(this.db, bookId)),
+        isBible:       isBible(alternateIds),
         authors,
         language:      book.language,
         parallelTexts: texts.map(parallelTextOf),
@@ -390,16 +393,17 @@ export class BooksService {
   private async layoutOf(
     bookId: string, opts: { volume?: number | undefined, pageId?: number | undefined }
   ) {
-    const pages = await this.db
-      .selectFrom('pages')
-      .select(['pages.page_number', 'pages.printed_page_number'])
-      .where('pages.book_id', '=', bookId)
-      .orderBy('pages.page_number')
-      .execute();
-
-    const { volumes, contents } = await BookLayoutQueries.findOrSaveLayout(this.db, bookId);
-    const volume                = selectVolume(volumes, opts);
-    const labelOf               = (v: LabelledVolume) => v.label;
+    const [pages, { volumes, contents }] = await Promise.all([
+      this.db
+        .selectFrom('pages')
+        .select(['pages.page_number', 'pages.printed_page_number'])
+        .where('pages.book_id', '=', bookId)
+        .orderBy('pages.page_number')
+        .execute(),
+      BookLayoutQueries.findOrSaveLayout(this.db, bookId),
+    ]);
+    const volume                         = selectVolume(volumes, opts);
+    const labelOf                        = (v: LabelledVolume) => v.label;
 
     return volume === null ? null : { pages, contents, volumes, volume, labelOf };
   }
@@ -407,29 +411,33 @@ export class BooksService {
   // One page of a book: its blocks with the citations in their footnotes (the citations of it in
   // other books are getPageCitations'). null when there is no such page.
   async getPage(bookId: string, pageNumber: number): Promise<BookPageForApi | null> {
-    await assertNotWithheld(this.db, bookId);
-
-    const page = await this.findPage(bookId, pageNumber);
-
-    if (!page) {
-      return null;
-    }
-    else {
-      const blocks = await this.db
+    // all at once, the database being a round trip away; the cited pages after
+    const [, page, blocks, blockCitations] = await Promise.all([
+      assertNotWithheld(this.db, bookId),
+      this.findPage(bookId, pageNumber),
+      this.db
         .selectFrom('page_blocks')
         .select(['page_blocks.id', 'page_blocks.label', 'page_blocks.html'])
         .where('page_blocks.book_id', '=', bookId)
         .where('page_blocks.page_number', '=', pageNumber)
         .orderBy('page_blocks.position')
-        .execute();
-
-      const blockCitations = blocks.length === 0 ? [] : await this.db
+        .execute(),
+      this.db
         .selectFrom('citations')
         .select((eb) => [...citation_columns(eb), 'citations.page_block_id'])
-        .where('citations.page_block_id', 'in', blocks.map((b) => b.id))
+        .where('citations.page_block_id', 'in', (eb) => eb.selectFrom('page_blocks')
+          .select('page_blocks.id')
+          .where('page_blocks.book_id', '=', bookId)
+          .where('page_blocks.page_number', '=', pageNumber))
         .orderBy('citations.id')
-        .execute();
-      const cited          = new Map((await CitedPageQueries.findCitedPages(
+        .execute(),
+    ]);
+
+    if (!page) {
+      return null;
+    }
+    else {
+      const cited = new Map((await CitedPageQueries.findCitedPages(
         this.db, blockCitations.map((c) => c.id),
       )).map((c) => [c.citationId, { bookId: c.bookId, pageId: c.pageId }]));
 

@@ -2,7 +2,7 @@ import { StrictMode, createElement as __ } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { queryClient } from './queries.ts'
+import { queryClient, seedInitialData } from './queries.ts'
 import './index.css'
 import HomePage from './pages/home.ts'
 import LibraryPage from './pages/library.ts'
@@ -30,6 +30,9 @@ import { Footer } from './components/footer.ts'
 function OldChatPath() {
   return __(Navigate, {to: researchPathOf(useParams()['conversationId']), replace: true});
 }
+
+// the data the page's HTML came with, shown without asking for it again
+seedInitialData()
 
 createRoot(document.getElementById('root')!).render(
   __(StrictMode, {},

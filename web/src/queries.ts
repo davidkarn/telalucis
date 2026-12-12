@@ -8,6 +8,7 @@ import {
   fetchConversations, fetchConversation, fetchEvernoteImport, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchNotesTags, fetchApiTokens, fetchPageNotes, fetchSplitPreview, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
   type NotesFilter, type NotesFolder,
 } from './api'
+import { INITIAL_DATA_ID, initialDataOf } from './core/initial_data'
 
 // The app's one QueryClient (see main.tsx). Books and pages don't change while they're open, so
 // data stays fresh for a while and isn't refetched when the window regains focus.
@@ -149,6 +150,24 @@ export const pageQuery = (bookId: string, pageId: number) => queryOptions({
   queryKey: ['book', bookId, 'page', pageId],
   queryFn:  () => fetchPage(bookId, pageId),
 });
+
+// The book and page the page's HTML came with (see core/initial_data.ts), cached as their
+// queries would cache them, so they're shown without being asked for. The <script> holding them
+// is removed once read: it's of the first page opened only.
+export const seedInitialData = (): void => {
+  const script  = document.getElementById(INITIAL_DATA_ID)
+  const initial = initialDataOf(script?.textContent)
+  script?.remove()
+
+  if (initial.book !== undefined) {
+    const { bookId, volume, pageId, data } = initial.book
+    queryClient.setQueryData(bookQuery(bookId, volume, pageId).queryKey, data)
+    queryClient.setQueryData(bookVolumeKey(bookId, data.volume), data)
+  }
+  if (initial.page !== undefined) {
+    queryClient.setQueryData(pageQuery(initial.page.bookId, initial.page.pageId).queryKey, initial.page.data)
+  }
+}
 
 // Fetched when a citation is expanded: a much cited page has hundreds of citations, each on a
 // page of its own

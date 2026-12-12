@@ -6,7 +6,8 @@ import type { Kysely } from 'kysely';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  authorDocument, authorPath, authorsDocument, bookDocument, bookPath, contentsList,
+  authorDocument, authorPath, authorsDocument, bookDocument, bookInitialData, bookPath, bookPreloads,
+  contentsList,
   homeDocument, journalDocument, journalIssueDocument, journalIssuePath, journalPath,
   journalsDocument, notFoundDocument, openBooksDocument, renderDocument, robotsTxt, seoRouteOf,
   sitemapIndexXml, sitemapNames, sitemapOf, unindexedDocument, urlsetXml, withheldDocument,
@@ -146,14 +147,17 @@ export class SeoService {
   private async bookDocument(
     origin: string, bookId: string, volume: number | undefined, pageId: number | undefined,
   ): Promise<SeoDocument> {
-    const book = await this.books.get(bookId, { volume, pageId });
-    const page = book === null || pageId === undefined ? null : await this.books.getPage(bookId, pageId);
+    // all at once, the database being a round trip away
+    const [book, page, links] = await Promise.all([
+      this.books.get(bookId, { volume, pageId }),
+      pageId === undefined ? null : this.books.getPage(bookId, pageId),
+      SeoQueries.findBookLinks(this.db, bookId),
+    ]);
 
     if (book === null || (pageId !== undefined && page === null)) {
       return notFoundDocument();
     }
     else {
-      const links                              = await SeoQueries.findBookLinks(this.db, bookId);
       const issue                              = links.issue === null
         ? null
         : await this.journals.issue(links.issue.journalId, links.issue.issueId);
@@ -178,7 +182,11 @@ export class SeoService {
         nextPageId:        at >= 0 && at + 1 < pageIds.length ? pageIds[at + 1]! : null,
       };
 
-      return bookDocument(origin, forSeo, pageForSeo);
+      return {
+        ...bookDocument(origin, forSeo, pageForSeo),
+        initialData: bookInitialData({ bookId, volume, pageId }, book, page),
+        preloads:    bookPreloads(bookId, book.volume, pageId),
+      };
     }
   }
 

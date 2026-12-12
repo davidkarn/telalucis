@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  bookDocument, contentsList, escapeHtml, issueTitle, openBooksDocument, pageLabel, pageTexts,
+  bookDocument, bookInitialData, bookPreloads, contentsList, escapeHtml, issueTitle, openBooksDocument, pageLabel, pageTexts,
   renderDocument, robotsTxt, seoRouteOf, sitemapNames, sitemapOf, truncate, urlsetXml,
   SITEMAP_SIZE, type BookForSeo, type PageForSeo,
 } from './seo.ts';
@@ -202,6 +202,39 @@ describe('renderDocument', () => {
   it('keeps JSON-LD from closing its script', () => {
     const html = renderDocument(TEMPLATE, bookDocument(ORIGIN, book({ title: '</script><b>' })));
     expect(html).toMatch(/<script type="application\/ld\+json">[^<]*\\u003c\/script\\u003e/);
+  });
+});
+
+describe('a book page\'s initial data and preloads', () => {
+  it('gives the book as the path opens it, and the page when the path has one', () => {
+    expect(bookInitialData({ bookId: 'b', pageId: 3 }, { id: 'b' }, { pageNumber: 3 })).toEqual({
+      book: { bookId: 'b', pageId: 3, data: { id: 'b' } },
+      page: { bookId: 'b', pageId: 3, data: { pageNumber: 3 } },
+    });
+    expect(bookInitialData({ bookId: 'b', volume: 2, pageId: undefined }, { id: 'b' }, null))
+      .toEqual({ book: { bookId: 'b', volume: 2, data: { id: 'b' } } });
+  });
+
+  it('keeps the data from closing its script', () => {
+    const html = renderDocument(TEMPLATE, {
+      ...bookDocument(ORIGIN, book({})),
+      initialData: bookInitialData({ bookId: 'b' }, { title: '</script><b>' }, null),
+    });
+    expect(html).toMatch(/<script type="application\/json" id="initial-data">[^<]*\\u003c\/script\\u003e/);
+  });
+
+  it('preloads the counted pages and the page\'s citations, as the app asks for them', () => {
+    expect(bookPreloads('a b', 2, 7)).toEqual([
+      '/api/books/a%20b/pageOrder?volume=2', '/api/books/a%20b/pages/7/citations',
+    ]);
+    expect(bookPreloads('a', 1, undefined)).toEqual(['/api/books/a/pageOrder?volume=1']);
+
+    const html = renderDocument(TEMPLATE, {
+      ...bookDocument(ORIGIN, book({})), preloads: ['/api/books/a/pageOrder?volume=1&x=2'],
+    });
+    expect(html).toContain(
+      '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/books/a/pageOrder?volume=1&amp;x=2">',
+    );
   });
 });
 
