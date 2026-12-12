@@ -15,6 +15,11 @@ export type LabelledVolume = Volume & { label?: string };
 
 export type BookLayout = { volumes: LabelledVolume[], contents: ContentsEntry[] };
 
+// The version of what bookLayoutOf makes: one more each time it changes (in it, or in volumesOf,
+// contentsOf or withoutPageAndParagraphLists), so stored layouts made before are made again
+// (model/book_layouts.ts). 2: without the lists of single pages; 3: of paragraphs.
+export const LAYOUT_VERSION = 3;
+
 // The layout of a book with these pages (in page order), the citation parts of
 // its cited pages (in page order) and these part names
 export const bookLayoutOf = (

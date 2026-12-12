@@ -18,13 +18,16 @@
 // not OCR'd yet, and those imported already, are passed over, as are second
 // copies of an issue downloaded twice (see issueCopies).
 //   npm run cli -- import-journal-issues [folders...] [--limit <n>] [--dir <folder>]
-//     [--reimport] [--dry-run] [--model <model>] [--examples] [--batch [--batch-size <n>]]
+//     [--reimport] [--dry-run] [--model <model>] [--articles-model <model>] [--examples]
+//     [--batch [--batch-size <n>]]
 // folders: the journals' folders (all when none are given). --dry-run: name
 // each issue's articles (asking the LLM for issues not asked before), without
 // extracting citations or saving.
 // --model: the model extracting citations, an OpenRouter one or "local/<name>"
 // for a local server's (see lib/open_router.ts; a model distilled for it is
 // served as "local/default_model" by scripts/distill_footnotes.sh serve).
+// --articles-model: the model naming each issue's articles (ARTICLES_MODEL), the
+// same way; for issues not named before only (see ARTICLES_CACHE).
 // --examples: show it citations in the collection like each batch's (see
 // core/citation_examples.ts).
 // --batch: extract through the Batch API, for about half the price, waiting for
@@ -72,7 +75,12 @@ const METADATA_CACHE = 'output/journal_issue_metadata.json';
 // The LLM's articles of each issue (see core/journal_articles.ts)
 const ARTICLES_CACHE = 'output/journal_articles';
 
-const ARTICLES_MODEL = 'openai/gpt-4.1-mini';
+// The model naming an issue's articles (--articles-model), and the most its answer may take: a
+// list of articles (the longest so far about 3,000 tokens). Without a limit OpenRouter keeps
+// the model's whole output (65,536 tokens) against the credits, and refuses the request when
+// they're fewer.
+const ARTICLES_MODEL      = 'openai/gpt-4.1-mini';
+const ARTICLES_MAX_TOKENS = 8192;
 
 // Where --batch keeps its answers and the API batches it's waiting on
 const BATCH_DIR = 'output/footnote_batches/journal_issues';
@@ -81,7 +89,7 @@ type Metadata = { identifier: string, title: string, date: string } | null;
 
 type Options = {
   limit?: number, dir?: string, reimport?: boolean, dryRun?: boolean, model?: string,
-  examples?: boolean, batch?: boolean, batchSize?: number,
+  articlesModel?: string, examples?: boolean, batch?: boolean, batchSize?: number,
 };
 
 // An article to import: the book it's saved as, its pages, numbered as the journal prints them,
@@ -103,6 +111,7 @@ type IssueToImport = { name: string, journal: string, period: Period, articles: 
 })
 export class ImportJournalIssuesCommand extends CommandRunner {
   private metadata: Record<string, Metadata> = {};
+  private articlesModel                      = ARTICLES_MODEL;
 
   constructor(@Inject(DB) private readonly db: Kysely<Database>) {
     super();
@@ -141,6 +150,11 @@ export class ImportJournalIssuesCommand extends CommandRunner {
     return value;
   }
 
+  @Option({ flags: '--articles-model <model>', description: `the model naming issues' articles (${ ARTICLES_MODEL }; "local/<name>" for a local server's)` })
+  parseArticlesModel(value: string): string {
+    return value;
+  }
+
   @Option({ flags: '--examples', description: 'show the model citations like each batch\'s, as read before' })
   parseExamples(): boolean {
     return true;
@@ -162,10 +176,11 @@ export class ImportJournalIssuesCommand extends CommandRunner {
       throw new Error(`no such journals: ${ unknown.join(', ') } (${ JOURNALS.map((j) => j.folder).join(', ') })`);
     }
 
-    const dir      = options.dir ?? DEFAULT_DIR;
-    const journals = JOURNALS.filter((j) => folders.length === 0 || folders.includes(j.folder));
-    const imported = await BookQueries.findBookIds(this.db);
-    const how: ExtractionOptions = options.model ? { model: options.model } : {};
+    const dir                     = options.dir ?? DEFAULT_DIR;
+    this.articlesModel            = options.articlesModel ?? ARTICLES_MODEL;
+    const journals                = JOURNALS.filter((j) => folders.length === 0 || folders.includes(j.folder));
+    const imported                = await BookQueries.findBookIds(this.db);
+    const how: ExtractionOptions  = options.model ? { model: options.model } : {};
     const issues: IssueToImport[] = [];
     let count                     = 0;
 
@@ -301,7 +316,9 @@ export class ImportJournalIssuesCommand extends CommandRunner {
       }
 
       return {
-        name, journal, period,
+        name,
+        journal,
+        period,
         articles: articles.map((article) => {
           const own    = articlePages(article, pages);
           const offset = pageOffset(pages.filter((p) => p.pageNumber >= article.firstScan && p.pageNumber <= article.lastScan), pages);
@@ -316,7 +333,9 @@ export class ImportJournalIssuesCommand extends CommandRunner {
           console.log(`  pp. ${ own[0]!.pageNumber }-${ own.at(-1)!.pageNumber }: ${ book.author || '(unsigned)' }, `
             + `"${ book.title }" (${ bookId })`);
           return {
-            book, own, offset,
+            book,
+            own,
+            offset,
             scans: suryaPages.filter((p) => p.page >= article.firstScan && p.page <= article.lastScan),
           };
         }),
@@ -337,7 +356,7 @@ export class ImportJournalIssuesCommand extends CommandRunner {
       const response = await makeOpenRouterRequest([
         { role: 'system', content: ARTICLES_PROMPT },
         { role: 'user', content: issueOutline(pages) },
-      ], ARTICLES_FORMAT, ARTICLES_MODEL);
+      ], ARTICLES_FORMAT, this.articlesModel, undefined, ARTICLES_MAX_TOKENS);
       const articles = parseJsonResponse<{ articles: IssueArticle[] }>(response).articles;
 
       await fs.mkdir(ARTICLES_CACHE, { recursive: true });

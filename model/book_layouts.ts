@@ -3,18 +3,21 @@
 // book_pages_to_citations rows or its part names calls refreshLayout in its
 // transaction; a book without one (never opened since the table was made, or
 // changed outside those actions) gets it worked out when it's read
-// (findOrSaveLayout). build-book-layouts works out every book's again.
+// (findOrSaveLayout), as does one stored by an earlier LAYOUT_VERSION.
+// build-book-layouts works out every book's again.
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
-import { bookLayoutOf, type BookLayout } from '../core/book_layout.ts';
+import { LAYOUT_VERSION, bookLayoutOf, type BookLayout } from '../core/book_layout.ts';
 import { findCitedPages } from './book_pages_to_citations.ts';
 import { BookPartNameQueries } from './book_part_names.ts';
 
-// A book's stored layout; undefined when it has none
+// A book's stored layout; undefined when it has none, or one of an earlier
+// LAYOUT_VERSION
 const findLayout = async(db: Kysely<Database>, bookId: string): Promise<BookLayout | undefined> => {
   const row = await db.selectFrom('book_layouts')
     .select(['book_layouts.volumes', 'book_layouts.contents'])
     .where('book_layouts.book_id', '=', bookId)
+    .where('book_layouts.version', '=', LAYOUT_VERSION)
     .executeTakeFirst();
 
   return row === undefined ? undefined : { volumes: row.volumes, contents: row.contents };
@@ -39,19 +42,28 @@ const layoutFromRows = async(db: Kysely<Database>, bookId: string): Promise<Book
 // layout references it: deleted while its layout was worked out, say)
 const insertLayout = (db: Kysely<Database>, bookId: string, layout: BookLayout) => (
   db.insertInto('book_layouts')
-    .columns(['book_id', 'volumes', 'contents'])
+    .columns(['book_id', 'volumes', 'contents', 'version'])
     .expression(db.selectFrom('books')
       .select([
         'books.id',
         sql<string>`${ JSON.stringify(layout.volumes) }::json`.as('volumes'),
         sql<string>`${ JSON.stringify(layout.contents) }::json`.as('contents'),
+        sql<number>`${ LAYOUT_VERSION }::integer`.as('version'),
       ])
       .where('books.id', '=', bookId))
 );
 
-// A book's layout: its stored one, else worked out and stored. Stored only if
-// none has been since (an action's refreshLayout, committed while this was
-// worked out from the rows before it, is kept).
+// The layout inserted, in place of the one stored
+const newerLayout = {
+  volumes:    sql<string>`excluded.volumes`,
+  contents:   sql<string>`excluded.contents`,
+  version:    sql<number>`excluded.version`,
+  created_at: sql<Date>`now()`,
+};
+
+// A book's layout: its stored one, else worked out and stored. Stored in place
+// of none or an earlier version's only (an action's refreshLayout, committed
+// while this was worked out from the rows before it, is kept).
 const findOrSaveLayout = async(db: Kysely<Database>, bookId: string): Promise<BookLayout> => {
   const stored = await findLayout(db, bookId);
 
@@ -61,7 +73,9 @@ const findOrSaveLayout = async(db: Kysely<Database>, bookId: string): Promise<Bo
   else {
     const layout = await layoutFromRows(db, bookId);
     await insertLayout(db, bookId, layout)
-      .onConflict((oc) => oc.column('book_id').doNothing())
+      .onConflict((oc) => oc.column('book_id')
+        .doUpdateSet(newerLayout)
+        .where('book_layouts.version', '<>', LAYOUT_VERSION))
       .execute();
     return layout;
   }
@@ -72,11 +86,7 @@ const findOrSaveLayout = async(db: Kysely<Database>, bookId: string): Promise<Bo
 // isn't there.
 const refreshLayout = async(db: Kysely<Database>, bookId: string): Promise<void> => {
   await insertLayout(db, bookId, await layoutFromRows(db, bookId))
-    .onConflict((oc) => oc.column('book_id').doUpdateSet((eb) => ({
-      volumes:    eb.ref('excluded.volumes'),
-      contents:   eb.ref('excluded.contents'),
-      created_at: eb.fn('now'),
-    })))
+    .onConflict((oc) => oc.column('book_id').doUpdateSet(newerLayout))
     .execute();
 };
 

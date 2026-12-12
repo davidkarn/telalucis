@@ -183,6 +183,8 @@ export interface BookLayoutsTable {
   book_id: string,
   volumes: ColumnType<LabelledVolume[], string, string>,
   contents: ColumnType<ContentsEntry[], string, string>,
+  // LAYOUT_VERSION (core/book_layout.ts) when it was made
+  version: Generated<number>,
   created_at: Generated<Date>,
 }
 
