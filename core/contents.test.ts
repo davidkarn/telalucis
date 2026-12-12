@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { contentsOf, withoutPageLists, type ContentsEntry } from './contents.ts';
+import { contentsOf, withoutPageAndParagraphLists, type ContentsEntry } from './contents.ts';
 
 // pages numbered from 1 in the order given
 const pages = (...paths: [string, string][][]) => paths.map((pairs, i) => ({
@@ -64,13 +64,13 @@ describe('contentsOf', () => {
   });
 });
 
-describe('withoutPageLists', () => {
+describe('withoutPageAndParagraphLists', () => {
   it('leaves out the sections made only of single pages', () => {
     const contents = contentsOf(pages(
       parts(['volume', '75'], ['page', '509']), parts(['volume', '75'], ['page', '510']),
       parts(['volume', '76'], ['page', '1']),
     ));
-    expect(withoutPageLists(contents)).toEqual([]);
+    expect(withoutPageAndParagraphLists(contents)).toEqual([]);
   });
 
   it('keeps the other sections, and the entries of those it leaves out the pages of', () => {
@@ -79,8 +79,29 @@ describe('withoutPageLists', () => {
       parts(['treatise', '1'], ['disputation', '1']), parts(['treatise', '1'], ['disputation', '2']),
       parts(['book', '1']),
     ));
-    expect(show(withoutPageLists(contents))).toEqual([
+    expect(show(withoutPageAndParagraphLists(contents))).toEqual([
       ['treatise 1 p3', ['disputation 1 p3', 'disputation 2 p4']], 'book 1 p5',
+    ]);
+  });
+
+  it('leaves out the paragraphs of articles, disputations and dubia', () => {
+    const contents = contentsOf(pages(
+      parts(['article', '1'], ['position', '1']), parts(['article', '1'], ['position', '2']),
+      parts(['disputation', '2'], ['dubium', '1'], ['position', '3']),
+      parts(['disputation', '2'], ['position', '9']),
+    ));
+    expect(show(withoutPageAndParagraphLists(contents))).toEqual([
+      'article 1 p1', ['disputation 2 p3', ['dubium 1 p3']],
+    ]);
+  });
+
+  it('keeps the numbered letters and a chapter\'s sections', () => {
+    const contents = contentsOf(pages(
+      parts(['position', '1']), parts(['book', '1'], ['position', '2']),
+      parts(['chapter', '1'], ['position', '1']),
+    ));
+    expect(show(withoutPageAndParagraphLists(contents))).toEqual([
+      'position 1 p1', ['book 1 p2', ['position 2 p2']], ['chapter 1 p3', ['position 1 p3']],
     ]);
   });
 
@@ -88,6 +109,8 @@ describe('withoutPageLists', () => {
     const contents = contentsOf(pages(
       parts(['book', '1'], ['page', '1']), parts(['book', '1'], ['chapter', '1']),
     ));
-    expect(show(withoutPageLists(contents))).toEqual([['book 1 p1', ['page 1 p1', 'chapter 1 p2']]]);
+    expect(show(withoutPageAndParagraphLists(contents))).toEqual([
+      ['book 1 p1', ['page 1 p1', 'chapter 1 p2']],
+    ]);
   });
 });

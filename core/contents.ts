@@ -65,18 +65,31 @@ export const contentsOf = (
   return root;
 };
 
-// The contents without the sections made only of single pages (a volume of a
-// work cited by volume and page or column, its pages its entries): they list
-// the pages again, as the book's pageOrder does. A section left without
-// entries by it is kept.
-export const withoutPageLists = (entries: ContentsEntry[]): ContentsEntry[] => (
-  entries
-    .filter((e) => !(e.childEntries.length > 0 && e.childEntries.every(isSinglePage)))
-    .map((e) => (
-      e.childEntries.length === 0 ? e : { ...e, childEntries: withoutPageLists(e.childEntries) }
-    ))
+// The sections of a scholastic work whose numbered paragraphs ("n. 12") are
+// left out of its contents: its articles' (Poinsot's) and its disputations' and
+// dubia's (the Salmanticenses'). Elsewhere a position is a letter's or sermon's
+// number (a PL work's) or a chapter's section (Dionysius's), kept.
+const PARAGRAPHED_SECTIONS = new Set(['article', 'disputation', 'dubium']);
+
+const isLeafOf = (partType: string) => (entry: ContentsEntry) => (
+  entry.partType === partType && entry.childEntries.length === 0
 );
 
-const isSinglePage = (entry: ContentsEntry) => (
-  entry.partType === 'page' && entry.childEntries.length === 0
+// The contents without their lists of single pages or numbered paragraphs:
+// - a section made only of single pages (a volume of a work cited by volume and
+//   page or column, its pages its entries) is left out, as they list the pages
+//   again, as the book's pageOrder does;
+// - the paragraphs of the sections in PARAGRAPHED_SECTIONS are left out (the
+//   section kept).
+export const withoutPageAndParagraphLists = (entries: ContentsEntry[]): ContentsEntry[] => (
+  entries
+    .filter((e) => !(e.childEntries.length > 0 && e.childEntries.every(isLeafOf('page'))))
+    .map((e) => {
+      const kept = PARAGRAPHED_SECTIONS.has(e.partType)
+        ? e.childEntries.filter((k) => !isLeafOf('position')(k))
+        : e.childEntries;
+      return kept.length === 0
+        ? { ...e, childEntries: [] }
+        : { ...e, childEntries: withoutPageAndParagraphLists(kept) };
+    })
 );

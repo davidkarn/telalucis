@@ -1,11 +1,12 @@
 // How a book is laid out, worked out from its pages, how they're cited
 // (book_pages_to_citations) and its parts' proper names (book_part_names): its
 // volumes, each with its name when it has one, and its table of contents
-// (without its lists of single pages: see withoutPageLists). Stored
-// (book_layouts, model/book_layouts.ts) rather than worked out each time the
-// book is opened. Pure functions; the model reads the rows.
+// (without its lists of single pages or paragraphs: see
+// withoutPageAndParagraphLists). Stored (book_layouts, model/book_layouts.ts)
+// rather than worked out each time the book is opened. Pure functions; the
+// model reads the rows.
 import { partNamer, type PartName } from './book_part_names.ts';
-import { contentsOf, withoutPageLists, type ContentsEntry } from './contents.ts';
+import { contentsOf, withoutPageAndParagraphLists, type ContentsEntry } from './contents.ts';
 import type { CitationPart } from './summa_thml.ts';
 import { volumesOf, type Volume } from './volumes.ts';
 
@@ -28,5 +29,7 @@ export const bookLayoutOf = (
   });
   const printed = new Map(pages.map((p) => [p.pageNumber, p.printedPageNumber]));
 
-  return { volumes, contents: withoutPageLists(contentsOf(cited, printed, nameOf)) };
+  const contents = withoutPageAndParagraphLists(contentsOf(cited, printed, nameOf));
+
+  return { volumes, contents };
 };
