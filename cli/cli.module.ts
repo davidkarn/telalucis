@@ -4,6 +4,7 @@ import { CheckCopyrightCommand } from './commands/check_copyright.command.ts';
 import { ConsolidateFootnoteInsightsCommand } from './commands/consolidate_footnote_insights.command.ts';
 import { FindAndQueueCitedBooksCommand } from './commands/find_and_queue_cited_books.command.ts';
 import { OcrQueuedBooksCommand } from './commands/ocr_queued_books.command.ts';
+import { BuildBookLayoutsCommand } from './commands/build_book_layouts.command.ts';
 import { BuildCitationsBookPagesCommand } from './commands/build_citations_book_pages.command.ts';
 import { ProcessOcredBooksCommand } from './commands/process_ocred_books.command.ts';
 import { SaveCoverCommand } from './commands/save_cover.command.ts';
@@ -46,6 +47,7 @@ import { DetectBookLanguagesCommand } from './commands/detect_book_languages.com
   providers: [
     OcrQueuedBooksCommand,
     BuildCitationsBookPagesCommand,
+    BuildBookLayoutsCommand,
     ProcessOcredBooksCommand,
     FindAndQueueCitedBooksCommand,
     ConsolidateFootnoteInsightsCommand,

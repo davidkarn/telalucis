@@ -13,6 +13,7 @@
 //   import-journal-issues          import the OCR'd journal issues (../thomist ...), with their citations
 //   relink-citations [bookIds...]  link the citations of books in the collection not linked to them
 //   build-citations-book-pages [bookIds...]  work out again the pages citations cite
+//   build-book-layouts [bookIds...]  work out again how books are laid out (volumes, contents)
 //   index-passages [bookIds...]    cut the books' text into passages and embed them, for searching
 //   search-passages [question]     search the passages for a question, or measure the search (--eval)
 //   seed-categories                add the default category groups and categories

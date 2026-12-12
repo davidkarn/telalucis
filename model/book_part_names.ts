@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import type { PartName } from '../core/book_part_names.ts';
 import type { CitationPart } from '../core/summa_thml.ts';
+import { BookLayoutActions } from './book_layouts.ts';
 
 const PARTS = [1, 2, 3, 4] as const;
 
@@ -26,8 +27,8 @@ const findPartNames = async(db: Kysely<Database>, bookId: string): Promise<PartN
 
 export const BookPartNameQueries = { findPartNames };
 
-// Replace a book's part names with these (at most PARTS parts each). How many
-// were saved.
+// Replace a book's part names with these (at most PARTS parts each), working
+// out its layout (its volumes' and contents' names) again. How many were saved.
 const replacePartNames = (
   db: Kysely<Database>, bookId: string, names: PartName[],
 ): Promise<number> => db.transaction().execute(async(trx) => {
@@ -48,6 +49,7 @@ const replacePartNames = (
       }))
       .execute();
   }
+  await BookLayoutActions.refreshLayout(trx, bookId);
 
   return names.length;
 });

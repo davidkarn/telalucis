@@ -8,6 +8,7 @@ import {
   BOOK_TABLES, CHECK_TABLE, KEPT_BOOK_COLUMNS, KEPT_VALUE, LINK_TABLES, SHARED_TABLES,
   type BookScope, type Fingerprint, type SyncTable,
 } from '../core/book_sync.ts';
+import { BookLayoutActions } from './book_layouts.ts';
 import { CitationsBookPagesActions } from './citations_book_pages.ts';
 import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 
@@ -275,9 +276,11 @@ const copyBook = (source: Db, target: Db, columns: Columns, bookId: string): Pro
         copied.set(t.table, (copied.get(t.table) ?? 0) + n);
       }
     }
-    // (derived, so worked out here rather than copied: its pages, citations and other ids are new)
+    // (derived, so worked out here rather than copied: its pages, citations and other ids are
+    // new; its layout, like them, isn't one of BOOK_TABLES)
     await CitationsBookPagesActions.refreshCitedBook(trx, bookId);
     await CitationsBookPagesActions.refreshCitationsInBook(trx, bookId);
+    await BookLayoutActions.refreshLayout(trx, bookId);
     await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
       bookId, ...citedBefore,
       ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId }),

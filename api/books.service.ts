@@ -4,14 +4,13 @@ import { DB } from './database.module';
 import type { Database } from './database';
 import { citation_columns, to_citation_dto, type CitationDto } from './citations.service';
 import { PageCitationQueries } from '../model/page_citations';
-import { findCitedPages } from '../model/book_pages_to_citations';
 import { CitedPageQueries } from '../model/cited_pages';
-import { contentsOf, type ContentsEntry } from '../core/contents';
+import type { ContentsEntry } from '../core/contents';
 import {
-  pageOrderOf, selectVolume, volumeName, volumesOf, type PageOrderEntry, type Volume,
+  pageOrderOf, selectVolume, volumeName, type PageOrderEntry,
 } from '../core/volumes';
-import { partNamer } from '../core/book_part_names';
-import { BookPartNameQueries } from '../model/book_part_names';
+import type { LabelledVolume } from '../core/book_layout.ts';
+import { BookLayoutQueries } from '../model/book_layouts.ts';
 import { AlternateIdsQueries } from '../model/alternate_ids';
 import { CopyrightStatusCheckScopes } from '../model/copyright_status_checks';
 import { assertNotWithheld } from './copyright';
@@ -274,7 +273,7 @@ export class BooksService {
       return null;
     }
     else {
-      const { pages, citedPages, volumes, volume, nameOf, labelOf } = layout;
+      const { pages, contents, volumes, volume, labelOf } = layout;
       // the placeholder: counting each page's citations is left to GET /books/{bookId}/pageOrder
       const { pageOrder, allPagesListed } = pageOrderOf({
         pages, volumes, volume, citedBy: null, markerName: (v) => labelOf(v) ?? volumeName(v),
@@ -311,9 +310,7 @@ export class BooksService {
         allPagesListed,
         // the whole book's, every volume's entries: those of other volumes go to their pages
         // in those volumes
-        contents:     contentsOf(
-          citedPages, new Map(pages.map((p) => [p.page_number, p.printed_page_number])), nameOf,
-        ),
+        contents,
       };
     }
   }
@@ -387,10 +384,9 @@ export class BooksService {
     }
   }
 
-  // How a book is laid out: its pages, the parts they're cited by ([] for books cited by page
-  // number), which divide it into volumes and make its table of contents, the volume to open
-  // (see selectVolume), and the proper names of its parts (book_part_names: "Isaias", "Prima
-  // Pars"). null when it has no such volume.
+  // How a book is laid out: its pages, its volumes and table of contents (stored, see
+  // model/book_layouts.ts), the volume to open (see selectVolume), and a volume's proper name
+  // (book_part_names: "Isaias", "Prima Pars"). null when it has no such volume.
   private async layoutOf(
     bookId: string, opts: { volume?: number | undefined, pageId?: number | undefined }
   ) {
@@ -401,13 +397,11 @@ export class BooksService {
       .orderBy('pages.page_number')
       .execute();
 
-    const citedPages = await findCitedPages(this.db, bookId);
-    const volumes    = volumesOf(pages.map((p) => p.page_number), citedPages);
-    const volume     = selectVolume(volumes, opts);
-    const nameOf     = partNamer(await BookPartNameQueries.findPartNames(this.db, bookId));
-    const labelOf    = (v: Volume) => nameOf([{ type: v.partType, value: v.partValue }]);
+    const { volumes, contents } = await BookLayoutQueries.findOrSaveLayout(this.db, bookId);
+    const volume                = selectVolume(volumes, opts);
+    const labelOf               = (v: LabelledVolume) => v.label;
 
-    return volume === null ? null : { pages, citedPages, volumes, volume, nameOf, labelOf };
+    return volume === null ? null : { pages, contents, volumes, volume, labelOf };
   }
 
   // One page of a book: its blocks with the citations in their footnotes (the citations of it in

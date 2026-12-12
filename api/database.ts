@@ -2,6 +2,8 @@
 import type { ColumnType, Generated } from 'kysely';
 import type { CitationLocation, PageBlock } from '../types';
 import type { WordSummary } from '../core/latin_words.ts';
+import type { LabelledVolume } from '../core/book_layout.ts';
+import type { ContentsEntry } from '../core/contents.ts';
 
 export interface BooksTable {
   id: string,
@@ -173,6 +175,15 @@ export interface CitationsBookPagesTable {
   book_id: string,
   page_number: number,
   parts: number,
+}
+
+// How each book is laid out, its volumes and table of contents, stored
+// (migrations/0068_create_book_layouts.ts; model/book_layouts.ts)
+export interface BookLayoutsTable {
+  book_id: string,
+  volumes: ColumnType<LabelledVolume[], string, string>,
+  contents: ColumnType<ContentsEntry[], string, string>,
+  created_at: Generated<Date>,
 }
 
 // The citations of each cited book counted, cached
@@ -683,6 +694,7 @@ export interface Database {
   page_citations_cache: PageCitationsCacheTable,
   book_pages_to_citations: BookPagesToCitationsTable,
   citations_book_pages: CitationsBookPagesTable,
+  book_layouts: BookLayoutsTable,
   alternate_ids: AlternateIdsTable,
   copyright_status_check: CopyrightStatusCheckTable,
   book_part_names: BookPartNamesTable,
