@@ -31,4 +31,15 @@ describe('scanColumns', () => {
     const scans = [101, 103, 105, 103, 107, 109, 111].map((c, i) => numbered(i, String(c), String(c + 1)));
     expect(scanColumns(scans)[3]).toBeUndefined();
   });
+
+  it('leaves out columns misread on the pages before the volume\'s begin', () => {
+    const roman = (i: number) => page(i, head('XLI', 90, 120), head('XLII', 880, 910));
+    const scans = [
+      ...Array.from({ length: 30 }, (_, i) => (i === 10 ? numbered(i, '41', '42') : roman(i))),
+      ...Array.from({ length: 10 }, (_, i) => numbered(30 + i, String(1 + 2 * i), String(2 + 2 * i))),
+    ];
+    const columns = scanColumns(scans);
+    expect(columns[10]).toBeUndefined();
+    expect(columns.slice(30)).toEqual([1, 3, 5, 7, 9, 11, 13, 15, 17, 19]);
+  });
 });

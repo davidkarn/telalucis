@@ -116,7 +116,30 @@ export const scanColumns = (scans: SuryaPage[]): (number | undefined)[] => {
     }
   });
 
-  return withoutRescans(columns);
+  return withoutStrays(withoutRescans(columns));
+};
+
+// How many columns read at a volume's beginning may be strays
+const STRAYS = 12;
+
+// The columns, those read on the pages before the volume's columns begin
+// left out (of the first STRAYS read): those before a lower one, and those
+// no page near agrees with (by its offset: see offsetsOf). Digits misread in
+// prolegomena numbered in roman numerals (PL 214's Gesta: "XLI" read 32,
+// "LXXXIX" 19, "CLI" 10, before column 1), or the columns an Elenchus lists
+const withoutStrays = (columns: (number | undefined)[]): (number | undefined)[] => {
+  const read    = columns.flatMap((c, k) => (c === undefined ? [] : [{ c, k }]));
+  const front   = read.slice(0, STRAYS + 1);
+  const before  = front.findLastIndex((r, i) => i > 0 && r.c < read[i - 1]!.c);
+  const alone   = (r: { c: number, k: number }) => !read.some((o) => (
+    o.k !== r.k && Math.abs(o.k - r.k) <= REACH && o.c - 2 * o.k === r.c - 2 * r.k
+  ));
+  const strays  = new Set([
+    ...read.slice(0, Math.max(0, before)),
+    ...front.slice(0, STRAYS).filter(alone),
+  ].map((r) => r.k));
+
+  return columns.map((c, k) => (strays.has(k) ? undefined : c));
 };
 
 // How far back a page scanned again may be

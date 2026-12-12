@@ -25,31 +25,33 @@ const citesPrintedPage = (printed: number, cit = 'citations') => sql<boolean>`ex
 
 // The ids of the citations of a page by its citation parts: a citation_groups row having each part
 // of one of the page's book_pages_to_citations rows (its first part first). Found one of two ways:
-// - fromBookCitations: from the book's own citations (pointing at it or one of its alternate ids),
-//   their groups checked against the page's rows: for a book cited little, whose page's first
-//   part may be one many others' citations share ("book 1": all of Genesis, and every work's
-//   first book; tens of thousands of groups, each citation of which was read to be left out)
-// - else from the page's rows, through citation_groups_parts_covering_idx, rather than by
-//   checking each citation of the book: the Bible has 521,000
+// The groups of the page's rows are found through citation_groups_parts_covering_idx, read in
+// order from the index alone, even when many (a first part many works share).
+// - fromBookCitations: for a book cited little, they're kept to the book's own citations
+//   (pointing at it or one of its alternate ids), their ids read in order from
+//   citations_reference_book_id_id_idx, the two joined. Not each group's citation read from the
+//   table to be left out ("book 1": all of Genesis, and every work's first book; tens of
+//   thousands), nor each of the book's citations' groups looked up (the Sentences commentary's
+//   4,605: thousands of scattered pages). See migrations/0065_citations_reference_book_id_
+//   covering_index.ts
+// - else the groups' citations are read from the table, then kept if the book's: the Bible's
+//   521,000 citation ids are too many to read
 const citingIdsByParts = (bookId: string, pageNumber: number, fromBookCitations: boolean) => (
   fromBookCitations
-    // the book's citations, then each one's groups (offset 0 keeps the planner from starting
-    // from the page's parts after all: it takes their groups to be few)
+    // offset 0 keeps the planner from looking each group's citation up after all
     ? sql<string>`(
       select grp.citation_id
-      from (
+      from book_pages_to_citations bpc
+      join citation_groups grp
+        on grp.part1_type = bpc.citation_part_1_type
+        and grp.part1_value = bpc.citation_part_1_value
+      join (
         select citations.id from citations
         where citations.reference_book_id in ${ AlternateIdsSql.idsCitedAs(bookId) }
         offset 0
-      ) cited
-      cross join lateral (
-        select g.* from citation_groups g where g.citation_id = cited.id offset 0
-      ) grp
-      join book_pages_to_citations bpc
-        on bpc.book_id = ${ bookId } and bpc.page_number = ${ pageNumber }
-        and grp.part1_type = bpc.citation_part_1_type
-        and grp.part1_value = bpc.citation_part_1_value
-      where ${ groupHasRowParts('bpc', 'grp') })`
+      ) cited on cited.id = grp.citation_id
+      where bpc.book_id = ${ bookId } and bpc.page_number = ${ pageNumber }
+        and ${ groupHasRowParts('bpc', 'grp') })`
     : sql<string>`(
       select grp.citation_id
       from book_pages_to_citations bpc
