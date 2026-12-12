@@ -8,7 +8,7 @@ import {
   BOOK_TABLES, CHECK_TABLE, KEPT_BOOK_COLUMNS, KEPT_VALUE, LINK_TABLES, SHARED_TABLES,
   type BookScope, type Fingerprint, type SyncTable,
 } from '../core/book_sync.ts';
-import { PageCitedCountsCacheActions } from './page_cited_counts_cache.ts';
+import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 
 type Db = Kysely<Database>;
 type Row = Record<string, unknown>;
@@ -260,7 +260,8 @@ const copyBookRow = async(source: Db, trx: Db, columns: Columns, bookId: string)
 // one transaction: how many rows of each table were copied
 const copyBook = (source: Db, target: Db, columns: Columns, bookId: string): Promise<Map<string, number>> => (
   target.transaction().execute(async(trx) => {
-    const copied = new Map<string, number>();
+    const copied      = new Map<string, number>();
+    const citedBefore = await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId });
 
     await copyBookRow(source, trx, columns, bookId);
     for (const t of [...BOOK_TABLES].reverse()) {
@@ -273,7 +274,10 @@ const copyBook = (source: Db, target: Db, columns: Columns, bookId: string): Pro
         copied.set(t.table, (copied.get(t.table) ?? 0) + n);
       }
     }
-    await PageCitedCountsCacheActions.clearCachedCounts(trx);
+    await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
+      bookId, ...citedBefore,
+      ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId }),
+    ]);
     return copied;
   })
 );
@@ -293,7 +297,9 @@ const copyChecks = (source: Db, target: Db, columns: Columns, bookId: string): P
     await sql`DELETE FROM ${ sql.table(t.table) } WHERE ${ scopeOf(t.scope, bookId) } AND NOT ${ sql.ref(t.kept!) }`.execute(trx);
     const n = await insertRows(trx, t.table, cols, await findRows(source, t.table, cols, scopeOf(t.scope, bookId)), insertConditions(t));
     // (a withheld book's citations aren't counted)
-    await PageCitedCountsCacheActions.clearCachedCounts(trx);
+    await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
+      bookId, ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId }),
+    ]);
     return n;
   })
 );
@@ -304,6 +310,7 @@ const copyChecks = (source: Db, target: Db, columns: Columns, bookId: string): P
 const copyLinks = (source: Db, target: Db, columns: Columns, bookId: string): Promise<Map<string, number>> => (
   target.transaction().execute(async(trx) => {
     const { citations, groups } = LINK_TABLES;
+    const citedBefore           = await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId });
     const cited                 = await findRows(source, 'citations', columnsOf(columns, 'citations'), scopeOf(citations.scope, bookId));
     const updated               = await updateRows(trx, 'citations', columnsOf(columns, 'citations'), cited);
     if (updated !== cited.length) {
@@ -312,7 +319,9 @@ const copyLinks = (source: Db, target: Db, columns: Columns, bookId: string): Pr
     await sql`DELETE FROM citation_groups WHERE ${ scopeOf(groups.scope, bookId) }`.execute(trx);
     const grouped = await findRows(source, 'citation_groups', columnsOf(columns, 'citation_groups'), scopeOf(groups.scope, bookId));
     await insertRows(trx, 'citation_groups', columnsOf(columns, 'citation_groups'), grouped);
-    await PageCitedCountsCacheActions.clearCachedCounts(trx);
+    await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
+      ...citedBefore, ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId }),
+    ]);
     return new Map([['citations', updated], ['citation_groups', grouped.length]]);
   })
 );

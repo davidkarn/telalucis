@@ -16,7 +16,9 @@
 // price, waiting for the answers (most take minutes, at most a day; see
 // lib/footnote_batch_extraction.ts), then import the books one after another.
 // The books being extracted are kept in BATCH_DIR/books.json: a run stopped
-// while waiting takes them up again (before any more) when run again.
+// while waiting takes them up again (before any more) when run again. A book
+// whose import fails is put back (inProgress) to be imported the next time,
+// and the run goes on to the next one.
 import { Inject } from '@nestjs/common';
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -28,7 +30,9 @@ import { DB } from '../../api/database.module.ts';
 import type { Database } from '../../api/database.ts';
 import { build_pages } from '../../core/book_pages.ts';
 import { suryaResultsPath } from '../../core/book_files.ts';
-import { importOcredBookActions, startImportActions, type ExtractedCitations } from '../../core/ocred_book_import.ts';
+import {
+  importOcredBookActions, releaseImportActions, startImportActions, type ExtractedCitations,
+} from '../../core/ocred_book_import.ts';
 import { linkUnlinkedCitations, relinkSummary } from '../../lib/citation_relinking.ts';
 import { DEFAULT_BATCH_SIZE, extractInBatches } from '../../lib/footnote_batch_extraction.ts';
 import {
@@ -107,17 +111,20 @@ export class ProcessOcredBooksCommand extends CommandRunner {
       await this.importInBatches(books, how, options.batchSize);
     }
     else {
-      for (let imported = 0; imported < books; imported++) {
-        const claimed = await this.claimNextBook();
+      const failed: string[] = [];
 
-        if (claimed === null) {
-          console.log(`no more OCR'd books waiting to be imported (imported ${ imported } of ${ books })`);
+      for (let tried = 0; tried < books; tried++) {
+        const queued = await this.claimNextBook(failed);
+
+        if (queued === null) {
+          console.log(`no more OCR'd books waiting to be imported (tried ${ tried } of ${ books })`);
           break;
         }
-        else {
-          await this.importBook(claimed, await extractFootnoteCitations(claimed.bookId, claimed.suryaPages, how));
+        else if (!await this.tryImport(queued, (b) => extractFootnoteCitations(b.bookId, b.suryaPages, how))) {
+          failed.push(queued.id);
         }
       }
+      this.reportFailed(failed);
     }
   }
 
@@ -132,26 +139,38 @@ export class ProcessOcredBooksCommand extends CommandRunner {
     };
     const resumed   = await QueuedBookImportsQueries.findQueuedBooksWithIds(this.db, inFlight, 'processingContents');
     const claimed: Claimed[] = [];
+    const failed: string[]   = [];
+    // a book read, or put back in the queue when its surya results can't be
+    const read = async(queued: QueuedBook) => {
+      try {
+        claimed.push(await this.readBook(queued));
+      }
+      catch (e) {
+        await this.release(queued, e);
+        failed.push(queued.id);
+      }
+    };
 
     for (const queued of resumed) {
       console.log(`${ queued.id }: taken up again from a batch run stopped before`);
-      claimed.push(await this.readBook(queued));
+      await read(queued);
     }
-    while (claimed.length < count) {
-      const next = await this.claimNextBook();
+    while (claimed.length + failed.length < count) {
+      const next = await this.claimNextBook(failed);
 
       if (next === null) {
         console.log(`no more OCR'd books waiting to be imported (${ claimed.length } to import)`);
         break;
       }
       else {
-        claimed.push(next);
+        await read(next);
         saveBooks(claimed.map((c) => c.queued.id));
       }
     }
 
     saveBooks(claimed.map((c) => c.queued.id));
     if (claimed.length === 0) {
+      this.reportFailed(failed);
       return;
     }
 
@@ -162,15 +181,18 @@ export class ProcessOcredBooksCommand extends CommandRunner {
 
     for (const [i, book] of claimed.entries()) {
       console.log(`${ i + 1 }/${ claimed.length } ${ book.queued.id }: saving ${ book.queued.title }`);
-      await this.importBook(book, await extraction.citationsOf(book.bookId));
+      if (!await this.tryImport(book.queued, () => extraction.citationsOf(book.bookId), book)) {
+        failed.push(book.queued.id);
+      }
       saveBooks(claimed.slice(i + 1).map((c) => c.queued.id));
     }
+    this.reportFailed(failed);
   }
 
-  // The next book waiting, claimed (so no other run imports it meanwhile) and its surya results
-  // read; null when none is waiting
-  private async claimNextBook(): Promise<Claimed | null> {
-    const queued = await QueuedBookImportsQueries.findNextQueuedBook(this.db, 'inProgress');
+  // The next book waiting, other than those failed this run, claimed (so no other run imports it
+  // meanwhile); null when none is waiting
+  private async claimNextBook(failed: string[]): Promise<QueuedBook | null> {
+    const queued = await QueuedBookImportsQueries.findNextQueuedBook(this.db, 'inProgress', failed);
 
     if (!queued) {
       return null;
@@ -178,7 +200,36 @@ export class ProcessOcredBooksCommand extends CommandRunner {
     else {
       console.log(`${ queued.id }: importing ${ queued.title }`);
       await executeActions(this.db, startImportActions(queued));
-      return this.readBook(queued);
+      return queued;
+    }
+  }
+
+  // Import a claimed book (its surya results read, unless given) with the citations extracted;
+  // when anything fails, put it back in the queue to be imported the next time. Whether it was
+  // imported.
+  private async tryImport(
+    queued: QueuedBook, extract: (book: Claimed) => Promise<ExtractedCitations>, read?: Claimed,
+  ): Promise<boolean> {
+    try {
+      const book = read ?? await this.readBook(queued);
+      return await this.importBook(book, await extract(book));
+    }
+    catch (e) {
+      await this.release(queued, e);
+      return false;
+    }
+  }
+
+  // Put a claimed book back in the queue, after importing it failed
+  private async release(queued: QueuedBook, error: unknown) {
+    console.error(`${ queued.id }: failed, put back to import the next time:`, error);
+    await executeActions(this.db, releaseImportActions(queued));
+  }
+
+  private reportFailed(failed: string[]) {
+    if (failed.length > 0) {
+      console.log(`${ failed.length } failed and were put back to import the next time: ${ failed.join(', ') }`);
+      process.exitCode = 1;
     }
   }
 
@@ -200,12 +251,26 @@ export class ProcessOcredBooksCommand extends CommandRunner {
     }
   }
 
-  // Save the book's pages and citations, mark it imported, and point other books' citations of it at it
+  // Save the book's pages and citations, mark it imported, and point other books' citations of it
+  // at it. Whether it was imported: when saving fails, the actions put it back in the queue.
   private async importBook({ queued, bookId, suryaPages }: Claimed, extracted: ExtractedCitations) {
-    const pages = build_pages(suryaPages).pages;
+    const pages   = build_pages(suryaPages).pages;
+    const results = await executeActions(this.db, importOcredBookActions(queued, bookId, pages, extracted));
 
-    await executeActions(this.db, importOcredBookActions(queued, bookId, pages, extracted));
-    // the citations other books made of it before it was imported
-    console.log(`  ${ relinkSummary(await linkUnlinkedCitations(this.db, { bookIds: [bookId] })) }`);
+    if (results['markImported']?.success !== true) {
+      console.error(`${ queued.id }: saving failed, put back to import the next time`);
+      return false;
+    }
+    else {
+      // the citations other books made of it before it was imported; it stays imported even
+      // when this fails
+      try {
+        console.log(`  ${ relinkSummary(await linkUnlinkedCitations(this.db, { bookIds: [bookId] })) }`);
+      }
+      catch (e) {
+        console.error(`${ queued.id }: imported, but linking other books' citations of it failed:`, e);
+      }
+      return true;
+    }
   }
 }

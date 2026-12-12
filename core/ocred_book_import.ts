@@ -2,7 +2,8 @@
 // from the queue, then saving its pages, the citations extracted from its footnotes (each in its
 // footnote block, see placeCitations), and marking it imported. Each save
 // waits on the one before it succeeding, so a book whose pages or citations fail to save isn't
-// marked imported. Pure functions; actions/app_actions.ts carries the actions out.
+// marked imported: it's put back in the queue (inProgress) to be imported the next time.
+// Pure functions; actions/app_actions.ts carries the actions out.
 import type { AppAction, AppActionStep, ActionResultsTbl } from '../actions/app_actions.ts';
 import type { Citation, Page } from '../types.ts';
 import { placeCitations } from './footnote_extraction.ts';
@@ -27,6 +28,17 @@ export const startImportActions = (queued: QueuedImport): AppAction[] => [{
     model:  'QueuedBookImports',
     act:    'setQueuedBookStatus',
     params: [queued.id, 'processingContents'],
+  },
+}];
+
+// Put a claimed book back in the queue (inProgress), when importing it failed, to be imported the
+// next time
+export const releaseImportActions = (queued: QueuedImport): AppAction[] => [{
+  cmd:  'modelAction',
+  data: {
+    model:  'QueuedBookImports',
+    act:    'setQueuedBookStatus',
+    params: [queued.id, 'inProgress'],
   },
 }];
 
@@ -78,6 +90,11 @@ export const importOcredBookActions = (
             },
           }
         : null
+    ),
+    (results) => (
+      succeeded(results, 'markImported')
+        ? null
+        : { ...releaseImportActions(queued)[0]!, id: 'release' }
     ),
     (results) => log({
       bookId,

@@ -37,8 +37,8 @@ const toRow = (
 
 // Replace a book's page citations with these (each of an edition's
 // numbering, when the book is cited by more than one's: see
-// migrations/0047_page_citation_editions.ts), in one transaction, clearing the cached counts of
-// pages' citations (counted by these). Returns how many were saved.
+// migrations/0047_page_citation_editions.ts), in one transaction, clearing the book's cached
+// counts of its pages' citations (counted by these). Returns how many were saved.
 export const replacePageCitations = (
   db: Kysely<Database>, bookId: string,
   pages: { pageNumber: number, parts: CitationPart[], edition?: string | null }[],
@@ -49,7 +49,7 @@ export const replacePageCitations = (
   for (let i = 0; i < rows.length; i += CHUNK) {
     await trx.insertInto('book_pages_to_citations').values(rows.slice(i, i + CHUNK)).execute();
   }
-  await PageCitedCountsCacheActions.clearCachedCounts(trx);
+  await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [bookId]);
 
   return rows.length;
 });

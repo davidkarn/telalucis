@@ -615,6 +615,7 @@ export type AdminQueuedBook = {
   importedBookId: string | null,
   importedBookTitle: string | null,
   prioritizedAt: string | null,  // ISO 8601: when it was moved to the top of the queue, if it was
+  deprioritizedAt: string | null,  // to the bottom, if it was (and not to the top since)
   createdAt: string,  // when it was queued
   updatedAt: string,  // when it last changed (its status, most often)
 };
@@ -678,6 +679,11 @@ export const setChatSuspension = (userId: string, reason: string | null): Promis
 // Move a queued book to the top of the queue: it's taken next of those with its status
 export const moveQueuedBookToTop = (id: string): Promise<{ id: string }> => (
   requestJson('POST', `/admin/queued-books/${encodeURIComponent(id)}/move-to-top`)
+);
+
+// Move a queued book to the bottom of the queue: it's taken last of those with its status
+export const moveQueuedBookToBottom = (id: string): Promise<{ id: string }> => (
+  requestJson('POST', `/admin/queued-books/${encodeURIComponent(id)}/move-to-bottom`)
 );
 
 // From the most to the least likely to be in the public domain (core/copyright_status.ts)

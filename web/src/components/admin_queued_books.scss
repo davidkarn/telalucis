@@ -91,12 +91,22 @@
             font-weight: 600;
         }
 
+        // moved to the bottom
+        .bottom-badge {
+            background: var(--light-background);
+            color: var(--text-muted);
+        }
+
         .queue-actions {
             white-space: nowrap;
 
             button {
                 padding: 0.25rem 0.5rem;
                 font-size: 0.8125rem;
+            }
+
+            button + button {
+                margin-left: 0.375rem;
             }
 
             .error {

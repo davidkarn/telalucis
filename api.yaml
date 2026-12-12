@@ -2576,6 +2576,38 @@ paths:
           description: not signed in
         '404':
           description: no such queued book
+  /admin/queued-books/{id}/move-to-bottom:
+    post:
+      tags:
+        - Admin
+      summary: >-
+        Move a queued book to the bottom of the queue: it's taken last of the books with its status
+        (those moved to the bottom go last, the one moved last last), and no longer at the top if it
+        was moved there. Needs the session cookie from POST /admin/login.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: moved
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - id
+                properties:
+                  id:
+                    type: string
+        '400':
+          description: id isn't a number
+        '401':
+          description: not signed in
+        '404':
+          description: no such queued book
   /admin/copyright/{bookId}:
     post:
       tags:
@@ -2938,13 +2970,14 @@ components:
         - importedBookId
         - importedBookTitle
         - prioritizedAt
+        - deprioritizedAt
         - createdAt
         - updatedAt
       properties:
         id:
           description: >-
-            its place in the queue, after those moved to the top (see
-            /admin/queued-books/{id}/move-to-top)
+            its place in the queue, after those moved to the top and before those moved to the
+            bottom (see /admin/queued-books/{id}/move-to-top and move-to-bottom)
           type: string
         title:
           type: string
@@ -2961,6 +2994,12 @@ components:
           type: [string, 'null']
         prioritizedAt:
           description: when it was moved to the top of the queue; null if never
+          type: [string, 'null']
+          format: date-time
+        deprioritizedAt:
+          description: >-
+            when it was moved to the bottom of the queue (see
+            /admin/queued-books/{id}/move-to-bottom); null if never, or moved to the top since
           type: [string, 'null']
           format: date-time
         createdAt:

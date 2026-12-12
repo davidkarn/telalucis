@@ -4,7 +4,7 @@ import type { Database } from '../api/database.ts';
 import { MAX_GROUP_PARTS, type PlaceGroup } from '../core/citation_groups.ts';
 import type { CitationPart } from '../core/summa_thml.ts';
 import { groupRow } from './citation_groups.ts';
-import { PageCitedCountsCacheActions } from './page_cited_counts_cache.ts';
+import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 
 // Rows per insert, well under Postgres's 65535 parameters
 const CHUNK = 500;
@@ -68,7 +68,8 @@ export const findUnlinkedCitationPlaces = async(
 };
 
 // Set citations' authors and titles (see fillCitationAuthors), in one
-// statement per chunk; how many were updated
+// statement per chunk, clearing the cached citations of the pages of the books they point at;
+// how many were updated
 export const saveCitationNames = async(
   db: Kysely<Database>, names: { id: string, author: string, title: string }[]
 ): Promise<number> => {
@@ -85,6 +86,9 @@ export const saveCitationNames = async(
       WHERE citations.id = r.id`.execute(db);
     updated     += Number(result.numAffectedRows ?? 0);
   }
+  await PageCitedCountsCacheActions.clearCachedCountsOf(
+    db, await PageCitedCountsCacheQueries.findCitedIds(db, { citationIds: names.map((n) => n.id) })
+  );
   return updated;
 };
 
@@ -104,7 +108,7 @@ export const findCitationsByAuthor = (db: Kysely<Database>, authorPattern: strin
 );
 
 // Replace citations' citation_groups rows with the given places, leaving
-// what they point at; then clear the cached counts of pages' citations
+// what they point at; then clear the cached counts of the pages of the books they point at
 export const replaceCitationGroups = (
   db: Kysely<Database>, citations: { id: string, groups: PlaceGroup[] }[],
 ) => db.transaction().execute(async(trx) => {
@@ -116,15 +120,21 @@ export const replaceCitationGroups = (
       await trx.insertInto('citation_groups').values(groupChunk).execute();
     }
   }
-  await PageCitedCountsCacheActions.clearCachedCounts(trx);
+  await PageCitedCountsCacheActions.clearCachedCountsOf(
+    trx, await PageCitedCountsCacheQueries.findCitedIds(trx, { citationIds: citations.map((c) => c.id) })
+  );
 });
 
 // Point citations at a book, replacing their citation_groups rows with the given places, in one
-// transaction; then clear the cached counts of pages' citations. Returns the counts saved.
+// transaction; then clear the cached counts of the pages of the books they pointed at and the
+// book. Returns the counts saved.
 export const relinkCitations = (
   db: Kysely<Database>, bookId: string, citations: { id: string, groups: PlaceGroup[] }[]
 ) => db.transaction().execute(async(trx) => {
-  let groups = 0;
+  let groups        = 0;
+  const citedBefore = await PageCitedCountsCacheQueries.findCitedIds(
+    trx, { citationIds: citations.map((c) => c.id) }
+  );
 
   for (const chunk of chunks(citations)) {
     const ids = chunk.map((c) => c.id);
@@ -139,7 +149,7 @@ export const relinkCitations = (
     }
   }
 
-  await PageCitedCountsCacheActions.clearCachedCounts(trx);
+  await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [...citedBefore, bookId]);
 
   return { citations: citations.length, groups };
 });
@@ -158,7 +168,8 @@ export const findCitationsInBook = (db: Kysely<Database>, bookId: string) => (
 );
 
 // Point citations at the books they cite, keeping their locations, in one transaction; then clear
-// the cached counts of pages' citations. Returns how many were updated.
+// the cached counts of the pages of the books they pointed at and point at. Returns how many
+// were updated.
 export const linkCitations = (
   db: Kysely<Database>, links: { citationId: string, bookId: string }[]
 ): Promise<number> => (
@@ -166,6 +177,7 @@ export const linkCitations = (
     ? Promise.resolve(0)
     : db.transaction().execute(async(trx) => {
       const citationIds = links.map((l) => l.citationId);
+      const citedBefore = await PageCitedCountsCacheQueries.findCitedIds(trx, { citationIds });
       const result      = await sql`
         UPDATE citations SET reference_book_id = r.book_id
         FROM unnest(
@@ -174,7 +186,9 @@ export const linkCitations = (
         ) AS r(citation_id, book_id)
         WHERE citations.id = r.citation_id`.execute(trx);
 
-      await PageCitedCountsCacheActions.clearCachedCounts(trx);
+      await PageCitedCountsCacheActions.clearCachedCountsOf(
+        trx, [...citedBefore, ...links.map((l) => l.bookId)]
+      );
 
       return Number(result.numAffectedRows ?? 0);
     })

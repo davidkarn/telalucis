@@ -123,6 +123,7 @@ export interface QueuedBookImportsTable {
     | 'removed',
   imported_book_id: string | null,
   prioritized_at: Date | null,    // when moved to the top of the queue; null if never
+  deprioritized_at: Date | null,  // when moved to the bottom; null if never, or moved to the top since
   created_at: Generated<Date>,
   updated_at: Generated<Date>,    // kept by a trigger: any update sets it
 }

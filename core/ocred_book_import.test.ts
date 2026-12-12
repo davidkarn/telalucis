@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import type { ActionResultsTbl, AppAction, AppActionStep } from '../actions/app_actions.ts';
 import type { Citation, Page } from '../types.ts';
-import { importOcredBookActions, startImportActions } from './ocred_book_import.ts';
+import { importOcredBookActions, releaseImportActions, startImportActions } from './ocred_book_import.ts';
 
 const queued = { id: '7', title: 'God', author: 'Pohle', archive_url: 'https://archive.org/details/god' };
 
@@ -47,6 +47,15 @@ describe('startImportActions', () => {
   });
 });
 
+describe('releaseImportActions', () => {
+  it('puts the book back as inProgress', () => {
+    expect(releaseImportActions(queued)).toEqual([{
+      cmd:  'modelAction',
+      data: { model: 'QueuedBookImports', act: 'setQueuedBookStatus', params: ['7', 'inProgress'] },
+    }]);
+  });
+});
+
 describe('importOcredBookActions', () => {
   const pages     = [page(1, ['<p><sup>1</sup> Tanquerey.</p>']), page(2, [])];
   const extracted = {
@@ -71,13 +80,18 @@ describe('importOcredBookActions', () => {
     expect(logs[logs.length - 1]).toMatchObject({ bookId: 'god', imported: true, unplaced: 1, failedPages: 1 });
   });
 
-  it("doesn't save the citations or mark the book imported when saving the book fails", () => {
+  it("doesn't save the citations or mark the book imported when saving the book fails, but puts it back", () => {
     const actions = run(steps, { saveBook: false });
-    expect(ids(actions)).toEqual(['saveBook']);
+    expect(ids(actions)).toEqual(['saveBook', 'release']);
+    expect(actions.find((a) => a.id === 'release')).toMatchObject({ data: { params: ['7', 'inProgress'] } });
     expect(actions[actions.length - 1]).toMatchObject({ cmd: 'log', data: [{ imported: false }] });
   });
 
-  it("doesn't mark the book imported when saving its citations fails", () => {
-    expect(ids(run(steps, { saveCitations: false }))).toEqual(['saveBook', 'saveCitations']);
+  it("doesn't mark the book imported when saving its citations fails, but puts it back", () => {
+    expect(ids(run(steps, { saveCitations: false }))).toEqual(['saveBook', 'saveCitations', 'release']);
+  });
+
+  it('puts the book back when marking it imported fails', () => {
+    expect(ids(run(steps, { markImported: false }))).toEqual(['saveBook', 'saveCitations', 'markImported', 'release']);
   });
 });

@@ -7,7 +7,7 @@ import {
   type BookToCheck, type CopyrightCheck, type CopyrightStatus,
 } from '../core/copyright_status.ts';
 import { likePattern, type DbSelectQuery } from './model_utils.ts';
-import { PageCitedCountsCacheActions } from './page_cited_counts_cache.ts';
+import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 
 // SQL: the status of the latest check of the book with id `bookIdColumn` ("books.id"); null when
 // it was never checked
@@ -188,7 +188,9 @@ const saveCheck = async(
     .executeTakeFirstOrThrow();
 
   // a withheld book's citations aren't counted toward the pages they cite
-  await PageCitedCountsCacheActions.clearCachedCounts(db);
+  await PageCitedCountsCacheActions.clearCachedCountsOf(db, [
+    check.bookId, ...await PageCitedCountsCacheQueries.findCitedIds(db, { sourceBookId: check.bookId }),
+  ]);
 
   return row.id;
 };

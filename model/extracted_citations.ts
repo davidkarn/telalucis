@@ -7,7 +7,7 @@ import type { FootnoteBlocks } from '../core/footnote_relabel.ts';
 import { locationsFromPlaces } from '../core/footnote_training.ts';
 import type { PlaceGroup } from '../core/citation_groups.ts';
 import { groupRow } from './citation_groups.ts';
-import { PageCitedCountsCacheActions } from './page_cited_counts_cache.ts';
+import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 
 const blockKey = (pageNumber: number, position: number) => pageNumber + ':' + position;
 
@@ -28,6 +28,8 @@ const replaceExtractedCitations = (
     .execute();
   const blockIds = new Map(blocks.map((b) => [blockKey(b.page_number, b.position), b.id]));
 
+  // the books its citations pointed at, whose pages' cached citations change
+  const citedBefore = await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId });
   await trx.deleteFrom('citations').where('source_book_id', '=', bookId).execute();
 
   for (const { pageNumber, position, citation: c } of placed) {
@@ -68,7 +70,9 @@ const replaceExtractedCitations = (
   }
 
   // the book's citations count toward the pages they cite
-  await PageCitedCountsCacheActions.clearCachedCounts(trx);
+  await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
+    ...citedBefore, ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId }),
+  ]);
 
   return counts;
 });

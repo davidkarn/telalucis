@@ -163,6 +163,22 @@ export class AdminController {
     }
   }
 
+  // Move a queued book to the bottom of the queue: it's taken last of those with its status
+  @Post('queued-books/:id/move-to-bottom')
+  @HttpCode(200)
+  @UseGuards(AdminGuard)
+  async moveQueuedBookToBottom(@Param('id') id: string) {
+    if (!/^\d+$/.test(id)) {
+      throw new BadRequestException('id must be a queued book\'s number');
+    }
+    else if (!await this.admin.moveQueuedBookToBottom(id)) {
+      throw new NotFoundException(`No queued book ${ id }`);
+    }
+    else {
+      return { id };
+    }
+  }
+
   // A page of the books with their latest copyright status checks, searched by title and author,
   // filtered by status (or never checked) and sorted by title, status or when last checked
   @Get('copyright')

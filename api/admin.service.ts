@@ -99,7 +99,8 @@ export type AdminBook = {
 };
 
 // The AdminQueuedBook schema in api.yaml. importedBookId: the book it was imported as, once it is.
-// prioritizedAt: when it was moved to the top of the queue, if it was.
+// prioritizedAt: when it was moved to the top of the queue, if it was; deprioritizedAt: to the
+// bottom, if it was (and not to the top since).
 export type AdminQueuedBook = {
   id: string,
   title: string,
@@ -109,6 +110,7 @@ export type AdminQueuedBook = {
   importedBookId: string | null,
   importedBookTitle: string | null,
   prioritizedAt: string | null,  // ISO 8601
+  deprioritizedAt: string | null,  // ISO 8601
   createdAt: string,
   updatedAt: string,
 };
@@ -342,7 +344,8 @@ export class AdminService {
         'queued_book_imports.id', 'queued_book_imports.title', 'queued_book_imports.author',
         'queued_book_imports.status', 'queued_book_imports.archive_url',
         'queued_book_imports.imported_book_id', 'imported.title as imported_title',
-        'queued_book_imports.prioritized_at', 'queued_book_imports.created_at', 'queued_book_imports.updated_at',
+        'queued_book_imports.prioritized_at', 'queued_book_imports.deprioritized_at',
+        'queued_book_imports.created_at', 'queued_book_imports.updated_at',
       ])
       .execute();
 
@@ -360,6 +363,7 @@ export class AdminService {
         importedBookId:    r.imported_book_id,
         importedBookTitle: r.imported_title ?? null,
         prioritizedAt:     r.prioritized_at === null ? null : r.prioritized_at.toISOString(),
+        deprioritizedAt:   r.deprioritized_at === null ? null : r.deprioritized_at.toISOString(),
         createdAt:         r.created_at.toISOString(),
         updatedAt:         r.updated_at.toISOString(),
       })),
@@ -370,6 +374,11 @@ export class AdminService {
   // Move a queued book to the top of the queue; false when there's no such book
   moveQueuedBookToTop(id: string): Promise<boolean> {
     return QueuedBookImportsActions.moveQueuedBookToTop(this.db, id);
+  }
+
+  // Move a queued book to the bottom of the queue; false when there's no such book
+  moveQueuedBookToBottom(id: string): Promise<boolean> {
+    return QueuedBookImportsActions.moveQueuedBookToBottom(this.db, id);
   }
 
   // A page of the books with their latest copyright status checks, those whose title or author

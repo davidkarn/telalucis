@@ -7,7 +7,7 @@ import { languageOfBlocks } from '../core/text_language.ts';
 import { groupRow } from './citation_groups.ts';
 import { AlternateIdsSql } from './alternate_ids.ts';
 import { AuthorActions } from './authors.ts';
-import { PageCitedCountsCacheActions } from './page_cited_counts_cache.ts';
+import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 import { likePattern, type DbExprBuilder, type DbSelectQuery } from './model_utils.ts';
 
 const CHUNK = 500;
@@ -162,6 +162,8 @@ const saveBook = (
 
   await AuthorActions.replaceBookAuthors(trx, book.id, authorIds);
 
+  // the books its citations pointed at, whose pages' cached citations change
+  const citedBefore = await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: book.id });
   await trx.deleteFrom('pages').where('book_id', '=', book.id).execute();
 
   for (const chunk of chunks(pages)) {
@@ -231,7 +233,10 @@ const saveBook = (
   }
 
   // its pages (and the citations in them) are counted anew
-  await PageCitedCountsCacheActions.clearCachedCounts(trx);
+  await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
+    book.id, ...citedBefore,
+    ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: book.id }),
+  ]);
 
   return { pages: pages.length, blocks: blocks.length, citations: citations.length, groups };
 });
@@ -272,10 +277,14 @@ const findBlocksText = (db: Kysely<Database>, bookId: string) => (
 
 // Delete a book, and with it its pages, blocks and citations, its row in the
 // queue of books to import (queued_book_imports.imported_book_id), and the
-// links to it of other books' citations (set to null)
-const deleteBook = (db: Kysely<Database>, bookId: string) => (
-  db.deleteFrom('books').where('id', '=', bookId).execute()
-);
+// links to it of other books' citations (set to null); and the cached citations of its pages and
+// those its citations pointed at
+const deleteBook = (db: Kysely<Database>, bookId: string) => db.transaction().execute(async(trx) => {
+  const cited = await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId });
+
+  await trx.deleteFrom('books').where('id', '=', bookId).execute();
+  await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [bookId, ...cited]);
+});
 
 // coverPhotoPath: relative to the frontend's root ("covers/<file>")
 const setCoverPhotoPath = (db: Kysely<Database>, bookId: string, coverPhotoPath: string) => (

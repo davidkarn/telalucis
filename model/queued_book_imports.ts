@@ -11,15 +11,19 @@ export type QueuedBook = Selectable<QueuedBookImportsTable>;
 export type { QueueStatus };
 
 // Queue order, the order books are taken in: those moved to the top first, the one moved last
-// first; then the rest by id, the order they were queued in
+// first; then the rest by id, the order they were queued in; then those moved to the bottom,
+// the one moved last last
 const inQueueOrder = <O>(query: DbSelectQuery<'queued_book_imports', O>) => query
   .orderBy('queued_book_imports.prioritized_at', (ob) => ob.desc().nullsLast())
+  .orderBy('queued_book_imports.deprioritized_at', (ob) => ob.asc().nullsFirst())
   .orderBy('queued_book_imports.id');
 
-// The first book queued with this status, if any
-const findNextQueuedBook = (db: Kysely<Database>, status: QueueStatus) => (
+// The first book queued with this status, if any, leaving out those with the ids skipped (the
+// ones a run already failed on)
+const findNextQueuedBook = (db: Kysely<Database>, status: QueueStatus, skipped: string[] = []) => (
   inQueueOrder(db.selectFrom('queued_book_imports').selectAll())
     .where('status', '=', status)
+    .$if(skipped.length > 0, (q) => q.where('id', 'not in', skipped))
     .limit(1)
     .executeTakeFirst()
 );
@@ -65,7 +69,18 @@ const setQueuedBookStatus = (db: Kysely<Database>, id: string, status: QueueStat
 // when there's no such book.
 const moveQueuedBookToTop = async(db: Kysely<Database>, id: string): Promise<boolean> => {
   const result = await db.updateTable('queued_book_imports')
-    .set({ prioritized_at: new Date() })
+    .set({ prioritized_at: new Date(), deprioritized_at: null })
+    .where('id', '=', id)
+    .executeTakeFirst();
+
+  return result.numUpdatedRows > 0n;
+};
+
+// Move a queued book to the bottom of the queue: it's taken last of those with its status. False
+// when there's no such book.
+const moveQueuedBookToBottom = async(db: Kysely<Database>, id: string): Promise<boolean> => {
+  const result = await db.updateTable('queued_book_imports')
+    .set({ prioritized_at: null, deprioritized_at: new Date() })
     .where('id', '=', id)
     .executeTakeFirst();
 
@@ -167,5 +182,5 @@ export const QueuedBookImportsQueries = {
   findNextQueuedBook, findNextQueuedBooks, findQueuedBooksWithIds, countByStatus, findQueuedBookNames, findQueuedUrls,
 };
 export const QueuedBookImportsActions = {
-  queueBook, setQueuedBookStatus, markQueuedBookImported, moveQueuedBookToTop,
+  queueBook, setQueuedBookStatus, markQueuedBookImported, moveQueuedBookToTop, moveQueuedBookToBottom,
 };

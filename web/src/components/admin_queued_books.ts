@@ -3,13 +3,13 @@
 // added or last updated, the latest first; then in queue order. Searchable by title and author,
 // and filtered by status. The search, filter, sort and page are kept in the URL
 // (?q=&status=&sort=&page=). A book waiting for a command can be moved to the top of the queue, to
-// be taken next of those with its status.
+// be taken next of those with its status, or to the bottom, to be taken last.
 import { createElement as __ } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { match } from 'ts-pattern'
 import {
-  moveQueuedBookToTop, type AdminQueuedBook, type AdminQueuedBookList, type QueuedBookSort, type QueueStatus,
+  moveQueuedBookToBottom, moveQueuedBookToTop, type AdminQueuedBook, type AdminQueuedBookList, type QueuedBookSort, type QueueStatus,
 } from '../api'
 import { adminQueuedBooksQuery } from '../queries'
 import { QUEUE_STATUSES, STATUS_LABELS, TAKEN_IN_ORDER } from '../core/queued_books'
@@ -159,18 +159,19 @@ function QueuedBookTable({list, page, query, sort, onSort, onPage}: {
   );
 }
 
-// A queued book's row, with a button moving it to the top of the queue when a command takes books
-// with its status in queue order
+// A queued book's row, with buttons moving it to the top or the bottom of the queue when a
+// command takes books with its status in queue order
 function QueuedBookRow({book: b}: {book: AdminQueuedBook}) {
   const queryClient = useQueryClient();
+  const moved       = () => Promise.all([
+    queryClient.invalidateQueries({queryKey: ['admin', 'queuedBooks']}),
+    queryClient.invalidateQueries({queryKey: ['admin', 'dashboard']}),
+  ]);
 
-  const moveToTop = useMutation({
-    mutationFn: () => moveQueuedBookToTop(b.id),
-    onSuccess:  () => Promise.all([
-      queryClient.invalidateQueries({queryKey: ['admin', 'queuedBooks']}),
-      queryClient.invalidateQueries({queryKey: ['admin', 'dashboard']}),
-    ]),
-  });
+  const moveToTop    = useMutation({ mutationFn: () => moveQueuedBookToTop(b.id), onSuccess: moved });
+  const moveToBottom = useMutation({ mutationFn: () => moveQueuedBookToBottom(b.id), onSuccess: moved });
+  const moving       = moveToTop.isPending || moveToBottom.isPending;
+  const error        = moveToTop.error ?? moveToBottom.error;
 
   return (
     __('tr', {className: b.prioritizedAt === null ? '' : 'prioritized'},
@@ -179,6 +180,10 @@ function QueuedBookRow({book: b}: {book: AdminQueuedBook}) {
           className: 'top-badge',
           title:     `Moved to the top of the queue ${ formatDateTime(b.prioritizedAt) }`,
         }, 'Top'),
+        b.deprioritizedAt !== null && __('span', {
+          className: 'top-badge bottom-badge',
+          title:     `Moved to the bottom of the queue ${ formatDateTime(b.deprioritizedAt) }`,
+        }, 'Bottom'),
         b.id
       ),
       __('td', {className: 'queue-status'},
@@ -217,11 +222,17 @@ function QueuedBookRow({book: b}: {book: AdminQueuedBook}) {
       __('td', {className: 'queue-actions'},
         TAKEN_IN_ORDER.includes(b.status) && __('button', {
           type:     'button',
-          disabled: moveToTop.isPending,
+          disabled: moving,
           title:    `Take it next of the books ${ STATUS_LABELS[b.status].toLowerCase() }`,
           onClick:  () => moveToTop.mutate(),
         }, moveToTop.isPending ? 'Moving…' : 'Move to top'),
-        moveToTop.isError && __('p', {className: 'error'}, moveToTop.error.message)
+        TAKEN_IN_ORDER.includes(b.status) && __('button', {
+          type:     'button',
+          disabled: moving,
+          title:    `Take it last of the books ${ STATUS_LABELS[b.status].toLowerCase() }`,
+          onClick:  () => moveToBottom.mutate(),
+        }, moveToBottom.isPending ? 'Moving…' : 'Move to bottom'),
+        error !== null && __('p', {className: 'error'}, error.message)
       ),
     )
   );
