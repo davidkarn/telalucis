@@ -3,7 +3,6 @@ import type { Kysely } from 'kysely';
 import { DB } from './database.module';
 import type { Database } from './database';
 import { citation_columns, to_citation_dto, type CitationDto } from './citations.service';
-import { citablePageNumber } from '../core/page_citations';
 import { PageCitationQueries } from '../model/page_citations';
 import { findCitedPages } from '../model/book_pages_to_citations';
 import { CitedPageQueries } from '../model/cited_pages';
@@ -486,11 +485,7 @@ export class BooksService {
       return null;
     }
     else {
-      const printedNumber     = citablePageNumber(page.printed_page_number);
-      const fromBookCitations = await PageCitationQueries.isCitedLittle(this.db, bookId);
-      const foreignCitations  = await PageCitationQueries.citationsOfPage(
-        this.db, bookId, { pageNumber: page.page_number, printedNumber, fromBookCitations }
-      )
+      const foreignCitations = await PageCitationQueries.citationsOfPage(this.db, bookId, page.page_number)
         .select((eb) => [...citation_columns(eb), 'citations.source_snippet'])
         .execute();
 

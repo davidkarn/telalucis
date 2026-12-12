@@ -7,6 +7,7 @@ import { languageOfBlocks } from '../core/text_language.ts';
 import { groupRow } from './citation_groups.ts';
 import { AlternateIdsSql } from './alternate_ids.ts';
 import { AuthorActions } from './authors.ts';
+import { CitationsBookPagesActions } from './citations_book_pages.ts';
 import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 import { likePattern, type DbExprBuilder, type DbSelectQuery } from './model_utils.ts';
 
@@ -233,6 +234,8 @@ const saveBook = (
   }
 
   // its pages (and the citations in them) are counted anew
+  await CitationsBookPagesActions.refreshCitedBook(trx, book.id);
+  await CitationsBookPagesActions.refreshCitationsInBook(trx, book.id);
   await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
     book.id, ...citedBefore,
     ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: book.id }),

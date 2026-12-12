@@ -3,6 +3,7 @@
 import type { Insertable, Kysely } from 'kysely';
 import type { BookPagesToCitationsTable, Database } from '../api/database.ts';
 import type { CitationPart } from '../core/summa_thml.ts';
+import { CitationsBookPagesActions } from './citations_book_pages.ts';
 import { PageCitedCountsCacheActions } from './page_cited_counts_cache.ts';
 
 const MAX_PARTS = 8;
@@ -49,6 +50,7 @@ export const replacePageCitations = (
   for (let i = 0; i < rows.length; i += CHUNK) {
     await trx.insertInto('book_pages_to_citations').values(rows.slice(i, i + CHUNK)).execute();
   }
+  await CitationsBookPagesActions.refreshCitedBook(trx, bookId);
   await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [bookId]);
 
   return rows.length;

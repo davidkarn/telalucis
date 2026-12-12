@@ -7,6 +7,7 @@ import type { FootnoteBlocks } from '../core/footnote_relabel.ts';
 import { locationsFromPlaces } from '../core/footnote_training.ts';
 import type { PlaceGroup } from '../core/citation_groups.ts';
 import { groupRow } from './citation_groups.ts';
+import { CitationsBookPagesActions } from './citations_book_pages.ts';
 import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 
 const blockKey = (pageNumber: number, position: number) => pageNumber + ':' + position;
@@ -70,6 +71,7 @@ const replaceExtractedCitations = (
   }
 
   // the book's citations count toward the pages they cite
+  await CitationsBookPagesActions.refreshCitationsInBook(trx, bookId);
   await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
     ...citedBefore, ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId }),
   ]);

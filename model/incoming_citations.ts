@@ -4,6 +4,7 @@ import type { Database } from '../api/database.ts';
 import { MAX_GROUP_PARTS, type PlaceGroup } from '../core/citation_groups.ts';
 import type { CitationPart } from '../core/summa_thml.ts';
 import { groupRow } from './citation_groups.ts';
+import { CitationsBookPagesActions } from './citations_book_pages.ts';
 import { PageCitedCountsCacheActions, PageCitedCountsCacheQueries } from './page_cited_counts_cache.ts';
 
 // Rows per insert, well under Postgres's 65535 parameters
@@ -120,6 +121,7 @@ export const replaceCitationGroups = (
       await trx.insertInto('citation_groups').values(groupChunk).execute();
     }
   }
+  await CitationsBookPagesActions.refreshCitations(trx, citations.map((c) => c.id));
   await PageCitedCountsCacheActions.clearCachedCountsOf(
     trx, await PageCitedCountsCacheQueries.findCitedIds(trx, { citationIds: citations.map((c) => c.id) })
   );
@@ -149,6 +151,7 @@ export const relinkCitations = (
     }
   }
 
+  await CitationsBookPagesActions.refreshCitations(trx, citations.map((c) => c.id));
   await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [...citedBefore, bookId]);
 
   return { citations: citations.length, groups };
@@ -186,6 +189,7 @@ export const linkCitations = (
         ) AS r(citation_id, book_id)
         WHERE citations.id = r.citation_id`.execute(trx);
 
+      await CitationsBookPagesActions.refreshCitations(trx, citationIds);
       await PageCitedCountsCacheActions.clearCachedCountsOf(
         trx, [...citedBefore, ...links.map((l) => l.bookId)]
       );

@@ -163,6 +163,18 @@ export interface PageCitationsCacheTable {
   created_at: Generated<Date>,
 }
 
+// A page a citation's group cites (migrations/0067_create_citations_book_pages.ts;
+// model/citations_book_pages.ts): by the parts of one of the page's book_pages_to_citations
+// rows (parts: how many), or by its printed number (0)
+export interface CitationsBookPagesTable {
+  citation_id: string,
+  group_id: string,
+  source_book_id: string,
+  book_id: string,
+  page_number: number,
+  parts: number,
+}
+
 // The citations of each cited book counted, cached
 // (migrations/0059_create_book_cited_counts_cache.ts; model/book_cited_counts_cache.ts)
 export interface BookCitedCountsCacheTable {
@@ -670,6 +682,7 @@ export interface Database {
   book_cited_counts_cache: BookCitedCountsCacheTable,
   page_citations_cache: PageCitationsCacheTable,
   book_pages_to_citations: BookPagesToCitationsTable,
+  citations_book_pages: CitationsBookPagesTable,
   alternate_ids: AlternateIdsTable,
   copyright_status_check: CopyrightStatusCheckTable,
   book_part_names: BookPartNamesTable,

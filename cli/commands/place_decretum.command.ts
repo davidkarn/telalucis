@@ -17,6 +17,7 @@ import { GRATIAN_DECRETUM_ID } from '../../core/citation_relinking.ts';
 import { decretumPlaces } from '../../core/decretum_places.ts';
 import { linkUnlinkedCitations, relinkSummary } from '../../lib/citation_relinking.ts';
 import { findCitedPages } from '../../model/book_pages_to_citations.ts';
+import { CitationsBookPagesActions } from '../../model/citations_book_pages.ts';
 import { PageCitedCountsCacheActions } from '../../model/page_cited_counts_cache.ts';
 
 type Options = { dryRun?: boolean };
@@ -65,6 +66,7 @@ export class PlaceDecretumCommand extends CommandRunner {
     const cleared = await sql`update citations set reference_book_id = null
       where reference_book_id = ${ GRATIAN_DECRETUM_ID }
         and not exists (select 1 from citation_groups g where g.citation_id = citations.id and g.part1_type = 'volume')`.execute(this.db);
+    await CitationsBookPagesActions.refreshCitedBook(this.db, GRATIAN_DECRETUM_ID);
     await PageCitedCountsCacheActions.clearCachedCountsOf(this.db, [GRATIAN_DECRETUM_ID]);
     console.log(`unlinked ${ cleared.numAffectedRows ?? 0 } citations of it, to be read again`);
     console.log('citations of it:', relinkSummary(await linkUnlinkedCitations(this.db, { bookIds: [GRATIAN_DECRETUM_ID] })));

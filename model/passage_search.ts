@@ -166,11 +166,7 @@ const findCiting = async(
   db: Kysely<Database>, page: { bookId: string, pageNumber: number, printedPageNumber: string }, limit: number,
   bookIds?: string[],
 ): Promise<Candidate[]> => {
-  const printed   = /^\d+$/.test(page.printedPageNumber) ? Number(page.printedPageNumber) : null;
-  const little    = await PageCitationQueries.isCitedLittle(db, page.bookId);
-  const citations = await PageCitationQueries.citationsOfPage(db, page.bookId, {
-    pageNumber: page.pageNumber, printedNumber: printed, fromBookCitations: little,
-  })
+  const citations = await PageCitationQueries.citationsOfPage(db, page.bookId, page.pageNumber)
     .select(['citations.source_book_id', 'citations.source_footnote_page'])
     .where('citations.source_book_id', '!=', page.bookId)
     .$if(bookIds !== undefined, (q) => q.where('citations.source_book_id', 'in', bookIds!.length > 0 ? bookIds! : ['']))
