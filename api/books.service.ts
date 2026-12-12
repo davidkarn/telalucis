@@ -137,20 +137,24 @@ export class BooksService {
   // text: its authors and categories, the books citing it most and those it
   // cites most, and the most cited in its subjects; undefined for no such book
   async overview(bookId: string, length: number) {
-    const book = await this.db.selectFrom('books').select(['id', 'translator']).where('id', '=', bookId).executeTakeFirst();
+    // all at once, the database being a round trip away: each is empty for a book not there
+    const [book, withheld, authors, categories, citedBy, cites, related] = await Promise.all([
+      this.db.selectFrom('books').select(['id', 'translator']).where('id', '=', bookId).executeTakeFirst(),
+      assertNotWithheld(this.db, bookId).then(() => null, (e: unknown) => e),
+      BookOverviewQueries.findAuthors(this.db, bookId),
+      BookOverviewQueries.findCategories(this.db, bookId),
+      BookOverviewQueries.findCitingBooks(this.db, bookId, length),
+      BookOverviewQueries.findCitedBooks(this.db, bookId, length),
+      BookOverviewQueries.findRelatedBooks(this.db, bookId, length),
+    ]);
 
     if (book === undefined) {
       return undefined;
     }
+    else if (withheld !== null) {
+      throw withheld;
+    }
     else {
-      await assertNotWithheld(this.db, bookId);
-      const [authors, categories, citedBy, cites, related] = await Promise.all([
-        BookOverviewQueries.findAuthors(this.db, bookId),
-        BookOverviewQueries.findCategories(this.db, bookId),
-        BookOverviewQueries.findCitingBooks(this.db, bookId, length),
-        BookOverviewQueries.findCitedBooks(this.db, bookId, length),
-        BookOverviewQueries.findRelatedBooks(this.db, bookId, length),
-      ]);
       return { translator: book.translator ?? null, authors, categories, citedBy, cites, related };
     }
   }
