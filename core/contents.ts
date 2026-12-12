@@ -64,3 +64,19 @@ export const contentsOf = (
 
   return root;
 };
+
+// The contents without the sections made only of single pages (a volume of a
+// work cited by volume and page or column, its pages its entries): they list
+// the pages again, as the book's pageOrder does. A section left without
+// entries by it is kept.
+export const withoutPageLists = (entries: ContentsEntry[]): ContentsEntry[] => (
+  entries
+    .filter((e) => !(e.childEntries.length > 0 && e.childEntries.every(isSinglePage)))
+    .map((e) => (
+      e.childEntries.length === 0 ? e : { ...e, childEntries: withoutPageLists(e.childEntries) }
+    ))
+);
+
+const isSinglePage = (entry: ContentsEntry) => (
+  entry.partType === 'page' && entry.childEntries.length === 0
+);
