@@ -719,6 +719,43 @@ paths:
           description: no such book or volume
         '451':
           description: the book is withheld, likely still under copyright
+  /books/{bookId}/pages:
+    get:
+      tags:
+        - Books
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: from
+          description: the first page's pageId
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: 1
+        - name: to
+          description: the last page's pageId (from when not given), at most 59 after from
+          in: query
+          schema:
+            type: number
+            minimum: 1
+      summary: >-
+        Get a stretch of a book's pages (a reading section's), each as GET
+        /books/{bookId}/pages/{pageId} has it: those there, in page order.
+      responses:
+        '200':
+          description: the pages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BookPage'
+        '400':
+          description: from or to isn't a pageId, or to is before from or more than 59 after it
   /books/{bookId}/pages/{pageId}:
     get:
       tags:
@@ -4380,6 +4417,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ContentsEntry'
+        sections:
+          description: >-
+            the book's reading sections (GET /books/{bookId} only), in page order: the stretches of
+            pages read at once by a reader reading it a section at a time, from its contents or else
+            its headings, each about a dozen pages at most (see core/reading_sections.ts); empty for
+            a book read a page at a time only
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadingSection'
     JournalSummary:
       description: >-
         a journal, how many issues and articles it has (those shown), and the years its issues
@@ -4642,6 +4688,28 @@ components:
             the volume's proper name ("Isaias", "Prima Pars"), from book_part_names; absent when it
             has none
           type: string
+    ReadingSection:
+      description: >-
+        a stretch of a book's pages read at once: its title ('' for what comes before the first),
+        and, for a section cut into parts, which part of how many. A page where one ends and the
+        next starts is the last of one and the first of the next.
+      type: object
+      required: [title, firstPageId, lastPageId]
+      properties:
+        title:
+          type: string
+        part:
+          type: object
+          required: [number, of]
+          properties:
+            number:
+              type: number
+            of:
+              type: number
+        firstPageId:
+          type: number
+        lastPageId:
+          type: number
     ContentsEntry:
       type: object
       required:

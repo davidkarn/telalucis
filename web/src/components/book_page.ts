@@ -1,12 +1,11 @@
 import { createElement as __, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './book_page.scss';
 import { keepPreviousData, useQuery, type DefinedUseQueryResult, type UseQueryResult } from '@tanstack/react-query';
-import { type Book, type BookPage, type ParallelText, type Citation, type CitingBook, type PageBlock, type JournalIssueSummary, type Note } from '../api';
-import { citationSourcePageQuery, currentUserQuery, pageCitationsQuery, pageNotesQuery, pageWordsQuery, parallelWordsQuery } from '../queries';
+import { type Book, type BookPage, type ParallelText, type Citation, type CitingBook, type PageBlock, type JournalIssueSummary, type Note, type ReadingSection } from '../api';
+import { citationSourcePageQuery, currentUserQuery, pageCitationsQuery, pageNotesQuery, pageWordsQuery, parallelWordsQuery, sectionPagesQuery } from '../queries';
 import { match, P } from 'ts-pattern';
-import { assertCond } from '../lib';
 import BookPager from './book_pager';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import {
   ArrowLeftToLine, ArrowRightToLine, ChevronDown, ChevronLeft, ChevronRight,
   SquareSplitHorizontal, TableOfContents as ContentsIcon, X,
@@ -26,6 +25,9 @@ import { PageHtml } from './page_html'
 import { noteAt, PageNotes, showNoteCard, useNoteRanges } from './page_notes'
 import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
 import { workPath } from '../core/works'
+import {
+  inSection, sectionLabel, sectionOfPage, storedReadingMode, storeReadingMode, type ReadingMode,
+} from '../core/reading_sections'
 
 const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 
@@ -147,6 +149,71 @@ function ParallelChoice({book, view, choose}: {
   );
 }
 
+// A parallel text shown, alone or beside the book's
+type ParallelShown = Exclude<ParallelView, {show: 'own'}>;
+
+// Reading a book a page at a time or a section at a time (core/reading_sections.ts): the way
+// the reader chose, kept in their browser for every book, and choosing the other
+const useReadingMode = () => {
+  const [mode, setMode] = useState<ReadingMode>(storedReadingMode);
+  const choose          = (chosen: ReadingMode) => {
+    setMode(chosen);
+    storeReadingMode(chosen);
+  };
+
+  return [mode, choose] as const;
+};
+
+// The choice of reading a page at a time or a section at a time, shown as the choice of
+// languages is (parallel_page.scss)
+function ReadingModeChoice({mode, choose}: {mode: ReadingMode, choose: (mode: ReadingMode) => void}) {
+  const choices = [
+    {mode: 'pages' as const, label: 'Pages', title: 'Read a page at a time'},
+    {mode: 'sections' as const, label: 'Sections', title: 'Read a chapter or section at a time'},
+  ];
+
+  return (
+    __('div', {className: 'parallel-choice reading-mode-choice', role: 'group', 'aria-label': 'Read by'},
+      choices.map((c) => (
+        __('button', {
+          key:            c.mode,
+          type:           'button',
+          className:      mode === c.mode ? 'chosen' : '',
+          'aria-pressed': mode === c.mode,
+          title:          c.title,
+          'data-label':   c.label,
+          onClick:        () => choose(c.mode),
+        }, c.label)
+      ))
+    )
+  );
+}
+
+// The index of the section read, of a book read by section: the one the page is read in
+// (sectionOfPage), kept while the page changes within it as the reader scrolls (scrolledTo: the
+// page scrolled to last), so the page it shares with the next doesn't turn it to the next
+const useSectionRead = (sections: ReadingSection[], pageId: number, scrolledTo: React.RefObject<number | null>) => {
+  const [read, setRead] = useState(() => ({pageId, index: sectionOfPage(sections, pageId)}));
+
+  if (read.pageId === pageId) {
+    return read.index;
+  }
+  else {
+    const kept = scrolledTo.current === pageId && inSection(sections[read.index], pageId);
+    const next = {pageId, index: kept ? read.index : sectionOfPage(sections, pageId)};
+    setRead(next);
+    return next.index;
+  }
+};
+
+// The volume holding a page of the book, for its links (undefined for a book without volumes,
+// whose links name none)
+const volumeOfPage = (book: Book, pageId: number): number | undefined => (
+  book.volumes.length === 0
+    ? undefined
+    : book.volumes.findLast((v) => v.firstPageId <= pageId && pageId <= v.lastPageId)?.volume ?? book.volume
+);
+
 export const BookPageView = ({
   book, index, pageId, hrefForPage, hrefForCitingBook, hrefForCitedBook, hrefToClose, showCitedBy,
   pageResult, citationsResult
@@ -166,6 +233,7 @@ export const BookPageView = ({
   pageResult: UseQueryResult<BookPage, Error>,
   citationsResult: DefinedUseQueryResult<unknown, Error>
 }) => {
+  const navigate = useNavigate();
   const allPages = pagesOnly(book.pageOrder);
   // for a book listing every volume's pages, the volume of each
   const volumeOf = pageVolumes(book.pageOrder, book.volumes);
@@ -179,10 +247,28 @@ export const BookPageView = ({
   const citationsError   = citationsResult.error?.message ?? null;
 
   const headerBlocks = page?.blocks.filter((block) => block.label === 'PageHeader') ?? [];
-  const bodyBlocks   = page?.blocks.filter((block) => block.label !== 'PageHeader') ?? [];
   const citingBooks  = useMemo(() => (
     new Map(citations?.foreignCitationTitles.map((b) => [b.bookId, b]) ?? [])
   ), [citations]);
+
+  // read a section at a time, when the reader chose to and the book has sections (a Bible's
+  // pages are its chapters already): the page is the one in view, the URL following it as the
+  // reader scrolls (scrolledTo), so choosing pages again goes on from there
+  const sections                  = book.isBible ? [] : book.sections ?? [];
+  const [readingMode, chooseMode] = useReadingMode();
+  const bySection                 = readingMode === 'sections' && sections.length > 0;
+  const scrolledTo                = useRef<number | null>(null);
+  const sectionIndex              = useSectionRead(sections, pageId, scrolledTo);
+  const section                   = bySection ? sections[sectionIndex] : undefined;
+  const hrefForAnyPage            = (id: number) => hrefForPage(id, volumeOfPage(book, id));
+  const turnToPageInView          = useCallback((id: number) => {
+    if (id !== scrolledTo.current) {
+      scrolledTo.current = id;
+      navigate(hrefForPage(id, volumeOfPage(book, id)), {replace: true});
+    }
+  }, [navigate, hrefForPage, book]);
+  // the page asked for, when it isn't the one scrolled to: scrolled to once its section is shown
+  const pageToShow                = scrolledTo.current === pageId ? null : pageId;
 
   const thisPageIndex = allPages.findIndex(p => p.pageId === pageId);
   const nextEntry     = thisPageIndex >= 0 ? allPages[thisPageIndex + 1] : undefined;
@@ -190,11 +276,15 @@ export const BookPageView = ({
   // past either end of the volume: the nearest page of the next or previous volume
   const nextVolume    = book.volumes.find((v) => v.volume === book.volume + 1);
   const prevVolume    = book.volumes.find((v) => v.volume === book.volume - 1);
-  const nextPage      = match({entry: nextEntry, volume: nextVolume})
+  const nextSection   = section === undefined ? undefined : sections[sectionIndex + 1];
+  const prevSection   = section === undefined ? undefined : sections[sectionIndex - 1];
+  const nextPage      = match({entry: nextEntry, volume: nextVolume, section, nextSection})
+    .with({section: P.nonNullable}, ({nextSection}) => nextSection && hrefForAnyPage(nextSection.firstPageId))
     .with({entry: P.nonNullable}, ({entry}) => hrefForPage(entry.pageId, volumeOf.get(entry.pageId)))
     .with({volume: P.nonNullable}, ({volume}) => hrefForPage(volume.firstPageId, volume.volume))
     .otherwise(() => undefined);
-  const prevPage      = match({entry: prevEntry, volume: prevVolume})
+  const prevPage      = match({entry: prevEntry, volume: prevVolume, section, prevSection})
+    .with({section: P.nonNullable}, ({prevSection}) => prevSection && hrefForAnyPage(prevSection.firstPageId))
     .with({entry: P.nonNullable}, ({entry}) => hrefForPage(entry.pageId, volumeOf.get(entry.pageId)))
     .with({volume: P.nonNullable}, ({volume}) => hrefForPage(volume.lastPageId, volume.volume))
     .otherwise(() => undefined);
@@ -220,197 +310,408 @@ export const BookPageView = ({
     __(EbookDownloads, {bookId: book.id}),
   );
   // a parallel text shown, alone or beside the book's; null when the book's is shown alone
-  const parallelShown                      = parallelView.show === 'own' ? null : parallelView;
-  // Latin to look up, its words asked for beside the page and the parallel text themselves: the
-  // book's own text, and a parallel text shown, when they're Latin (see latin_words.ts)
-  const latinPage      = book.language === 'la' && !book.isBible;
-  const latinParallel  = parallelShown !== null && parallelShown.text.language === 'la' && !book.isBible;
-  const pageWords      = useQuery({...pageWordsQuery(book.id, pageId), enabled: latinPage});
+  const parallelShown = parallelView.show === 'own' ? null : parallelView;
 
-  // a signed-in reader's notes on the page: their quotes marked on it, and
-  // listed above its citations (see page_notes.ts); the one pointed at, else
-  // the one chosen (on this page), marked more strongly
+  // a signed-in reader's notes on the page (the one in view, read by section): their quotes
+  // marked on it, and listed above its citations (see page_notes.ts); the one pointed at, else
+  // the one chosen, marked more strongly
   const signedIn                  = useQuery(currentUserQuery()).data?.user != null;
   const pageNotes                 = useQuery({
-    ...pageNotesQuery(book.id, page?.pageNumber ?? -1), enabled: signedIn && page !== null,
+    ...pageNotesQuery(book.id, pageId), enabled: signedIn && (page !== null || bySection),
   }).data?.items ?? NO_NOTES;
-  const pageText                  = useRef<HTMLDivElement>(null);
   const [pointedNote, pointNote]  = useState<string | null>(null);
-  const [chosenNote, chooseNote]  = useState<{pageId: number, noteId: string} | null>(null);
-  const activeNote                = pointedNote ?? (chosenNote?.pageId === pageId ? chosenNote.noteId : null);
-  const noteRanges                = useNoteRanges(pageText, pageNotes, activeNote);
-  // a click on a quote marked (not one ending a selection) chooses its note
-  const clickPageText             = (e: React.MouseEvent) => {
-    const id = window.getSelection()?.isCollapsed === false ? null : noteAt(noteRanges, e.clientX, e.clientY);
-    if (id !== null) {
-      chooseNote({pageId, noteId: id});
-      showNoteCard(id);
-    }
-  };
-  const parallelWords  = useQuery({
+  const [chosenNote, chooseNote]  = useState<string | null>(null);
+  const activeNote                = pointedNote ?? chosenNote;
+  // each page's notes' quotes found on it, by its pageId
+  const [ranges, setRanges]       = useState<Map<number, Map<string, Range>>>(() => new Map());
+  const rangesOfPage              = useCallback((id: number, found: Map<string, Range>) => (
+    setRanges((before) => (before.get(id) === found ? before : new Map(before).set(id, found)))
+  ), []);
+  const rangesOfThisPage          = useCallback((found: Map<string, Range>) => (
+    page === null ? undefined : rangesOfPage(page.pageNumber, found)
+  ), [page, rangesOfPage]);
+  const noteRanges                = ranges.get(pageId) ?? NO_RANGES;
+  const choosePageNote            = useCallback((noteId: string) => {
+    chooseNote(noteId);
+    showNoteCard(noteId);
+  }, []);
+
+  const shown = match({bySection, error, page})
+    .with({bySection: true}, () => (
+      __(SectionText, {
+        key: sectionIndex, book, section: section!, pageToShow, parallelShown, hrefForCitedBook,
+        signedIn, activeNote, onChooseNote: choosePageNote, onRanges: rangesOfPage,
+        onPageInView: turnToPageInView,
+      })
+    ))
+    .with({error: P.string}, ({error}) => __('p', {className: "error"}, "Couldn't load this page: ", error))
+    .with({page: null}, () => __(LoadingSpinner, {}))
+    .otherwise(({page}) => (
+      __(PageBody, {
+        book, page: page!, parallelShown, hrefForCitedBook, notes: pageNotes, activeNote,
+        onChooseNote: choosePageNote, onRanges: rangesOfThisPage,
+        bible: {foreignCitations, citingBooks, hrefForCitingBook, showCitedBy, sourceSnippets: (
+          (citations as { sourceSnippets?: Record<string, string> } | null)?.sourceSnippets ?? {}
+        )},
+      })
+    ));
+
+  return (
+    __('div', {className: 'page-with-citations ' + (
+      navigationOpen ? ' with-navigation' : ' without-navigation'
+    )},
+      navigationOpen && __(BookNavigation, {book, hrefForPage, pageId, sections}),
+      __('div', {className: 'full-page-layout' + (
+        loading && !bySection ? ' loading' : ''
+      ) + (
+        book.isBible ? ' bible-page-layout' : ''
+      ) + (
+        bySection ? ' by-section' : ''
+      )},
+          __('div', {className: 'page-header'},
+            __('div', {className: 'page-header-item header-buttons'},
+              __(Link, {
+                to:           hrefForPage(pageId),
+                className:    'navigation-toggle',
+                title:        navigationLabel,
+                'aria-label': navigationLabel,
+                onClick:      (e: React.MouseEvent) => {
+                  e.preventDefault();
+                  setNavigationOpen(!navigationOpen);
+                },
+              },
+                navigationOpen ? __(ArrowLeftToLine, {}) : __(ArrowRightToLine, {})
+              ),
+              hrefToClose && (
+                __(Link, {
+                  to:           hrefToClose,
+                  className:    'close-button',
+                  title:        'Close this book',
+                  'aria-label': 'Close this book',
+                },
+                  __(X, {})
+                )
+              )
+            ),
+            section !== undefined
+              ? __('div', {className: 'page-header-item section-title'}, sectionLabel(section))
+              : headerBlocks.map((block, i) => (
+                __('div', {key: i, className: 'page-header-item'},
+                  __(PageHtml, {html: block.html}),
+                )
+              )),
+            __('div', {className: 'spacer'}),
+            __('div', {className: 'pager-buttons'},
+              prevPage && (
+                __(Link, {to: prevPage, title: section && prevSection && sectionLabel(prevSection)},
+                  __('div', {className: 'pager-button'},
+                    __(ChevronLeft, {}),
+                    __('span', {}, 'previous'),
+                  )
+                )
+              ),
+              nextPage && (
+                __(Link, {to: nextPage, title: section && nextSection && sectionLabel(nextSection)},
+                  __('div', {className: 'pager-button'},
+                    __('span', {}, 'next'),
+                    __(ChevronRight, {})
+                  )
+                )
+              )
+            )
+          ),
+        __('header', {className: 'book-header'},
+          __('div', {className: 'book-title-row'},
+            __('h1', {className: 'book-title'}, __(Link, {to: workPath(book.id)}, book.title)),
+            __('div', {className: 'book-choices'},
+              sections.length > 0 && __(ReadingModeChoice, {
+                mode:   readingMode,
+                // a page read alone, from its top
+                choose: (mode: ReadingMode) => {
+                  chooseMode(mode);
+                  if (mode === 'pages') {
+                    window.scrollTo({top: 0});
+                  }
+                },
+              }),
+              book.parallelTexts.length > 0 && !book.isBible && __(ParallelChoice, {
+                book, view: parallelView, choose: chooseParallelView,
+              }),
+            ),
+          ),
+          book.journalIssue !== null && __(JournalIssueLine, {issue: book.journalIssue}),
+          book.collection !== null && __(CollectionLine, {collection: book.collection}),
+          __('div', {className: 'book-author'},
+            book.authors.length > 0
+              ? book.authors.map((a, i) => __('span', {key: a.id},
+                i > 0 && ', ',
+                __(Link, {to: `/authors/${encodeURIComponent(a.id)}`}, a.name)))
+              : book.author),
+          !sideColumn && bookLinks,
+        ),
+        shown,
+      ),
+      // its contents kept in view while a long section scrolls past (book_page.scss)
+      sideColumn && __('aside', {className: 'cited-by'}, __('div', {className: 'cited-by-content'},
+        bookLinks,
+        pageNotes.length > 0 && __(PageNotes, {
+          notes:    pageNotes,
+          ranges:   noteRanges,
+          activeId: activeNote,
+          bookTitle: book.title,
+          onPoint:  pointNote,
+          onChoose: chooseNote,
+        }),
+        __('h2', {}, bySection ? `Cited by: ${ pageLabelOf(book, pageId) }` : 'Cited by'),
+
+        match({citations, error: citationsError})
+          .with({error: P.string}, ({error}) => (
+            __('p', {className: 'error'}, "Couldn't load the citations of this page: ", error)
+          ))
+          .with({citations: null}, () => __(LoadingSpinner, {}))
+          .with({citations: {foreignCitations: []}}, () => (
+            __('p', {className: 'muted'}, 'No other books in the collection cite this page.')
+          ))
+          .otherwise(() => (
+            __('ul', {}, foreignCitations.map(
+              c => __(CitedBy, {
+                key: c.id,
+                citation: c,
+                citing: citingBooks.get(c.source.bookId),
+                hrefForCitingBook,
+                startCollapsed: foreignCitations.length > MAX_CITATIONS_BEFORE_COLLAPSING,
+                snippet:        citations?.sourceSnippets[c.id],
+              })
+            ))
+          ))
+      ))
+    )
+  );
+};
+
+const NO_RANGES = new Map<string, Range>();
+
+// A page as the reader knows it: its printed number ("p. 12", "p. xii"), or what's printed in
+// its place ("Book II, Chapter 15"), else its place in the scan
+const printedPageLabel = (printed: string, pageId: number): string => {
+  if (/^([0-9]+|[ivxlcdm]+)$/i.test(printed)) {
+    return 'p. ' + printed;
+  }
+  else if (printed.length > 0) {
+    return printed;
+  }
+  else {
+    return 'scan ' + pageId;
+  }
+};
+
+const pageLabelOf = (book: Book, pageId: number): string => printedPageLabel(
+  book.pageOrder.find((p) => p.pageId === pageId && !p.isVolume)?.printedPageNumber ?? '', pageId,
+);
+
+// A page's text: its blocks (its running heads aside, and its footers too, read by section),
+// or a parallel text's beside them or in their place. Text selected on it can be kept as a note
+// (see note_selection.ts); the reader's notes' quotes are marked in it, found reported by
+// onRanges, and a click on one chooses its note (onChooseNote). bible: what a Bible's page shows
+// beside its verses (see BiblePage).
+function PageBody({
+  book, page, parallelShown, hrefForCitedBook, notes, activeNote, onChooseNote, onRanges,
+  withoutFooters = false, bible,
+}: {
+  book: Book,
+  page: BookPage,
+  parallelShown: ParallelShown | null,
+  hrefForCitedBook: (bookId: string, pageId: number | null) => string,
+  notes: Note[],
+  activeNote: string | null,
+  onChooseNote: (noteId: string) => void,
+  onRanges: (ranges: Map<string, Range>) => void,
+  withoutFooters?: boolean,
+  bible?: {
+    foreignCitations: Citation[],
+    citingBooks: Map<string, CitingBook>,
+    hrefForCitingBook: (bookId: string, pageId: number) => string,
+    showCitedBy: boolean,
+    sourceSnippets: Record<string, string>,
+  },
+}) {
+  const pageId    = page.pageNumber;
+  // Latin to look up, its words asked for beside the page and the parallel text themselves: the
+  // book's own text, and a parallel text shown, when they're Latin (see latin_words.ts)
+  const latinPage     = book.language === 'la' && !book.isBible;
+  const latinParallel = parallelShown !== null && parallelShown.text.language === 'la' && !book.isBible;
+  const pageWords     = useQuery({...pageWordsQuery(book.id, pageId), enabled: latinPage});
+  const parallelWords = useQuery({
     ...parallelWordsQuery(book.id, parallelShown?.text.id ?? '', pageId), enabled: latinParallel,
   });
 
-  return match<boolean, React.ReactElement>(true)
-    .with(!!error, () => __('p', {className: "error"}, "Couldn't load this page: ", error))
-    .with(!page, () => __(LoadingSpinner, {}))
-    .otherwise(() => (
-      assertCond(page !== null),
-        __('div', {className: 'page-with-citations ' + (
-          navigationOpen ? ' with-navigation' : ' without-navigation'
-        )},
-          navigationOpen && __(BookNavigation, {book, hrefForPage, pageId}),
-          __('div', {className: 'full-page-layout' + (
-            loading ? ' loading' : ''
-          ) + (
-            book.isBible ? ' bible-page-layout' : ''
-          )},
-              __('div', {className: 'page-header'},
-                __('div', {className: 'page-header-item header-buttons'},
-                  __(Link, {
-                    to:           hrefForPage(pageId),
-                    className:    'navigation-toggle',
-                    title:        navigationLabel,
-                    'aria-label': navigationLabel,
-                    onClick:      (e: React.MouseEvent) => {
-                      e.preventDefault();
-                      setNavigationOpen(!navigationOpen);
-                    },
-                  },
-                    navigationOpen ? __(ArrowLeftToLine, {}) : __(ArrowRightToLine, {})
-                  ),
-                  hrefToClose && (
-                    __(Link, {
-                      to:           hrefToClose,
-                      className:    'close-button',
-                      title:        'Close this book',
-                      'aria-label': 'Close this book',
-                    },
-                      __(X, {})
-                    )
-                  )
-                ),                
-                headerBlocks.map((block) => (
-                  __('div', {className: 'page-header-item'},
-                    __(PageHtml, {html: block.html}),
-                  )
-                )),
-                __('div', {className: 'spacer'}),
-                __('div', {className: 'pager-buttons'},
-                  prevPage && (
-                    __(Link, {to: prevPage}, 
-                      __('div', {className: 'pager-button'},
-                        __(ChevronLeft, {}),
-                        __('span', {}, 'previous'),
-                      )
-                    )
-                  ),
-                  nextPage && (
-                    __(Link, {to: nextPage},
-                      __('div', {className: 'pager-button'},
-                        __('span', {}, 'next'),
-                        __(ChevronRight, {})
-                      )
-                    )
-                  )
-                )
-              ),
-            __('header', {className: 'book-header'},
-              __('div', {className: 'book-title-row'},
-                __('h1', {className: 'book-title'}, __(Link, {to: workPath(book.id)}, book.title)),
-                book.parallelTexts.length > 0 && !book.isBible && __(ParallelChoice, {
-                  book, view: parallelView, choose: chooseParallelView,
-                }),
-              ),
-              book.journalIssue !== null && __(JournalIssueLine, {issue: book.journalIssue}),
-              book.collection !== null && __(CollectionLine, {collection: book.collection}),
-              __('div', {className: 'book-author'},
-                book.authors.length > 0
-                  ? book.authors.map((a, i) => __('span', {key: a.id},
-                    i > 0 && ', ',
-                    __(Link, {to: `/authors/${encodeURIComponent(a.id)}`}, a.name)))
-                  : book.author),
-              !sideColumn && bookLinks,
-            ),
-            // text selected on the page can be kept as a note (see note_selection.ts); the
-            // reader's notes' quotes are marked in it
-            __('div', {className: 'page-text', ref: pageText, onClick: clickPageText},
-            __(NoteSelection, {
-              bookId: book.id, pageNumber: page.pageNumber, bookTitle: book.title, printedPageNumber: page.printedPageNumber,
-            },
-            match({isBible: book.isBible, empty: page.blocks.length === 0})
-              .with({empty: true}, () => (
-                __('article', {className: 'page'},
-                  __('p', {className: 'muted'}, 'No text on this page.')
-                )
-              ))
-              .with({isBible: true}, () => (
-                // a new page starts with no verse's citations listed
-                __(BiblePage, {
-                  key: page.pageNumber, book, page, foreignCitations, citingBooks,
-                  hrefForCitingBook, showCitedBy,
-                  sourceSnippets: (citations as { sourceSnippets?: Record<string, string> } | null)?.sourceSnippets ?? {},
-                })
-              ))
-              .with({isBible: false}, () => parallelShown !== null, () => (
-                __(LatinWords, {sources: {page: latinPage ? pageWords : null, parallel: latinParallel ? parallelWords : null}},
-                  __(ParallelPageView, {
-                    bookId:      book.id,
-                    page,
-                    text:        parallelShown!.text,
-                    alone:       parallelShown!.show === 'parallel',
-                    renderBlock: (block: PageBlock, key: number) => (
-                      __(Block, {key, block, hrefForCitedBook, latin: latinPage})
-                    ),
-                  })
-                )
-              ))
-              .otherwise(() => (
-                __(LatinWords, {sources: {page: latinPage ? pageWords : null, parallel: null}},
-                  __('article', {className: 'page'},
-                    bodyBlocks.map((block, i) => __(Block, {key: i, block, hrefForCitedBook, latin: latinPage}))
-                  )
-                )
-              ))
-            ),
-            ),
-          ),
-          sideColumn && __('aside', {className: 'cited-by'},
-            bookLinks,
-            pageNotes.length > 0 && __(PageNotes, {
-              notes:    pageNotes,
-              ranges:   noteRanges,
-              activeId: activeNote,
-              bookTitle: book.title,
-              onPoint:  pointNote,
-              onChoose: (noteId: string) => chooseNote({pageId, noteId}),
-            }),
-            __('h2', {}, 'Cited by'),
+  const pageText   = useRef<HTMLDivElement>(null);
+  const noteRanges = useNoteRanges(pageText, notes, activeNote);
+  useEffect(() => onRanges(noteRanges), [noteRanges, onRanges]);
+  // a click on a quote marked (not one ending a selection) chooses its note
+  const clickPageText = (e: React.MouseEvent) => {
+    const id = window.getSelection()?.isCollapsed === false ? null : noteAt(noteRanges, e.clientX, e.clientY);
+    if (id !== null) {
+      onChooseNote(id);
+    }
+  };
 
-            match({citations, error: citationsError})
-              .with({error: P.string}, ({error}) => (
-                __('p', {className: 'error'}, "Couldn't load the citations of this page: ", error)
-              ))
-              .with({citations: null}, () => __(LoadingSpinner, {}))
-              .with({citations: {foreignCitations: []}}, () => (
-                __('p', {className: 'muted'}, 'No other books in the collection cite this page.')
-              ))
-              .otherwise(() => (
-                __('ul', {}, foreignCitations.map(
-                  c => __(CitedBy, {
-                    key: c.id,
-                    citation: c,
-                    citing: citingBooks.get(c.source.bookId),
-                    hrefForCitingBook,
-                    startCollapsed: foreignCitations.length > MAX_CITATIONS_BEFORE_COLLAPSING,
-                    snippet:        citations?.sourceSnippets[c.id],
-                  })
-                ))
-              ))
-          )
-        )
+  const hidden     = withoutFooters ? ['PageHeader', 'PageFooter'] : ['PageHeader'];
+  const bodyBlocks = page.blocks.filter((block) => !hidden.includes(block.label));
+
+  return (
+    __('div', {className: 'page-text', ref: pageText, onClick: clickPageText},
+      __(NoteSelection, {
+        bookId: book.id, pageNumber: page.pageNumber, bookTitle: book.title, printedPageNumber: page.printedPageNumber,
+      },
+        match({isBible: book.isBible && bible !== undefined, empty: page.blocks.length === 0})
+          .with({empty: true}, () => (
+            __('article', {className: 'page'},
+              __('p', {className: 'muted'}, 'No text on this page.')
+            )
+          ))
+          .with({isBible: true}, () => (
+            // a new page starts with no verse's citations listed
+            __(BiblePage, {key: page.pageNumber, book, page, ...bible!})
+          ))
+          .with({isBible: false}, () => parallelShown !== null, () => (
+            __(LatinWords, {sources: {page: latinPage ? pageWords : null, parallel: latinParallel ? parallelWords : null}},
+              __(ParallelPageView, {
+                bookId:      book.id,
+                page,
+                text:        parallelShown!.text,
+                alone:       parallelShown!.show === 'parallel',
+                renderBlock: (block: PageBlock, key: number) => (
+                  __(Block, {key, block, hrefForCitedBook, latin: latinPage})
+                ),
+              })
+            )
+          ))
+          .otherwise(() => (
+            __(LatinWords, {sources: {page: latinPage ? pageWords : null, parallel: null}},
+              __('article', {className: 'page'},
+                bodyBlocks.map((block, i) => __(Block, {key: i, block, hrefForCitedBook, latin: latinPage}))
+              )
+            )
+          ))
+      )
+    )
+  );
+}
+
+// The part of the band across the window (from its top) a page is in view in: the first page
+// with some of it there is the one in view
+const IN_VIEW_MARGIN = '-20% 0px -60% 0px';
+
+// A reading section's pages one after another, each marked with its number where it starts, their
+// running heads and footers left out. The page in view is reported as the reader scrolls
+// (onPageInView); pageToShow, a page of the section asked for, is scrolled to once the pages are
+// there (the first, to the section's top, when it's above the window).
+function SectionText({
+  book, section, pageToShow, parallelShown, hrefForCitedBook, signedIn, activeNote, onChooseNote,
+  onRanges, onPageInView,
+}: {
+  book: Book,
+  section: ReadingSection,
+  pageToShow: number | null,
+  parallelShown: ParallelShown | null,
+  hrefForCitedBook: (bookId: string, pageId: number | null) => string,
+  signedIn: boolean,
+  activeNote: string | null,
+  onChooseNote: (noteId: string) => void,
+  onRanges: (pageId: number, ranges: Map<string, Range>) => void,
+  onPageInView: (pageId: number) => void,
+}) {
+  const result    = useQuery(sectionPagesQuery(book.id, section.firstPageId, section.lastPageId));
+  const pages     = result.data ?? null;
+  const container = useRef<HTMLDivElement>(null);
+  const inView    = useRef(onPageInView);
+  inView.current  = onPageInView;
+
+  useEffect(() => {
+    const el = container.current;
+    if (el === null || pages === null || pageToShow === null) {
+      return;
+    }
+    else if (pageToShow === section.firstPageId) {
+      if (el.getBoundingClientRect().top < 0) {
+        window.scrollTo({top: 0});
+      }
+    }
+    else {
+      el.querySelector(`[data-page-id="${pageToShow}"]`)?.scrollIntoView({block: 'start'});
+    }
+  }, [pages, pageToShow, section.firstPageId]);
+
+  useEffect(() => {
+    const el = container.current;
+    if (el === null || pages === null) {
+      return;
+    }
+    else {
+      const visible  = new Set<number>();
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const id = Number((entry.target as HTMLElement).dataset.pageId);
+          if (entry.isIntersecting) {
+            visible.add(id);
+          }
+          else {
+            visible.delete(id);
+          }
+        }
+        const first = pages.find((p) => visible.has(p.pageNumber));
+        if (first !== undefined) {
+          inView.current(first.pageNumber);
+        }
+      }, {rootMargin: IN_VIEW_MARGIN});
+
+      el.querySelectorAll('[data-page-id]').forEach((page) => observer.observe(page));
+      return () => observer.disconnect();
+    }
+  }, [pages]);
+
+  return match(result)
+    .with({status: 'error'}, (r) => __('p', {className: 'error'}, "Couldn't load this section: ", r.error.message))
+    .with({status: 'pending'}, () => __(LoadingSpinner, {}))
+    .otherwise(() => (
+      __('div', {className: 'section-text', ref: container},
+        (pages ?? []).map((page) => (
+          __(SectionPage, {
+            key: page.pageNumber, book, page, parallelShown, hrefForCitedBook, signedIn, activeNote,
+            onChooseNote, onRanges,
+          })
+        ))
+      )
     ));
-};
+}
+
+// A page of a section: its number, then its text (see PageBody), its notes asked for by itself
+function SectionPage({
+  book, page, parallelShown, hrefForCitedBook, signedIn, activeNote, onChooseNote, onRanges,
+}: {
+  book: Book,
+  page: BookPage,
+  parallelShown: ParallelShown | null,
+  hrefForCitedBook: (bookId: string, pageId: number | null) => string,
+  signedIn: boolean,
+  activeNote: string | null,
+  onChooseNote: (noteId: string) => void,
+  onRanges: (pageId: number, ranges: Map<string, Range>) => void,
+}) {
+  const notes      = useQuery({...pageNotesQuery(book.id, page.pageNumber), enabled: signedIn}).data?.items ?? NO_NOTES;
+  const pageRanges = useCallback((found: Map<string, Range>) => onRanges(page.pageNumber, found), [onRanges, page.pageNumber]);
+
+  return (
+    __('div', {className: 'section-page', 'data-page-id': page.pageNumber},
+      __('div', {className: 'section-page-number'}, printedPageLabel(page.printedPageNumber, page.pageNumber)),
+      __(PageBody, {
+        book, page, parallelShown, hrefForCitedBook, notes, activeNote, onChooseNote,
+        onRanges: pageRanges, withoutFooters: true,
+      })
+    )
+  );
+}
 
 // A Bible's page (a chapter): a row per block, each verse beside the citations of it (those of
 // the chapter but no verse on it beside its heading), shown only in the column showing citations
@@ -707,14 +1008,17 @@ function SourcePage({citation}: {citation: Citation}) {
     ));
 }
 
-const BookNavigation = ({book, hrefForPage, pageId}: {
+// The pager, or the table of contents: the book's contents, else (for a book with none) its
+// reading sections
+const BookNavigation = ({book, hrefForPage, pageId, sections}: {
   book: Book,
   pageId: number,
   hrefForPage: (pageId: number, volume?: number) => string,
+  sections: ReadingSection[],
 }) => {
   const [currentMode, setCurrentMode] = useState<'pages'|'contents'>('pages');
 
-  const hasContents = book.contents.length > 0;
+  const hasContents = book.contents.length > 0 || sections.length > 0;
 
   return (
     __('div', {
@@ -725,7 +1029,7 @@ const BookNavigation = ({book, hrefForPage, pageId}: {
       )
     },
       __('div', {className: 'page-navigation-controls'},
-        book.contents.length > 0 && (
+        hasContents && (
           __('button', {
             type:            'button',
             className:       'contents-button' + (currentMode === 'contents' ? ' open' : ''),
@@ -751,16 +1055,48 @@ const BookNavigation = ({book, hrefForPage, pageId}: {
             })
           ))
           .with('contents', () => (
-            __(TableOfContents, {
-              contents: book.contents,
-              volumes:  book.volumes,
-              volume:   book.volume,
-              pageId,
-              hrefForPage,
-            })
+            book.contents.length > 0
+              ? __(TableOfContents, {
+                contents: book.contents,
+                volumes:  book.volumes,
+                volume:   book.volume,
+                pageId,
+                hrefForPage,
+              })
+              : __(SectionList, {book, sections, pageId, hrefForPage})
           ))
           .exhaustive()
       )
     )
   );
 };
+
+// A book's reading sections as its table of contents, for a book with no contents: each with
+// its first page's number, the one the page is read in marked
+function SectionList({book, sections, pageId, hrefForPage}: {
+  book: Book,
+  sections: ReadingSection[],
+  pageId: number,
+  hrefForPage: (pageId: number, volume?: number) => string,
+}) {
+  const current = sectionOfPage(sections, pageId);
+
+  // as the table of contents is (table_of_contents.scss)
+  return (
+    __('nav', {className: 'table-of-contents section-list', 'aria-label': 'Sections'},
+      __('ul', {className: 'contents-list'},
+        sections.map((s, i) => (
+          __('li', {key: i, className: 'contents-entry' + (i === current ? ' current' : '')},
+            __('div', {className: 'contents-row'},
+              __('span', {className: 'contents-toggle-space'}),
+              __(Link, {className: 'contents-link', to: hrefForPage(s.firstPageId, volumeOfPage(book, s.firstPageId))},
+                __('span', {}, sectionLabel(s)),
+                __('span', {className: 'contents-page'}, pageLabelOf(book, s.firstPageId)),
+              )
+            )
+          )
+        ))
+      )
+    )
+  );
+}

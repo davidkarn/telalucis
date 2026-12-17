@@ -4,6 +4,7 @@ import type { CitationLocation, PageBlock } from '../types';
 import type { WordSummary } from '../core/latin_words.ts';
 import type { LabelledVolume } from '../core/book_layout.ts';
 import type { ContentsEntry } from '../core/contents.ts';
+import type { ReadingSection } from '../core/reading_sections.ts';
 
 export interface BooksTable {
   id: string,
@@ -177,12 +178,14 @@ export interface CitationsBookPagesTable {
   parts: number,
 }
 
-// How each book is laid out, its volumes and table of contents, stored
+// How each book is laid out, its volumes, table of contents and reading sections, stored
 // (migrations/0068_create_book_layouts.ts; model/book_layouts.ts)
 export interface BookLayoutsTable {
   book_id: string,
   volumes: ColumnType<LabelledVolume[], string, string>,
   contents: ColumnType<ContentsEntry[], string, string>,
+  // its reading sections (migrations/0070_add_book_layouts_sections.ts)
+  sections: ColumnType<ReadingSection[], string | undefined, string>,
   // LAYOUT_VERSION (core/book_layout.ts) when it was made
   version: Generated<number>,
   created_at: Generated<Date>,

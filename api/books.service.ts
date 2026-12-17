@@ -6,6 +6,7 @@ import { citation_columns, to_citation_dto, type CitationDto } from './citations
 import { PageCitationQueries } from '../model/page_citations';
 import { CitedPageQueries } from '../model/cited_pages';
 import type { ContentsEntry } from '../core/contents';
+import type { ReadingSection } from '../core/reading_sections';
 import {
   pageOrderOf, selectVolume, volumeName, type PageOrderEntry,
 } from '../core/volumes';
@@ -101,6 +102,9 @@ export type BookForApi = BookSummary & {
   volumes: VolumeSummary[],
   pageOrder: PageOrderEntry[],
   contents: ContentsEntry[],
+  // its reading sections, read a section at a time (core/reading_sections.ts);
+  // empty for a book read a page at a time only
+  sections: ReadingSection[],
 };
 
 // GET /books/{bookId}/pages/{pageId}: a page's blocks, each with the citations in it (its
@@ -280,7 +284,7 @@ export class BooksService {
       return null;
     }
     else {
-      const { pages, contents, volumes, volume, labelOf } = layout;
+      const { pages, contents, sections, volumes, volume, labelOf } = layout;
       // the placeholder: counting each page's citations is left to GET /books/{bookId}/pageOrder
       const { pageOrder, allPagesListed } = pageOrderOf({
         pages, volumes, volume, citedBy: null, markerName: (v) => labelOf(v) ?? volumeName(v),
@@ -318,6 +322,7 @@ export class BooksService {
         // the whole book's, every volume's entries: those of other volumes go to their pages
         // in those volumes
         contents,
+        sections,
       };
     }
   }
@@ -391,13 +396,13 @@ export class BooksService {
     }
   }
 
-  // How a book is laid out: its pages, its volumes and table of contents (stored, see
+  // How a book is laid out: its pages, its volumes, table of contents and reading sections (stored, see
   // model/book_layouts.ts), the volume to open (see selectVolume), and a volume's proper name
   // (book_part_names: "Isaias", "Prima Pars"). null when it has no such volume.
   private async layoutOf(
     bookId: string, opts: { volume?: number | undefined, pageId?: number | undefined }
   ) {
-    const [pages, { volumes, contents }] = await Promise.all([
+    const [pages, { volumes, contents, sections }] = await Promise.all([
       this.db
         .selectFrom('pages')
         .select(['pages.page_number', 'pages.printed_page_number'])
@@ -409,21 +414,36 @@ export class BooksService {
     const volume                         = selectVolume(volumes, opts);
     const labelOf                        = (v: LabelledVolume) => v.label;
 
-    return volume === null ? null : { pages, contents, volumes, volume, labelOf };
+    return volume === null ? null : { pages, contents, sections, volumes, volume, labelOf };
   }
 
   // One page of a book: its blocks with the citations in their footnotes (the citations of it in
   // other books are getPageCitations'). null when there is no such page.
   async getPage(bookId: string, pageNumber: number): Promise<BookPageForApi | null> {
+    return (await this.getPages(bookId, pageNumber, pageNumber))[0] ?? null;
+  }
+
+  // A book's pages `from` to `to` (by page number, both in), as getPage has each: those there,
+  // in page order (none for no such book)
+  async getPages(bookId: string, from: number, to: number): Promise<BookPageForApi[]> {
     // all at once, the database being a round trip away; the cited pages after
-    const [, page, blocks, blockCitations] = await Promise.all([
+    const [, pages, blocks, blockCitations] = await Promise.all([
       assertNotWithheld(this.db, bookId),
-      this.findPage(bookId, pageNumber),
+      this.db
+        .selectFrom('pages')
+        .select(['pages.page_number', 'pages.printed_page_number'])
+        .where('pages.book_id', '=', bookId)
+        .where('pages.page_number', '>=', from)
+        .where('pages.page_number', '<=', to)
+        .orderBy('pages.page_number')
+        .execute(),
       this.db
         .selectFrom('page_blocks')
-        .select(['page_blocks.id', 'page_blocks.label', 'page_blocks.html'])
+        .select(['page_blocks.id', 'page_blocks.page_number', 'page_blocks.label', 'page_blocks.html'])
         .where('page_blocks.book_id', '=', bookId)
-        .where('page_blocks.page_number', '=', pageNumber)
+        .where('page_blocks.page_number', '>=', from)
+        .where('page_blocks.page_number', '<=', to)
+        .orderBy('page_blocks.page_number')
         .orderBy('page_blocks.position')
         .execute(),
       this.db
@@ -432,32 +452,28 @@ export class BooksService {
         .where('citations.page_block_id', 'in', (eb) => eb.selectFrom('page_blocks')
           .select('page_blocks.id')
           .where('page_blocks.book_id', '=', bookId)
-          .where('page_blocks.page_number', '=', pageNumber))
+          .where('page_blocks.page_number', '>=', from)
+          .where('page_blocks.page_number', '<=', to))
         .orderBy('citations.id')
         .execute(),
     ]);
 
-    if (!page) {
-      return null;
-    }
-    else {
-      const cited = new Map((await CitedPageQueries.findCitedPages(
-        this.db, blockCitations.map((c) => c.id),
-      )).map((c) => [c.citationId, { bookId: c.bookId, pageId: c.pageId }]));
+    const cited = pages.length === 0 ? new Map() : new Map((await CitedPageQueries.findCitedPages(
+      this.db, blockCitations.map((c) => c.id),
+    )).map((c) => [c.citationId, { bookId: c.bookId, pageId: c.pageId }]));
 
-      return {
-        bookId,
-        pageNumber:        page.page_number,
-        printedPageNumber: page.printed_page_number,
-        blocks:            blocks.map((b) => ({
-          label:     b.label,
-          html:      b.html,
-          citations: blockCitations
-            .filter((c) => c.page_block_id === b.id)
-            .map((c) => ({ ...to_citation_dto(c), cited: cited.get(c.id) ?? null })),
-        })),
-      };
-    }
+    return pages.map((page) => ({
+      bookId,
+      pageNumber:        page.page_number,
+      printedPageNumber: page.printed_page_number,
+      blocks:            blocks.filter((b) => b.page_number === page.page_number).map((b) => ({
+        label:     b.label,
+        html:      b.html,
+        citations: blockCitations
+          .filter((c) => c.page_block_id === b.id)
+          .map((c) => ({ ...to_citation_dto(c), cited: cited.get(c.id) ?? null })),
+      })),
+    }));
   }
 
   // The citations in other books that point at a page of a book: by its printed page number (when

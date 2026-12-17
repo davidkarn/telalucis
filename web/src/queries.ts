@@ -3,7 +3,7 @@ import {
   fetchAdminAnalytics, fetchAdminBooks, fetchAdminCitationInsights, fetchAdminCitations, fetchAdminDashboard,
   fetchAdminBookCopyrights, fetchAdminQueuedBooks, fetchChatReaders, fetchChatReaderFlags, fetchAdminSession, fetchCurrentUser, fetchSearch,
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
-  fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCitationSourcePage, fetchPage, fetchPageCitations, fetchParallelPage,
+  fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCitationSourcePage, fetchPage, fetchPages, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
   fetchConversations, fetchConversation, fetchEvernoteImport, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchNotesTags, fetchApiTokens, fetchPageNotes, fetchSplitPreview, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
   type NotesFilter, type NotesFolder,
@@ -149,6 +149,17 @@ export const latinWordQuery = (key: string) => queryOptions({
 export const pageQuery = (bookId: string, pageId: number) => queryOptions({
   queryKey: ['book', bookId, 'page', pageId],
   queryFn:  () => fetchPage(bookId, pageId),
+});
+
+// A reading section's pages, asked for at once: each then cached as pageQuery caches it, so a
+// page of the section opened a page at a time is shown without being asked for again
+export const sectionPagesQuery = (bookId: string, from: number, to: number) => queryOptions({
+  queryKey: ['book', bookId, 'pages', from, to],
+  queryFn:  async () => {
+    const pages = await fetchPages(bookId, from, to);
+    pages.forEach((page) => queryClient.setQueryData(pageQuery(bookId, page.pageNumber).queryKey, page));
+    return pages;
+  },
 });
 
 // The book and page the page's HTML came with (see core/initial_data.ts), cached as their

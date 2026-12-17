@@ -44,7 +44,7 @@ describe('bookLayoutOf', () => {
   });
 
   it('has no volumes or contents for a book cited by page number only', () => {
-    expect(bookLayoutOf(pages, [], [])).toEqual({ volumes: [], contents: [] });
+    expect(bookLayoutOf(pages, [], [])).toEqual({ volumes: [], contents: [], sections: [] });
   });
 
   it('keeps to JSON and back unchanged, as it is stored', () => {

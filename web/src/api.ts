@@ -60,6 +60,15 @@ export type ContentsEntry = {
   label?: string,
   childEntries: ContentsEntry[],
 };
+// A stretch of a book's pages read at once, by a reader reading it a section at a time (see
+// core/reading_sections.ts): its title ('' for what comes before the first), and which part of
+// how many for one cut into parts. A page where one ends and the next starts is in both.
+export type ReadingSection = {
+  title: string,
+  part?: { number: number, of: number },
+  firstPageId: number,
+  lastPageId: number,
+};
 // One of a book's volumes: a distinct first citation part of its pages ("book 2"), numbered from 1
 // in page order. firstPageId and lastPageId are the volume's first and last pages.
 export type VolumeSummary = {
@@ -125,6 +134,8 @@ export type Book = BookSummary & {
   volumes: VolumeSummary[],
   pageOrder: PageOrderEntry[],
   contents: ContentsEntry[],
+  // its reading sections, in page order; empty for a book read a page at a time only
+  sections: ReadingSection[],
 };
 
 export type CitationLocation = { type: string, value: number };
@@ -325,6 +336,10 @@ export const fetchParallelPage = (
 
 export const fetchPage = (bookId: string, pageId: number): Promise<BookPage> =>
   getJson(`/books/${encodeURIComponent(bookId)}/pages/${pageId}`);
+
+// A book's pages `from` to `to` (a reading section's): those there, in page order
+export const fetchPages = (bookId: string, from: number, to: number): Promise<BookPage[]> =>
+  getJson(`/books/${encodeURIComponent(bookId)}/pages?from=${from}&to=${to}`);
 
 // A page's Latin words, read by the Latin dictionaries (see core/latin_words.ts): the page's
 // own text's, or a Latin parallel text's on it. Asked for beside the page, not after it.

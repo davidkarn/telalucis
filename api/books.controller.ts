@@ -7,6 +7,10 @@ import { PublicCacheInterceptor } from './public_cache.interceptor.ts';
 
 // Every answer here is the same for every reader, so shared caches may keep them (see
 // PublicCacheInterceptor)
+// The most pages asked for at once (GET /books/{bookId}/pages): a reading section's (see
+// core/reading_sections.ts) are a dozen or so
+const MAX_PAGES_AT_ONCE = 60;
+
 @Controller('books')
 @UseInterceptors(PublicCacheInterceptor)
 export class BooksController {
@@ -160,6 +164,14 @@ export class BooksController {
     else {
       return page;
     }
+  }
+
+  // A stretch of a book's pages (a reading section's), from `from` to `to`: those there, in order
+  @Get(':bookId/pages')
+  getPages(@Param('bookId') bookId: string, @Query('from') from?: unknown, @Query('to') to?: unknown) {
+    const first = int_param('from', from, 1, 1, 1000000);
+    const last  = int_param('to', to, first, first, first + MAX_PAGES_AT_ONCE - 1);
+    return this.books.getPages(bookId, first, last);
   }
 
   @Get(':bookId/pages/:pageId')

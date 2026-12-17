@@ -1,5 +1,5 @@
-// Each book's layout, its volumes and table of contents (book_layouts; see
-// core/book_layout.ts), stored. Every action changing a book's pages, its
+// Each book's layout, its volumes, table of contents and reading sections
+// (book_layouts; see core/book_layout.ts), stored. Every action changing a book's pages, its
 // book_pages_to_citations rows or its part names calls refreshLayout in its
 // transaction; a book without one (never opened since the table was made, or
 // changed outside those actions) gets it worked out when it's read
@@ -8,6 +8,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import { LAYOUT_VERSION, bookLayoutOf, type BookLayout } from '../core/book_layout.ts';
+import type { SectionHeading } from '../core/reading_sections.ts';
 import { findCitedPages } from './book_pages_to_citations.ts';
 import { BookPartNameQueries } from './book_part_names.ts';
 
@@ -15,26 +16,78 @@ import { BookPartNameQueries } from './book_part_names.ts';
 // LAYOUT_VERSION
 const findLayout = async(db: Kysely<Database>, bookId: string): Promise<BookLayout | undefined> => {
   const row = await db.selectFrom('book_layouts')
-    .select(['book_layouts.volumes', 'book_layouts.contents'])
+    .select(['book_layouts.volumes', 'book_layouts.contents', 'book_layouts.sections'])
     .where('book_layouts.book_id', '=', bookId)
     .where('book_layouts.version', '=', LAYOUT_VERSION)
     .executeTakeFirst();
 
-  return row === undefined ? undefined : { volumes: row.volumes, contents: row.contents };
+  return row === undefined ? undefined : { volumes: row.volumes, contents: row.contents, sections: row.sections };
+};
+
+// The length of each page's text (its blocks' HTML, its running heads and
+// footers aside), by page number
+const findTextLengths = async(db: Kysely<Database>, bookId: string): Promise<Map<number, number>> => {
+  const rows = await db.selectFrom('page_blocks')
+    .select(['page_blocks.page_number', sql<number>`sum(length(page_blocks.html))::integer`.as('length')])
+    .where('page_blocks.book_id', '=', bookId)
+    .where('page_blocks.label', 'not in', ['PageHeader', 'PageFooter'])
+    .groupBy('page_blocks.page_number')
+    .execute();
+
+  return new Map(rows.map((r) => [r.page_number, r.length]));
+};
+
+// The book's headings (SectionHeader blocks) in reading order, each with
+// whether anything comes before it on its page, and whether a heading does
+// (running heads, footers and footnotes aside)
+const findHeadings = async(db: Kysely<Database>, bookId: string): Promise<SectionHeading[]> => {
+  const rows = await db
+    .with('body', (qb) => qb.selectFrom('page_blocks')
+      .select([
+        'page_blocks.page_number', 'page_blocks.position', 'page_blocks.label', 'page_blocks.html',
+        sql<string | null>`lag(page_blocks.label) over (
+          partition by page_blocks.page_number order by page_blocks.position)`.as('before'),
+      ])
+      .where('page_blocks.book_id', '=', bookId)
+      .where('page_blocks.label', 'not in', ['PageHeader', 'PageFooter', 'Footnote']))
+    .selectFrom('body')
+    .select(['body.page_number', 'body.html', 'body.before'])
+    .where('body.label', '=', 'SectionHeader')
+    .orderBy('body.page_number')
+    .orderBy('body.position')
+    .execute();
+
+  return rows.map((r) => ({
+    pageNumber:   r.page_number,
+    html:         r.html,
+    first:        r.before === null,
+    afterHeading: r.before === 'SectionHeader',
+  }));
 };
 
 // A book's layout worked out from its rows
 const layoutFromRows = async(db: Kysely<Database>, bookId: string): Promise<BookLayout> => {
-  const pages = await db.selectFrom('pages')
-    .select(['pages.page_number', 'pages.printed_page_number'])
-    .where('pages.book_id', '=', bookId)
-    .orderBy('pages.page_number')
-    .execute();
+  const [pages, lengths, cited, partNames, headings] = await Promise.all([
+    db.selectFrom('pages')
+      .select(['pages.page_number', 'pages.printed_page_number'])
+      .where('pages.book_id', '=', bookId)
+      .orderBy('pages.page_number')
+      .execute(),
+    findTextLengths(db, bookId),
+    findCitedPages(db, bookId),
+    BookPartNameQueries.findPartNames(db, bookId),
+    findHeadings(db, bookId),
+  ]);
 
   return bookLayoutOf(
-    pages.map((p) => ({ pageNumber: p.page_number, printedPageNumber: p.printed_page_number })),
-    await findCitedPages(db, bookId),
-    await BookPartNameQueries.findPartNames(db, bookId),
+    pages.map((p) => ({
+      pageNumber:        p.page_number,
+      printedPageNumber: p.printed_page_number,
+      textLength:        lengths.get(p.page_number) ?? 0,
+    })),
+    cited,
+    partNames,
+    headings,
   );
 };
 
@@ -42,12 +95,13 @@ const layoutFromRows = async(db: Kysely<Database>, bookId: string): Promise<Book
 // layout references it: deleted while its layout was worked out, say)
 const insertLayout = (db: Kysely<Database>, bookId: string, layout: BookLayout) => (
   db.insertInto('book_layouts')
-    .columns(['book_id', 'volumes', 'contents', 'version'])
+    .columns(['book_id', 'volumes', 'contents', 'sections', 'version'])
     .expression(db.selectFrom('books')
       .select([
         'books.id',
         sql<string>`${ JSON.stringify(layout.volumes) }::json`.as('volumes'),
         sql<string>`${ JSON.stringify(layout.contents) }::json`.as('contents'),
+        sql<string>`${ JSON.stringify(layout.sections) }::json`.as('sections'),
         sql<number>`${ LAYOUT_VERSION }::integer`.as('version'),
       ])
       .where('books.id', '=', bookId))
@@ -57,6 +111,7 @@ const insertLayout = (db: Kysely<Database>, bookId: string, layout: BookLayout) 
 const newerLayout = {
   volumes:    sql<string>`excluded.volumes`,
   contents:   sql<string>`excluded.contents`,
+  sections:   sql<string>`excluded.sections`,
   version:    sql<number>`excluded.version`,
   created_at: sql<Date>`now()`,
 };
