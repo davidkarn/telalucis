@@ -24,6 +24,7 @@ import { LatinWords } from './latin_words'
 import { NoteSelection } from './note_selection'
 import { PageHtml } from './page_html'
 import { noteAt, PageNotes, showNoteCard, useNoteRanges } from './page_notes'
+import { useFootnoteLinks } from './footnote_links'
 import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
 import { workPath } from '../core/works'
 
@@ -239,10 +240,15 @@ export const BookPageView = ({
   const [chosenNote, chooseNote]  = useState<{pageId: number, noteId: string} | null>(null);
   const activeNote                = pointedNote ?? (chosenNote?.pageId === pageId ? chosenNote.noteId : null);
   const noteRanges                = useNoteRanges(pageText, pageNotes, activeNote);
+  // a footnote's marker going to the footnote, and its number back (see footnote_links.ts)
+  const goToFootnote              = useFootnoteLinks(pageText, page);
   // a click on a quote marked (not one ending a selection) chooses its note
   const clickPageText             = (e: React.MouseEvent) => {
     const id = window.getSelection()?.isCollapsed === false ? null : noteAt(noteRanges, e.clientX, e.clientY);
-    if (id !== null) {
+    if (goToFootnote(e)) {
+      return;
+    }
+    else if (id !== null) {
       chooseNote({pageId, noteId: id});
       showNoteCard(id);
     }
@@ -334,7 +340,7 @@ export const BookPageView = ({
             ),
             // text selected on the page can be kept as a note (see note_selection.ts); the
             // reader's notes' quotes are marked in it
-            __('div', {className: 'page-text', ref: pageText, onClick: clickPageText},
+            __('div', {className: 'page-text', ref: pageText, onClick: clickPageText, onKeyDown: goToFootnote},
             __(NoteSelection, {
               bookId: book.id, pageNumber: page.pageNumber, bookTitle: book.title, printedPageNumber: page.printedPageNumber,
             },
