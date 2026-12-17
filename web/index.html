@@ -2,13 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- Google tag (Google Analytics, via Tag Manager) -->
+    <!-- Google tag (Google Analytics, via Tag Manager); its setup is in a file, not inline, for
+         the Content-Security-Policy (docker/nginx.conf) -->
+    <script src="/gtag-init.js"></script>
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-NT32JC9Q"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/logo-small.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
