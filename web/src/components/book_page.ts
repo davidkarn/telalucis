@@ -23,6 +23,7 @@ import { LatinWords } from './latin_words'
 import { NoteSelection } from './note_selection'
 import { PageHtml } from './page_html'
 import { noteAt, PageNotes, showNoteCard, useNoteRanges } from './page_notes'
+import { useFootnoteLinks } from './footnote_links'
 import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
 import { workPath } from '../core/works'
 import {
@@ -548,10 +549,15 @@ function PageBody({
   const pageText   = useRef<HTMLDivElement>(null);
   const noteRanges = useNoteRanges(pageText, notes, activeNote);
   useEffect(() => onRanges(noteRanges), [noteRanges, onRanges]);
+  // a footnote's marker going to the footnote, and its number back (see footnote_links.ts)
+  const goToFootnote = useFootnoteLinks(pageText, page);
   // a click on a quote marked (not one ending a selection) chooses its note
   const clickPageText = (e: React.MouseEvent) => {
     const id = window.getSelection()?.isCollapsed === false ? null : noteAt(noteRanges, e.clientX, e.clientY);
-    if (id !== null) {
+    if (goToFootnote(e)) {
+      return;
+    }
+    else if (id !== null) {
       onChooseNote(id);
     }
   };
@@ -560,7 +566,7 @@ function PageBody({
   const bodyBlocks = page.blocks.filter((block) => !hidden.includes(block.label));
 
   return (
-    __('div', {className: 'page-text', ref: pageText, onClick: clickPageText},
+    __('div', {className: 'page-text', ref: pageText, onClick: clickPageText, onKeyDown: goToFootnote},
       __(NoteSelection, {
         bookId: book.id, pageNumber: page.pageNumber, bookTitle: book.title, printedPageNumber: page.printedPageNumber,
       },

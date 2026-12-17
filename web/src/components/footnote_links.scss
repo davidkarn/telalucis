@@ -1,0 +1,36 @@
+// A footnote's marker in the text, and the footnote's own number, each going to the other (see
+// footnote_links.ts): in the links' colour, the one gone to marked for a moment
+.footnote-ref,
+.footnote-back {
+    color: var(--deep-blue);
+    cursor: pointer;
+    border-radius: 2px;
+
+    &:hover,
+    &:focus-visible {
+        text-decoration: underline;
+    }
+}
+
+.footnote-ref {
+    padding: 0 0.1em;
+}
+
+// the sticky page header doesn't cover the one gone to
+.footnote-note,
+.footnote-ref {
+    scroll-margin: 4rem 0;
+}
+
+.footnote-flash {
+    animation: footnote-flash 1.6s ease-out;
+}
+
+@keyframes footnote-flash {
+    0%, 35% {
+        background-color: var(--light-accent);
+    }
+    100% {
+        background-color: transparent;
+    }
+}
