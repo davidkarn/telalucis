@@ -21,6 +21,9 @@ export const JOURNALS: { folder: string, name: string }[] = [
   { folder: 'franciscan_studies', name: 'Franciscan Studies' },
   { folder: 'theological_studies', name: 'Theological Studies' },
   { folder: 'irish_theological_quarterly', name: 'The Irish Theological Quarterly' },
+  { folder: 'catholic_historical_review', name: 'The Catholic Historical Review' },
+  { folder: 'catholic-quarterly-review', name: 'The American Catholic Quarterly Review' },
+  { folder: 'english-historical-review', name: 'The English Historical Review' },
   // named "The Ecclesiastical Review" for part of its run
   { folder: 'american_ecclesiastical_review', name: 'The American Ecclesiastical Review' },
 ];

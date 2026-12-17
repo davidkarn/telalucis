@@ -1,6 +1,7 @@
 // Import the journal issues downloaded from archive.org and OCR'd with surya
 // (../thomist, ../the_new_scholasticism, ../the_modern_schoolman, ../american_ecclesiastical_review,
-// ../franciscan_studies, ../theological_studies, ../irish_theological_quarterly;
+// ../franciscan_studies, ../theological_studies, ../irish_theological_quarterly,
+// ../catholic_historical_review, ../catholic-quarterly-review, ../english-historical-review;
 // see core/journal_issues.ts): each article a book of
 // its own, by its author and with its title, its pages numbered as the
 // journal prints them, and each department (book reviews, notices) a book by
@@ -43,6 +44,7 @@ import { executeActions } from '../../actions/app_actions.ts';
 import { DB } from '../../api/database.module.ts';
 import type { Database } from '../../api/database.ts';
 import { build_pages } from '../../core/book_pages.ts';
+import { correctedFootnoteNumbers } from '../../core/footnote_numbers.ts';
 import { matchCitedBooks } from '../../core/cited_books.ts';
 import {
   ARTICLES_FORMAT, ARTICLES_PROMPT, articleBookId, articlePages, checkedArticles, isArticleOf, issueOutline,
@@ -292,7 +294,10 @@ export class ImportJournalIssuesCommand extends CommandRunner {
     journal: string, name: string, resultsFile: string, fromName: Period | null,
   ): Promise<IssueToImport | null> {
     const surya: SuryaBook = JSON.parse(await fs.readFile(resultsFile, 'utf8'));
-    const [, suryaPages]   = Object.entries(surya)[0] ?? [];
+    const [, scanned]      = Object.entries(surya)[0] ?? [];
+    // the footnotes' numbers as printed, not as misread (see core/footnote_numbers.ts)
+    const numbered         = scanned && correctedFootnoteNumbers(scanned);
+    const suryaPages       = numbered?.pages;
     const meta             = await this.metadataOf(name);
     const period           = fromName ?? periodOf(meta?.title ?? '') ?? periodOf(meta?.date ?? '');
 
@@ -309,7 +314,8 @@ export class ImportJournalIssuesCommand extends CommandRunner {
       const articles = await this.articlesOf(name, pages);
 
       console.log(`${ name }: "${ issueTitle(journal, issueName(name), meta?.title ?? null) }", `
-        + `${ period.start } to ${ period.end }, ${ pages.length } pages, ${ articles.length } articles`);
+        + `${ period.start } to ${ period.end }, ${ pages.length } pages, ${ articles.length } articles`
+        + (numbered!.corrected > 0 ? `, ${ numbered!.corrected } footnote numbers put right` : ''));
 
       if (articles.length === 0) {
         console.log(`  no articles found; not imported (see ${ path.join(ARTICLES_CACHE, `${ name }.json`) })`);
