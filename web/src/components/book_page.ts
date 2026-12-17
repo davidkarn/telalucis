@@ -23,7 +23,10 @@ import { LatinWords } from './latin_words'
 import { NoteSelection } from './note_selection'
 import { PageHtml } from './page_html'
 import { noteAt, PageNotes, showNoteCard, useNoteRanges } from './page_notes'
-import { useFootnoteLinks } from './footnote_links'
+import {
+  goToFootnote, isJumpingToFootnote, linkFootnotes, useFootnoteLinks, useFootnotePreview,
+} from './footnote_links'
+import { footnotesByPage } from '../core/footnote_links'
 import { issueTitle, journalIssuePath, journalPath } from '../core/journals'
 import { workPath } from '../core/works'
 import {
@@ -323,15 +326,20 @@ export const BookPageView = ({
   const [pointedNote, pointNote]  = useState<string | null>(null);
   const [chosenNote, chooseNote]  = useState<string | null>(null);
   const activeNote                = pointedNote ?? chosenNote;
-  // each page's notes' quotes found on it, by its pageId
-  const [ranges, setRanges]       = useState<Map<number, Map<string, Range>>>(() => new Map());
-  const rangesOfPage              = useCallback((id: number, found: Map<string, Range>) => (
-    setRanges((before) => (before.get(id) === found ? before : new Map(before).set(id, found)))
+  // the notes' quotes found on each page, by where: its text ("<pageId>"), or its footnotes
+  // shown after its section's ("<pageId>:footnotes", see SectionFootnotes)
+  const [ranges, setRanges]       = useState<Map<string, Map<string, Range>>>(() => new Map());
+  const rangesOfPage              = useCallback((where: string, found: Map<string, Range>) => (
+    setRanges((before) => (before.get(where) === found ? before : new Map(before).set(where, found)))
   ), []);
   const rangesOfThisPage          = useCallback((found: Map<string, Range>) => (
-    page === null ? undefined : rangesOfPage(page.pageNumber, found)
+    page === null ? undefined : rangesOfPage(String(page.pageNumber), found)
   ), [page, rangesOfPage]);
-  const noteRanges                = ranges.get(pageId) ?? NO_RANGES;
+  const noteRanges                = useMemo(() => new Map([
+    ...(ranges.get(String(pageId)) ?? NO_RANGES), ...(ranges.get(`${pageId}:footnotes`) ?? NO_RANGES),
+  ]), [ranges, pageId]);
+  // a footnote shown beside its marker while the mouse is on it
+  const footnotePreview           = useFootnotePreview();
   const choosePageNote            = useCallback((noteId: string) => {
     chooseNote(noteId);
     showNoteCard(noteId);
@@ -358,9 +366,13 @@ export const BookPageView = ({
     ));
 
   return (
-    __('div', {className: 'page-with-citations ' + (
-      navigationOpen ? ' with-navigation' : ' without-navigation'
-    )},
+    __('div', {
+      className:     'page-with-citations ' + (navigationOpen ? ' with-navigation' : ' without-navigation'),
+      onPointerOver: footnotePreview.onPointerOver,
+      onPointerOut:  footnotePreview.onPointerOut,
+      onClick:       footnotePreview.hide,
+    },
+      footnotePreview.element,
       navigationOpen && __(BookNavigation, {book, hrefForPage, pageId, sections}),
       __('div', {className: 'full-page-layout' + (
         loading && !bySection ? ' loading' : ''
@@ -510,14 +522,15 @@ const pageLabelOf = (book: Book, pageId: number): string => printedPageLabel(
   book.pageOrder.find((p) => p.pageId === pageId && !p.isVolume)?.printedPageNumber ?? '', pageId,
 );
 
-// A page's text: its blocks (its running heads aside, and its footers too, read by section),
+// A page's text: its blocks (its running heads aside, and read by section its footers too, and
+// its footnotes, shown after the section's text: see SectionFootnotes),
 // or a parallel text's beside them or in their place. Text selected on it can be kept as a note
 // (see note_selection.ts); the reader's notes' quotes are marked in it, found reported by
 // onRanges, and a click on one chooses its note (onChooseNote). bible: what a Bible's page shows
 // beside its verses (see BiblePage).
 function PageBody({
   book, page, parallelShown, hrefForCitedBook, notes, activeNote, onChooseNote, onRanges,
-  withoutFooters = false, bible,
+  bySection = false, bible,
 }: {
   book: Book,
   page: BookPage,
@@ -527,7 +540,7 @@ function PageBody({
   activeNote: string | null,
   onChooseNote: (noteId: string) => void,
   onRanges: (ranges: Map<string, Range>) => void,
-  withoutFooters?: boolean,
+  bySection?: boolean,
   bible?: {
     foreignCitations: Citation[],
     citingBooks: Map<string, CitingBook>,
@@ -551,6 +564,7 @@ function PageBody({
   useEffect(() => onRanges(noteRanges), [noteRanges, onRanges]);
   // a footnote's marker going to the footnote, and its number back (see footnote_links.ts)
   const goToFootnote = useFootnoteLinks(pageText, page);
+  // read by section, its markers are linked with its footnotes after the section (SectionText)
   // a click on a quote marked (not one ending a selection) chooses its note
   const clickPageText = (e: React.MouseEvent) => {
     const id = window.getSelection()?.isCollapsed === false ? null : noteAt(noteRanges, e.clientX, e.clientY);
@@ -562,7 +576,7 @@ function PageBody({
     }
   };
 
-  const hidden     = withoutFooters ? ['PageHeader', 'PageFooter'] : ['PageHeader'];
+  const hidden     = bySection ? ['PageHeader', 'PageFooter', 'Footnote'] : ['PageHeader'];
   const bodyBlocks = page.blocks.filter((block) => !hidden.includes(block.label));
 
   return (
@@ -588,7 +602,9 @@ function PageBody({
                 text:        parallelShown!.text,
                 alone:       parallelShown!.show === 'parallel',
                 renderBlock: (block: PageBlock, key: number) => (
-                  __(Block, {key, block, hrefForCitedBook, latin: latinPage})
+                  hidden.includes(block.label) && block.label !== 'PageHeader'
+                    ? null
+                    : __(Block, {key, block, hrefForCitedBook, latin: latinPage})
                 ),
               })
             )
@@ -610,9 +626,11 @@ function PageBody({
 const IN_VIEW_MARGIN = '-20% 0px -60% 0px';
 
 // A reading section's pages one after another, each marked with its number where it starts, their
-// running heads and footers left out. The page in view is reported as the reader scrolls
-// (onPageInView); pageToShow, a page of the section asked for, is scrolled to once the pages are
-// there (the first, to the section's top, when it's above the window).
+// running heads and footers left out, and then their footnotes, by page (SectionFootnotes), each
+// page's markers linked with its footnotes there (see footnote_links.ts). The page in view is
+// reported as the reader scrolls (onPageInView); pageToShow, a page of the section asked for, is
+// scrolled to once the pages are there (the first, to the section's top, when it's above the
+// window).
 function SectionText({
   book, section, pageToShow, parallelShown, hrefForCitedBook, signedIn, activeNote, onChooseNote,
   onRanges, onPageInView,
@@ -625,12 +643,28 @@ function SectionText({
   signedIn: boolean,
   activeNote: string | null,
   onChooseNote: (noteId: string) => void,
-  onRanges: (pageId: number, ranges: Map<string, Range>) => void,
+  onRanges: (where: string, ranges: Map<string, Range>) => void,
   onPageInView: (pageId: number) => void,
 }) {
   const result    = useQuery(sectionPagesQuery(book.id, section.firstPageId, section.lastPageId));
   const pages     = result.data ?? null;
+  const footnotes = useMemo(() => footnotesByPage(pages ?? []), [pages]);
   const container = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = container.current;
+    if (el === null || pages === null) {
+      return;
+    }
+    else {
+      const unlink = pages.flatMap((p) => {
+        const text  = el.querySelector(`.section-page[data-page-id="${p.pageNumber}"]`);
+        const notes = el.querySelector(`.section-footnotes-page[data-footnotes-of="${p.pageNumber}"]`);
+        return text === null || notes === null ? [] : [linkFootnotes(text, notes)];
+      });
+      return () => unlink.forEach((u) => u());
+    }
+  }, [pages]);
   const inView    = useRef(onPageInView);
   inView.current  = onPageInView;
 
@@ -656,23 +690,29 @@ function SectionText({
     }
     else {
       const visible  = new Set<number>();
+      // reading the footnotes after the text, or going to one or back, the page stays the one
+      // read last (or whose marker was clicked)
+      let inNotes    = false;
       const observer = new IntersectionObserver((entries) => {
         for (const entry of entries) {
-          const id = Number((entry.target as HTMLElement).dataset.pageId);
-          if (entry.isIntersecting) {
-            visible.add(id);
+          const target = entry.target as HTMLElement;
+          if (target.classList.contains('section-footnotes')) {
+            inNotes = entry.isIntersecting;
+          }
+          else if (entry.isIntersecting) {
+            visible.add(Number(target.dataset.pageId));
           }
           else {
-            visible.delete(id);
+            visible.delete(Number(target.dataset.pageId));
           }
         }
         const first = pages.find((p) => visible.has(p.pageNumber));
-        if (first !== undefined) {
+        if (first !== undefined && !inNotes && !isJumpingToFootnote()) {
           inView.current(first.pageNumber);
         }
       }, {rootMargin: IN_VIEW_MARGIN});
 
-      el.querySelectorAll('[data-page-id]').forEach((page) => observer.observe(page));
+      el.querySelectorAll('[data-page-id], .section-footnotes').forEach((page) => observer.observe(page));
       return () => observer.disconnect();
     }
   }, [pages]);
@@ -687,9 +727,72 @@ function SectionText({
             key: page.pageNumber, book, page, parallelShown, hrefForCitedBook, signedIn, activeNote,
             onChooseNote, onRanges,
           })
-        ))
+        )),
+        footnotes.length > 0 && __('section', {className: 'section-footnotes', 'aria-label': 'Notes'},
+          __('h2', {}, 'Notes'),
+          footnotes.map(({page, blocks}) => (
+            __(SectionFootnotes, {
+              key: page.pageNumber, book, page, blocks, hrefForCitedBook, signedIn, activeNote,
+              onChooseNote, onRanges,
+            })
+          ))
+        )
       )
     ));
+}
+
+// A page's footnotes, shown after its section's text under its number: as they'd be under the
+// page, its words looked up when it's Latin, its notes' quotes marked in it and text selected in
+// it kept as a note of the page (see PageBody)
+function SectionFootnotes({
+  book, page, blocks, hrefForCitedBook, signedIn, activeNote, onChooseNote, onRanges,
+}: {
+  book: Book,
+  page: BookPage,
+  blocks: PageBlock[],
+  hrefForCitedBook: (bookId: string, pageId: number | null) => string,
+  signedIn: boolean,
+  activeNote: string | null,
+  onChooseNote: (noteId: string) => void,
+  onRanges: (where: string, ranges: Map<string, Range>) => void,
+}) {
+  const latin      = book.language === 'la' && !book.isBible;
+  const words      = useQuery({...pageWordsQuery(book.id, page.pageNumber), enabled: latin});
+  const notes      = useQuery({...pageNotesQuery(book.id, page.pageNumber), enabled: signedIn}).data?.items ?? NO_NOTES;
+  const element    = useRef<HTMLDivElement>(null);
+  const noteRanges = useNoteRanges(element, notes, activeNote);
+  useEffect(() => onRanges(`${page.pageNumber}:footnotes`, noteRanges), [noteRanges, onRanges, page.pageNumber]);
+  const click      = (e: React.MouseEvent) => {
+    const id = window.getSelection()?.isCollapsed === false ? null : noteAt(noteRanges, e.clientX, e.clientY);
+    if (goToFootnote(e)) {
+      return;
+    }
+    else if (id !== null) {
+      onChooseNote(id);
+    }
+  };
+
+  return (
+    __('div', {
+      className:          'section-footnotes-page',
+      'data-footnotes-of': page.pageNumber,
+      ref:                element,
+      onClick:            click,
+      onKeyDown:          goToFootnote,
+    },
+      __('div', {className: 'section-page-number'}, printedPageLabel(page.printedPageNumber, page.pageNumber)),
+      __(NoteSelection, {
+        bookId: book.id, pageNumber: page.pageNumber, bookTitle: book.title, printedPageNumber: page.printedPageNumber,
+      },
+        __(LatinWords, {sources: {page: latin ? words : null, parallel: null}},
+          // styled as they are under the page (book_view.scss)
+          __('div', {className: 'page'},
+            blocks.map((block, i) => __(Block, {key: i, block, hrefForCitedBook, latin}))
+          )
+        )
+      )
+    )
+  );
 }
 
 // A page of a section: its number, then its text (see PageBody), its notes asked for by itself
@@ -703,17 +806,17 @@ function SectionPage({
   signedIn: boolean,
   activeNote: string | null,
   onChooseNote: (noteId: string) => void,
-  onRanges: (pageId: number, ranges: Map<string, Range>) => void,
+  onRanges: (where: string, ranges: Map<string, Range>) => void,
 }) {
   const notes      = useQuery({...pageNotesQuery(book.id, page.pageNumber), enabled: signedIn}).data?.items ?? NO_NOTES;
-  const pageRanges = useCallback((found: Map<string, Range>) => onRanges(page.pageNumber, found), [onRanges, page.pageNumber]);
+  const pageRanges = useCallback((found: Map<string, Range>) => onRanges(String(page.pageNumber), found), [onRanges, page.pageNumber]);
 
   return (
     __('div', {className: 'section-page', 'data-page-id': page.pageNumber},
       __('div', {className: 'section-page-number'}, printedPageLabel(page.printedPageNumber, page.pageNumber)),
       __(PageBody, {
         book, page, parallelShown, hrefForCitedBook, notes, activeNote, onChooseNote,
-        onRanges: pageRanges, withoutFooters: true,
+        onRanges: pageRanges, bySection: true,
       })
     )
   );

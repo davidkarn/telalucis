@@ -43,3 +43,49 @@ export const footnotePairs = (markers: string[], footnotes: (string | null)[]): 
     }
   });
 };
+
+// Whether a footnote paragraph's HTML starts a footnote (with its number: "<p><sup>12</sup>",
+// "<p>12 Ibid."), rather than carrying on one from the page before
+export const startsFootnote = (html: string): boolean => {
+  const sup = /^\s*<p[^>]*>\s*<sup[^>]*>([^<]*)<\/sup>/i.exec(html);
+  return (sup !== null && isMarker(sup[1]!)) || leadingMarker(html.replace(/<[^>]*>/g, '')) !== null;
+};
+
+const paragraphsOf = (html: string) => html.split(/(?=<p[\s>])/i).filter((p) => p.replace(/<[^>]*>/g, '').trim().length > 0);
+
+type NoteBlock = { label: string, html: string, citations: unknown[] };
+
+// A section's footnotes, by the page they're printed on (pages in order, those with none left
+// out), to be shown after its text: each page's Footnote blocks, but the paragraphs a page's
+// footnotes start with that carry on the last footnote of the page before, which go with it
+// (as a block of their own, its citations left with the rest of theirs)
+export const footnotesByPage = <B extends NoteBlock, P extends { pageNumber: number, blocks: B[] }>(
+  pages: P[],
+): { page: P, blocks: B[] }[] => (
+  pages.reduce<{ page: P, blocks: B[] }[]>((groups, page) => {
+    const [first, ...others] = page.blocks.filter((b) => b.label === 'Footnote');
+    const before             = groups.at(-1);
+    const paragraphs         = first === undefined ? [] : paragraphsOf(first.html);
+    const carried            = paragraphs.findIndex(startsFootnote);
+    const carriedOn          = carried < 0 ? paragraphs : paragraphs.slice(0, carried);
+    const continues          = first !== undefined && before !== undefined && carriedOn.length > 0
+      && before.page.pageNumber === page.pageNumber - 1;
+
+    if (first === undefined) {
+      return groups;
+    }
+    else if (!continues) {
+      return [...groups, { page, blocks: [first, ...others] }];
+    }
+    else {
+      const rest      = paragraphs.slice(carriedOn.length);
+      const continued = { ...first, html: carriedOn.join(''), citations: rest.length > 0 ? [] : first.citations };
+      const own       = rest.length > 0 ? [{ ...first, html: rest.join('') }, ...others] : others;
+      return [
+        ...groups.slice(0, -1),
+        { ...before!, blocks: [...before!.blocks, continued] },
+        ...(own.length > 0 ? [{ page, blocks: own }] : []),
+      ];
+    }
+  }, [])
+);

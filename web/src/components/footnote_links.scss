@@ -34,3 +34,30 @@
         background-color: transparent;
     }
 }
+
+// a footnote shown beside its marker (useFootnotePreview in footnote_links.ts): in the window,
+// over the page, not in the pointer's way
+.footnote-preview {
+    position: fixed;
+    z-index: 100;
+    pointer-events: none;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--text, #222423);
+    background: white;
+    border: 1px solid var(--light-accent);
+    border-radius: 6px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+
+    &.above {
+        transform: translateY(-100%);
+    }
+
+    // its number, shown as it is in the footnote but not as a link
+    .footnote-back {
+        color: inherit;
+        text-decoration: none;
+        margin-right: 0.25rem;
+    }
+}

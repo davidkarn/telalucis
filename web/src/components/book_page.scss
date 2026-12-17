@@ -627,6 +627,26 @@
         color: #222423cc;
         opacity: 0.75;
     }
+
+    // the section's footnotes, after its text, under each page's number
+    .section-footnotes {
+        margin-top: 2.5rem;
+        padding-top: 1rem;
+        border-top: 2px solid var(--light-accent);
+
+        h2 {
+            margin: 0 0 0.5rem;
+            font-size: 1rem;
+        }
+
+        .section-footnotes-page + .section-footnotes-page {
+            margin-top: 0.75rem;
+        }
+
+        .section-page-number {
+            padding-bottom: 0.25rem;
+        }
+    }
 }
 
 // read by section, the citations of the page in view stay in view as the section scrolls
