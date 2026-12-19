@@ -27,6 +27,15 @@ describe('periodOf', () => {
     expect(periodOf('Vol 13')).toBeNull();
     expect(periodOf('1902-08-01')).toEqual({ start: '1902-08-01', end: '1902-08-31', precision: 'month' });
   });
+
+  it('reads quarters and seasons, a winter running from its December into the next year', () => {
+    expect(periodOf('first-quarter 1950')).toEqual({ start: '1950-01-01', end: '1950-03-31', precision: 'range' });
+    expect(periodOf('last-quarter 1948')).toEqual({ start: '1948-10-01', end: '1948-12-31', precision: 'range' });
+    expect(periodOf('spring 1947')).toEqual({ start: '1947-03-01', end: '1947-05-31', precision: 'range' });
+    expect(periodOf('autumn 1958')).toEqual({ start: '1958-09-01', end: '1958-11-30', precision: 'range' });
+    expect(periodOf('winter 1959 1960')).toEqual({ start: '1959-12-01', end: '1960-02-29', precision: 'range' });
+    expect(periodOf('winter 1949')).toEqual({ start: '1949-12-01', end: '1950-02-28', precision: 'range' });
+  });
 });
 
 describe('issuePeriods', () => {

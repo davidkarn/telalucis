@@ -24,6 +24,7 @@ export const JOURNALS: { folder: string, name: string }[] = [
   { folder: 'catholic_historical_review', name: 'The Catholic Historical Review' },
   { folder: 'catholic-quarterly-review', name: 'The American Catholic Quarterly Review' },
   { folder: 'english-historical-review', name: 'The English Historical Review' },
+  { folder: 'dublin-review', name: 'The Dublin Review' },
   // named "The Ecclesiastical Review" for part of its run
   { folder: 'american_ecclesiastical_review', name: 'The American Ecclesiastical Review' },
 ];
@@ -60,6 +61,12 @@ const MONTHS = [
 ];
 const MONTH  = `(${ MONTHS.join('|') }|${ MONTHS.map((m) => m.slice(0, 3)).join('|') })\\.?`;
 
+// A quarter's number, and a season's first month (winter's December, its end in the next year)
+const QUARTERS: Record<string, number> = {
+  first: 1, '1st': 1, second: 2, '2nd': 2, third: 3, '3rd': 3, fourth: 4, '4th': 4, last: 4,
+};
+const SEASONS: Record<string, number> = { spring: 3, summer: 6, autumn: 9, fall: 9, winter: 12 };
+
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${ d.getUTCFullYear() }-${ pad(d.getUTCMonth() + 1) }-${ pad(d.getUTCDate()) }`;
 // the first and last days of a month (month from 1)
@@ -68,13 +75,19 @@ const lastDay  = (year: number, month: number) => ymd(new Date(Date.UTC(year, mo
 const monthOf  = (name: string) => MONTHS.findIndex((m) => m.startsWith(name.toLowerCase().slice(0, 3))) + 1;
 
 // The period a date as written covers: "1951-07" or "1951-07-01" (a month), "July 1951",
-// "February-March 1926", "November 1958-May 1959", "1939-1986", "1953" (a
-// year); null when it has no year
+// "February-March 1926", "November 1958-May 1959", "first-quarter 1950" (its
+// three months), "spring 1947" (spring March to May, summer June to August,
+// autumn September to November, and winter December to February: "winter
+// 1949" and "winter 1959-1960" from the December of the year, a winter issue
+// coming after the autumn's), "1939-1986", "1953" (a year); null when it has
+// no year
 export const periodOf = (text: string): Period | null => {
   const t      = text.toLowerCase();
   const month  = t.match(/\b(\d{4})-(\d{2})(?:-\d{2})?\b/);
   const months = t.match(new RegExp(`\\b${ MONTH }(?:\\s+(\\d{4}))?\\s*[-–]\\s*${ MONTH }\\s+(\\d{4})`));
   const named  = t.match(new RegExp(`\\b${ MONTH }\\s+(\\d{4})`));
+  const quarter = t.match(/\b(first|1st|second|2nd|third|3rd|fourth|4th|last)[\s-]+quarter\s+(\d{4})\b/);
+  const season  = t.match(/\b(spring|summer|autumn|fall|winter)\s+(\d{4})\b/);
   const years  = t.match(/\b(\d{4})\s*[-–]\s*(\d{4})\b/);
   const year   = t.match(/\b(1[89]\d\d|20\d\d)\b/);
 
@@ -93,6 +106,14 @@ export const periodOf = (text: string): Period | null => {
   else if (named) {
     const [y, m] = [Number(named[2]), monthOf(named[1]!)];
     return { start: firstDay(y, m), end: lastDay(y, m), precision: 'month' };
+  }
+  else if (quarter) {
+    const [y, q] = [Number(quarter[2]), QUARTERS[quarter[1]!]!];
+    return { start: firstDay(y, 3 * q - 2), end: lastDay(y, 3 * q), precision: 'range' };
+  }
+  else if (season) {
+    const [y, first] = [Number(season[2]), SEASONS[season[1]!]!];
+    return { start: firstDay(y, first), end: lastDay(y, first + 2), precision: 'range' };
   }
   else if (years && Number(years[2]) >= Number(years[1])) {
     return { start: firstDay(Number(years[1]), 1), end: lastDay(Number(years[2]), 12), precision: 'range' };
