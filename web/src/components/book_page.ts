@@ -168,26 +168,32 @@ const useReadingMode = () => {
   return [mode, choose] as const;
 };
 
-// The choice of reading a page at a time or a section at a time, shown as the choice of
-// languages is (parallel_page.scss)
-function ReadingModeChoice({mode, choose}: {mode: ReadingMode, choose: (mode: ReadingMode) => void}) {
+// The choice of reading a page at a time or a section at a time: the page read and the
+// section it's in, by name ("Page 23", "Chapter 4"), the one read by in bold, the other a
+// button that reads by it
+function ReadingModeChoice({mode, choose, pageName, sectionName}: {
+  mode:        ReadingMode,
+  choose:      (mode: ReadingMode) => void,
+  pageName:    string,
+  sectionName: string,
+}) {
   const choices = [
-    {mode: 'pages' as const, label: 'Pages', title: 'Read a page at a time'},
-    {mode: 'sections' as const, label: 'Sections', title: 'Read a chapter or section at a time'},
+    {mode: 'pages' as const, label: pageName, title: 'Read a page at a time'},
+    {mode: 'sections' as const, label: sectionName, title: 'Read a chapter or section at a time'},
   ];
 
   return (
-    __('div', {className: 'parallel-choice reading-mode-choice', role: 'group', 'aria-label': 'Read by'},
+    __('div', {className: 'reading-mode-choice', role: 'group', 'aria-label': 'Read by'},
       choices.map((c) => (
-        __('button', {
-          key:            c.mode,
-          type:           'button',
-          className:      mode === c.mode ? 'chosen' : '',
-          'aria-pressed': mode === c.mode,
-          title:          c.title,
-          'data-label':   c.label,
-          onClick:        () => choose(c.mode),
-        }, c.label)
+        mode === c.mode
+          ? __('strong', {key: c.mode, 'aria-current': 'true'}, c.label)
+          : __('button', {
+            key:       c.mode,
+            type:      'button',
+            className: 'link-button',
+            title:     c.title,
+            onClick:   () => choose(c.mode),
+          }, c.label)
       ))
     )
   );
@@ -313,6 +319,23 @@ export const BookPageView = ({
     }),
     __(EbookDownloads, {bookId: book.id}),
   );
+  // reading by page or by section: under the links in the side column, else beside the choice
+  // of languages; only when the page and its section both have names, and different ones
+  const pageName          = pageNameOf(book, pageId);
+  const sectionName       = sectionNameOf(sections[sectionIndex]);
+  const readingModeChoice = pageName !== null && sectionName !== null && pageName !== sectionName
+    && __(ReadingModeChoice, {
+    mode:        bySection ? 'sections' : 'pages',
+    // a page read alone, from its top
+    choose:      (mode: ReadingMode) => {
+      chooseMode(mode);
+      if (mode === 'pages') {
+        window.scrollTo({top: 0});
+      }
+    },
+    pageName,
+    sectionName,
+  });
   // a parallel text shown, alone or beside the book's; null when the book's is shown alone
   const parallelShown = parallelView.show === 'own' ? null : parallelView;
 
@@ -437,16 +460,7 @@ export const BookPageView = ({
           __('div', {className: 'book-title-row'},
             __('h1', {className: 'book-title'}, __(Link, {to: workPath(book.id)}, book.title)),
             __('div', {className: 'book-choices'},
-              sections.length > 0 && __(ReadingModeChoice, {
-                mode:   readingMode,
-                // a page read alone, from its top
-                choose: (mode: ReadingMode) => {
-                  chooseMode(mode);
-                  if (mode === 'pages') {
-                    window.scrollTo({top: 0});
-                  }
-                },
-              }),
+              !sideColumn && readingModeChoice,
               book.parallelTexts.length > 0 && !book.isBible && __(ParallelChoice, {
                 book, view: parallelView, choose: chooseParallelView,
               }),
@@ -467,6 +481,7 @@ export const BookPageView = ({
       // its contents kept in view while a long section scrolls past (book_page.scss)
       sideColumn && __('aside', {className: 'cited-by'}, __('div', {className: 'cited-by-content'},
         bookLinks,
+        readingModeChoice,
         pageNotes.length > 0 && __(PageNotes, {
           notes:    pageNotes,
           ranges:   noteRanges,
@@ -520,6 +535,28 @@ const printedPageLabel = (printed: string, pageId: number): string => {
 
 const pageLabelOf = (book: Book, pageId: number): string => printedPageLabel(
   book.pageOrder.find((p) => p.pageId === pageId && !p.isVolume)?.printedPageNumber ?? '', pageId,
+);
+
+// A page by name, to read it by: "Page 12", "Page xii", or what's printed in its place
+// ("Book II, Chapter 15"); null when nothing is printed
+const pageNameOf = (book: Book, pageId: number): string | null => {
+  const printed = book.pageOrder.find((p) => p.pageId === pageId && !p.isVolume)?.printedPageNumber ?? '';
+
+  if (/^([0-9]+|[ivxlcdm]+)$/i.test(printed)) {
+    return 'Page ' + printed;
+  }
+  else if (printed.length > 0) {
+    return printed;
+  }
+  else {
+    return null;
+  }
+};
+
+// A section by name, to read by it ("Chapter 4", "Chapter 3 (2 of 4)"); null for none, or one
+// without a title
+const sectionNameOf = (section: ReadingSection | undefined): string | null => (
+  section === undefined || section.title.length === 0 ? null : sectionLabel(section)
 );
 
 // A page's text: its blocks (its running heads aside, and read by section its footers too, and
