@@ -5,7 +5,8 @@
 import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type { Database } from '../api/database.ts';
 import {
-  BOOK_TABLES, CHECK_TABLE, KEPT_BOOK_COLUMNS, KEPT_VALUE, LINK_TABLES, SHARED_TABLES,
+  BOOK_TABLES, CHECK_TABLE, KEPT_BOOK_COLUMNS, KEPT_VALUE, LINK_TABLES, LINKED_PART, PRESENT_PART,
+  SHARED_TABLES, UNCOMPARED_BOOK_COLUMNS,
   type BookScope, type Fingerprint, type SyncTable,
 } from '../core/book_sync.ts';
 import { BookLayoutActions } from './book_layouts.ts';
@@ -55,7 +56,7 @@ const findFingerprints = async(db: Db, bookIds?: string[]): Promise<Fingerprint[
     : sql`WHERE ${ sql.ref(column) } = ANY(${ bookIds }::text[])`);
   const rows = (await sql<{ book_id: string, part: string, value: string | null }>`
     SELECT id AS book_id, 'book' AS part,
-      md5((to_jsonb(b) - ${ KEPT_BOOK_COLUMNS }::text[])::text) AS value
+      md5((to_jsonb(b) - ${ [...KEPT_BOOK_COLUMNS, ...UNCOMPARED_BOOK_COLUMNS] }::text[])::text) AS value
     FROM books b ${ of('b.id') }
     UNION ALL SELECT book_id, 'pages', count(*) || ':' || sum(hashtext(coalesce(printed_page_number, '')))
     FROM pages ${ of('book_id') } GROUP BY 1
@@ -89,6 +90,21 @@ const findFingerprints = async(db: Db, bookIds?: string[]): Promise<Fingerprint[
   `.execute(db)).rows;
 
   return rows.map((r) => ({ bookId: r.book_id, part: r.part, value: r.value ?? '' }));
+};
+
+// Each book's quick fingerprints (see PRESENT_PART in core/book_sync.ts):
+// one of every book, and one of each book with citations, of their count and
+// latest change (by citations_source_book_updated_idx, not reading them), in
+// microseconds (not as text, which is in the session's time zone)
+const findQuickFingerprints = async(db: Db): Promise<Fingerprint[]> => {
+  const rows = (await sql<{ book_id: string, part: string, value: string }>`
+    SELECT id AS book_id, ${ PRESENT_PART }::text AS part, '' AS value FROM books
+    UNION ALL SELECT source_book_id, ${ LINKED_PART }::text,
+      count(*) || ':' || coalesce((extract(epoch FROM max(updated_at)) * 1e6)::bigint::text, '')
+    FROM citations GROUP BY 1
+  `.execute(db)).rows;
+
+  return rows.map((r) => ({ bookId: r.book_id, part: r.part, value: r.value }));
 };
 
 const scopeOf = (scope: BookScope, bookId: string): RawBuilder<unknown> => ('via' in scope
@@ -259,33 +275,51 @@ const copyBookRow = async(source: Db, trx: Db, columns: Columns, bookId: string)
 // --- syncing ---
 
 // Copy a book whole from source to target, replacing the target's copy, in
-// one transaction: how many rows of each table were copied
-const copyBook = (source: Db, target: Db, columns: Columns, bookId: string): Promise<Map<string, number>> => (
+// one transaction: how many rows of each table were copied, and how long
+// each step took, in milliseconds (each table's, the copy of its row and the
+// deletion of its rows before, and the working out of what's derived)
+const copyBook = (
+  source: Db, target: Db, columns: Columns, bookId: string,
+): Promise<{ copied: Map<string, number>, took: Map<string, number> }> => (
   target.transaction().execute(async(trx) => {
     const copied      = new Map<string, number>();
+    const took        = new Map<string, number>();
+    const timed       = async<T>(step: string, work: () => Promise<T>): Promise<T> => {
+      const started = Date.now();
+      const result  = await work();
+      took.set(step, (took.get(step) ?? 0) + Date.now() - started);
+      return result;
+    };
     const citedBefore = await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId });
 
-    await copyBookRow(source, trx, columns, bookId);
+    await timed('row', () => copyBookRow(source, trx, columns, bookId));
     for (const t of [...BOOK_TABLES].reverse()) {
       const kept = t.kept === undefined ? sql`` : sql`AND NOT ${ sql.ref(t.kept) }`;
-      await sql`DELETE FROM ${ sql.table(t.table) } WHERE ${ scopeOf(t.scope, bookId) } ${ kept }`.execute(trx);
+      await timed('delete', () => sql`DELETE FROM ${ sql.table(t.table) } WHERE ${ scopeOf(t.scope, bookId) } ${ kept }`.execute(trx));
     }
     for (const t of BOOK_TABLES) {
-      for await (const rows of bookRows(source, t, columnsOf(columns, t.table), bookId)) {
-        const n = await insertRows(trx, t.table, columnsOf(columns, t.table), rows, insertConditions(t));
-        copied.set(t.table, (copied.get(t.table) ?? 0) + n);
+      const rows = bookRows(source, t, columnsOf(columns, t.table), bookId);
+      for (;;) {
+        const next = await timed(`${ t.table } (read)`, () => rows.next());
+        if (next.done === true) {
+          break;
+        }
+        else {
+          const n = await timed(t.table, () => insertRows(trx, t.table, columnsOf(columns, t.table), next.value, insertConditions(t)));
+          copied.set(t.table, (copied.get(t.table) ?? 0) + n);
+        }
       }
     }
     // (derived, so worked out here rather than copied: its pages, citations and other ids are
     // new; its layout, like them, isn't one of BOOK_TABLES)
-    await CitationsBookPagesActions.refreshCitedBook(trx, bookId);
-    await CitationsBookPagesActions.refreshCitationsInBook(trx, bookId);
-    await BookLayoutActions.refreshLayout(trx, bookId);
-    await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
+    await timed('cited pages', () => CitationsBookPagesActions.refreshCitedBook(trx, bookId));
+    await timed('citations\' pages', () => CitationsBookPagesActions.refreshCitationsInBook(trx, bookId));
+    await timed('layout', () => BookLayoutActions.refreshLayout(trx, bookId));
+    await timed('caches', async() => PageCitedCountsCacheActions.clearCachedCountsOf(trx, [
       bookId, ...citedBefore,
       ...await PageCitedCountsCacheQueries.findCitedIds(trx, { sourceBookId: bookId }),
-    ]);
-    return copied;
+    ]));
+    return { copied, took };
   })
 );
 
@@ -349,5 +383,5 @@ const resetSequences = async(target: Db, columns: Columns): Promise<void> => {
   }
 };
 
-export const BookSyncQueries = { findLatestMigration, findColumns, findFingerprints };
+export const BookSyncQueries = { findLatestMigration, findColumns, findFingerprints, findQuickFingerprints };
 export const BookSyncActions = { copyBook, copyRow, copyLinks, copyChecks, resetSequences };

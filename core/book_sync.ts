@@ -75,6 +75,11 @@ export const LINK_TABLES = {
 // covers save-cover saved there)
 export const KEPT_BOOK_COLUMNS = ['cover_photo_path'];
 
+// The book row's columns not compared (a book whose row differs in them alone
+// is the same): its times, the target's own when it was made before they
+// were kept (see migrations/0071_add_book_and_citation_times.ts)
+export const UNCOMPARED_BOOK_COLUMNS = ['created_at', 'updated_at'];
+
 // The tables shared by books that a book's rows reference, copied (updated
 // or inserted by id) before it: its collection, journal issue and journal,
 // and its authors (whose other names are replaced)
@@ -85,8 +90,17 @@ export const SHARED_TABLES = ['collections', 'journals', 'journal_issues', 'auth
 // ..., and its citations' links. Parts a book has no rows of are left out.
 export type Fingerprint = { bookId: string, part: string, value: string };
 
-// The parts that change when a book's citations are relinked
-export const LINK_PARTS = new Set(['links', 'groups']);
+// The parts that change when a book's citations are relinked (linked: of
+// the quick fingerprints, below)
+export const LINK_PARTS = new Set(['links', 'groups', 'linked']);
+
+// The parts of a quick fingerprint (sync-books --new, comparing only which
+// books there are and when their citations last changed, not all their
+// rows): `present`, the same for every book (a book in both is the same,
+// unless its citations' `linked` differs: their count and latest
+// updated_at). A book changed otherwise isn't seen (--changed sees it).
+export const PRESENT_PART = 'present';
+export const LINKED_PART  = 'linked';
 
 // The part that is the book's row alone (its title, its year, ...)
 export const ROW_PARTS = new Set(['book']);

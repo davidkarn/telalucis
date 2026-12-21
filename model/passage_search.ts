@@ -44,6 +44,12 @@ const CANDIDATE_JOINS = sql`
 // How many neighbours the vector index looks through: more finds more of the true nearest
 const EF_SEARCH = 200;
 
+// How many candidates the vector index (of the embeddings quantized to a bit a dimension, see
+// migrations/0072_quantize_passage_embedding_index.ts) finds for each passage asked for, to be
+// re-sorted by their embeddings' exact distance: 8 finds 99% of the true nearest ten and 91% of
+// the nearest hundred (output/compare_bits_index.mts)
+const CANDIDATES_EACH = 8;
+
 // A search limited to books (bookIds) with at most this many passages is
 // made of them all, not through the vector index: the index, scanning past
 // passages of other books, would find few of so few, and measuring them all
@@ -57,11 +63,12 @@ const ofBooks = (bookIds: string[] | undefined) => (
 
 // The `limit` passages nearest the embedding in meaning (cosine distance), the nearest first; of
 // the books only, given bookIds. The index is scanned on (pgvector's iterative scan) past passages
-// of withheld books, and of books not given, so they don't leave fewer than `limit`; a search of
-// few books' passages measures them all (EXACT_MAX_PASSAGES).
+// of withheld books, and of books not given, so they don't leave fewer than `limit`, for
+// candidates (CANDIDATES_EACH) re-sorted by their exact distance; a search of few books'
+// passages measures them all (EXACT_MAX_PASSAGES).
 const findNearest = (db: Kysely<Database>, embedding: number[], limit: number, bookIds?: string[]) => (
   db.transaction().execute(async(trx) => {
-    await sql`set local hnsw.ef_search = ${ sql.lit(EF_SEARCH) }`.execute(trx);
+    await sql`set local hnsw.ef_search = ${ sql.lit(Math.max(EF_SEARCH, limit * CANDIDATES_EACH)) }`.execute(trx);
     await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
 
     const vector = `[${ embedding.join(',') }]`;
@@ -83,12 +90,18 @@ const findNearest = (db: Kysely<Database>, embedding: number[], limit: number, b
           limit ${ limit }
         )`
       : sql`
-        with nearest as materialized (
-          select p.id, p.embedding <=> ${ vector }::halfvec as distance
+        with candidates as materialized (
+          select p.id, p.embedding
           from passages p
           where p.embedding is not null and ${ ofBooks(bookIds) }
             and ${ CopyrightStatusCheckSql.isShownInSearches('p.book_id') }
-          order by p.embedding <=> ${ vector }::halfvec
+          order by binary_quantize(p.embedding)::bit(1024) <~> binary_quantize(${ vector }::halfvec)
+          limit ${ limit * CANDIDATES_EACH }
+        ),
+        nearest as (
+          select c.id, c.embedding <=> ${ vector }::halfvec as distance
+          from candidates c
+          order by distance
           limit ${ limit }
         )`;
     const rows   = await sql<CandidateRow & { distance: number }>`

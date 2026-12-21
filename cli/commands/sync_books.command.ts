@@ -2,10 +2,14 @@
 // new there or changed here whole, replacing its copy there, and the books
 // whose citations alone were relinked their citations' links; users' tables
 // there (notes, page views, ...) are left alone. See core/book_sync.ts.
-//   npm run cli -- sync-books [--to <url>] (--changed | --book <id>...) [--dry-run]
+//   npm run cli -- sync-books [--to <url>] (--changed | --new | --book <id>...) [--dry-run]
 // --to: the target database's URL (default SYNC_DATABASE_URL), e.g.
 // postgres://user:pass@host:25060/defaultdb?sslmode=no-verify. --changed:
-// every book that differs; --book: these books (repeatable). --dry-run: list
+// every book that differs (comparing all their rows, every table's); --new:
+// the books the target hasn't, and the citations' links of those whose
+// citations have changed since (comparing only which books there are, and
+// their citations' updated_at: quick, but a book changed otherwise isn't
+// seen); --book: these books (repeatable). --dry-run: list
 // what would be copied, without copying. Both databases must have run the
 // same migrations, and the target's library tables must be written only by
 // this (the rows keep their ids).
@@ -18,7 +22,7 @@ import type { Database } from '../../api/database.ts';
 import { syncPlan } from '../../core/book_sync.ts';
 import { BookSyncActions, BookSyncQueries, SYNCED_TABLES } from '../../model/book_sync.ts';
 
-type Options = { to?: string, changed?: boolean, book?: string[], dryRun?: boolean };
+type Options = { to?: string, changed?: boolean, new?: boolean, book?: string[], dryRun?: boolean };
 
 // How many of the target's own books are listed
 const LISTED = 20;
@@ -37,6 +41,12 @@ const counts = (copied: Map<string, number>): string => (
   [...copied].filter(([, n]) => n > 0).map(([table, n]) => `${ table } ${ n }`).join(', ')
 );
 
+// The steps that took longest, slowest first, in seconds
+const slowest = (took: Map<string, number>): string => (
+  [...took].filter(([, ms]) => ms >= 100).sort(([, a], [, b]) => b - a)
+    .map(([step, ms]) => `${ step } ${ (ms / 1000).toFixed(1) }s`).join(', ') || 'no step over 0.1s'
+);
+
 @Command({
   name:        'sync-books',
   description: 'Copy new and changed books from this database to another (production)',
@@ -53,6 +63,11 @@ export class SyncBooksCommand extends CommandRunner {
 
   @Option({ flags: '--changed', description: 'every book that differs in the target' })
   parseChanged(): boolean {
+    return true;
+  }
+
+  @Option({ flags: '--new', description: 'the books the target hasn\'t, and the links of those relinked' })
+  parseNew(): boolean {
     return true;
   }
 
@@ -76,20 +91,23 @@ export class SyncBooksCommand extends CommandRunner {
     if (url === process.env.DATABASE_URL) {
       throw new Error('the target is this database');
     }
-    if (options.changed !== true && (only === undefined || only.length === 0)) {
-      throw new Error('give --changed, or --book <id> for each book to sync');
+    const ways = [options.changed === true, options.new === true, only !== undefined && only.length > 0];
+    if (ways.filter((w) => w).length !== 1) {
+      throw new Error('give one of --changed, --new, or --book <id> for each book to sync');
     }
 
     const target = new Kysely<Database>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: url }) }) });
     try {
-      await this.sync(target, hostOf(url), only, options.dryRun === true);
+      await this.sync(target, hostOf(url), only, options.new === true, options.dryRun === true);
     }
     finally {
       await target.destroy();
     }
   }
 
-  private async sync(target: Kysely<Database>, host: string, only: string[] | undefined, dryRun: boolean) {
+  private async sync(
+    target: Kysely<Database>, host: string, only: string[] | undefined, quick: boolean, dryRun: boolean,
+  ) {
     const [here, there] = await Promise.all([
       BookSyncQueries.findLatestMigration(this.db), BookSyncQueries.findLatestMigration(target),
     ]);
@@ -105,9 +123,10 @@ export class SyncBooksCommand extends CommandRunner {
     }
 
     console.log(`comparing books with ${ host }...`);
-    const [source, sink] = await Promise.all([
-      BookSyncQueries.findFingerprints(this.db, only), BookSyncQueries.findFingerprints(target, only),
-    ]);
+    const prints         = (db: Kysely<Database>) => (quick
+      ? BookSyncQueries.findQuickFingerprints(db)
+      : BookSyncQueries.findFingerprints(db, only));
+    const [source, sink] = await Promise.all([prints(this.db), prints(target)]);
     const plan           = syncPlan(source, sink, only);
     const planned        = new Set([...plan.books, ...plan.rows, ...plan.links, ...plan.checks]);
     const left           = (only ?? []).filter((id) => !planned.has(id));
@@ -133,8 +152,9 @@ export class SyncBooksCommand extends CommandRunner {
     if (!dryRun) {
       for (const id of plan.books) {
         const started = Date.now();
-        const copied  = await BookSyncActions.copyBook(this.db, target, columns, id);
+        const { copied, took } = await BookSyncActions.copyBook(this.db, target, columns, id);
         console.log(`copied ${ id } (${ ((Date.now() - started) / 1000).toFixed(0) }s): ${ counts(copied) }`);
+        console.log(`  took ${ slowest(took) }`);
       }
       for (const [k, id] of plan.rows.entries()) {
         await BookSyncActions.copyRow(this.db, target, columns, id);

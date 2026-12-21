@@ -24,6 +24,10 @@ export interface BooksTable {
   // the year it was published (the edition held), null when not known (see
   // core/publication_years.ts)
   published_year: ColumnType<number | null, number | null | undefined, number | null>,
+  // when it was made and last changed (migrations/0071_add_book_and_citation_times.ts): null
+  // for one made before they were kept
+  created_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>,
+  updated_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>,
 }
 
 // How a book's pages are cited (migrations/0007_create_book_pages_to_citations.ts)
@@ -89,6 +93,10 @@ export interface CitationsTable {
   // the citing book's words around the footnote's marker, cached (see footnoteContext): null until
   // worked out, '' when the marker isn't found
   source_snippet: string | null,
+  // when it was made and last changed (migrations/0071_add_book_and_citation_times.ts): null
+  // for one made before they were kept
+  created_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>,
+  updated_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>,
 }
 
 // One place a citation cites (see core/citation_groups.ts): up to 8 parts, in the order the citation

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { KEPT_VALUE, syncPlan, type Fingerprint } from './book_sync.ts';
+import { KEPT_VALUE, LINKED_PART, PRESENT_PART, syncPlan, type Fingerprint } from './book_sync.ts';
 
 const prints = (bookId: string, parts: Record<string, string>): Fingerprint[] => (
   Object.entries(parts).map(([part, value]) => ({ bookId, part, value }))
@@ -58,5 +58,19 @@ describe('syncPlan', () => {
     const plan = syncPlan([...prints('a', same), ...prints('b', same), ...prints('c', same)], [], ['b', 'x']);
 
     expect(plan.books).toEqual(['b']);
+  });
+
+  it('copies, by quick fingerprints, the books the target hasn\'t whole, and the relinked their links', () => {
+    const quick = (bookId: string, linked?: string) => prints(bookId, {
+      [PRESENT_PART]: '', ...(linked === undefined ? {} : { [LINKED_PART]: linked }),
+    });
+    const plan  = syncPlan(
+      [...quick('same', '5:100'), ...quick('uncited'), ...quick('new', '3:200'), ...quick('relinked', '5:300')],
+      [...quick('same', '5:100'), ...quick('uncited'), ...quick('relinked', '5:100'), ...quick('removed')],
+    );
+
+    expect(plan).toEqual({
+      books: ['new'], rows: [], links: ['relinked'], checks: [], targetOnly: ['removed'],
+    });
   });
 });
