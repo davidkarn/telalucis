@@ -1,14 +1,17 @@
 // The home page (/): a search to begin with, of the books' text or of their
 // titles and authors; the key works (core/featured_works.ts); the works the
-// library cites most; and ways into its Latin works, journals and authors.
+// library cites most; its subjects and schools of thought with the most
+// books, and ways to browse its other categories; and ways into its Latin
+// works, journals and authors.
 // An old link to the library's listing (/?q=, /?page=) is sent on to it.
 import { createElement as __, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { match } from 'ts-pattern'
 import { ArrowRight, Search } from 'lucide-react'
-import type { BookSummary } from '../api'
-import { booksQuery, journalsQuery, mostCitedQuery } from '../queries'
+import type { BookSummary, GroupOfCategories } from '../api'
+import { booksQuery, categoryGroupsQuery, journalsQuery, mostCitedQuery } from '../queries'
+import { categoryGroupPath, categoryPath } from '../core/categories'
 import { FEATURED_WORKS, type FeaturedWork } from '../core/featured_works'
 import { journalPath, journalYears } from '../core/journals'
 import { workPath } from '../core/works'
@@ -42,6 +45,7 @@ export default function HomePage() {
         __(Hero, {}),
         __(KeyWorks, {}),
         __(MostCited, {}),
+        __(TopCategories, {}),
         __(Explore, {}),
       )
     );
@@ -159,6 +163,69 @@ function CitedList({books, className}: {books: BookSummary[], className: string}
             formatCount(b.citedByCount)),
         )
       ))
+    )
+  );
+}
+
+// The groups whose categories the home page lists, the most books first (CATEGORIES_SHOWN of
+// each), with what to call all of a group's
+const TOP_CATEGORY_GROUPS = [
+  {name: 'Subject', all: 'All subjects'},
+  {name: 'School of thought', all: 'All schools of thought'},
+];
+const CATEGORIES_SHOWN    = 10;
+
+// The groups to browse by beneath them, each a page of its categories (pages/categories.ts)
+const BROWSE_BY = [
+  {name: 'Era', label: 'By era'},
+  {name: 'Audience', label: 'By audience'},
+  {name: 'School of thought', label: 'By school of thought'},
+];
+
+// The subjects and schools of thought with the most books, and ways to browse the others
+function TopCategories() {
+  const result = useQuery(categoryGroupsQuery(TOP_CATEGORY_GROUPS.map((g) => g.name), CATEGORIES_SHOWN));
+
+  return (
+    __('section', {className: 'home-section'},
+      __('div', {className: 'home-section-heading'},
+        __('h2', {}, 'Browse by subject'),
+      ),
+      match(result)
+        .with({status: 'pending'}, () => __(Loading, {}))
+        .with({status: 'error'}, (r) => __('p', {className: 'error'}, "Couldn't load the categories: ", r.error.message))
+        .otherwise((r) => (
+          __('div', {className: 'explore-grid top-categories'},
+            r.data.groups.map((group) => __(CategoryPanel, {key: group.name, group})),
+          )
+        )),
+      __('nav', {className: 'browse-by', 'aria-label': 'Browse the categories'},
+        __('span', {className: 'browse-by-label'}, 'Browse'),
+        BROWSE_BY.map((b) => __(Link, {key: b.name, to: categoryGroupPath(b.name)}, b.label)),
+        __(Link, {to: categoryGroupPath()}, 'All categories'),
+      ),
+    )
+  );
+}
+
+// A group's categories with the most books, each with how many, and a link to all of them
+function CategoryPanel({group}: {group: GroupOfCategories}) {
+  const all = TOP_CATEGORY_GROUPS.find((g) => g.name === group.name)?.all ?? `All of ${group.name}`;
+
+  return (
+    __('article', {className: 'explore-panel'},
+      __('h3', {}, group.name),
+      __('ol', {className: 'category-ranks'},
+        group.categories.map((c) => (
+          __('li', {key: c.id},
+            __(Link, {to: categoryPath(c.id)}, c.name),
+            __('span', {className: 'category-rank-count', title: `${formatCount(c.bookCount)} works`},
+              formatCount(c.bookCount)),
+          )
+        ))
+      ),
+      __(Link, {className: 'explore-all', to: categoryGroupPath(group.name)},
+        all, __(ArrowRight, {size: 14, 'aria-hidden': true})),
     )
   );
 }

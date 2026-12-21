@@ -5,6 +5,12 @@ export const categoryPath = (categoryId: string, withIds: string[] = []): string
     + (withIds.length > 0 ? `?with=${withIds.map(encodeURIComponent).join(',')}` : '')
 );
 
+// The page of a group's categories (pages/categories.ts), at /categories?group=<name>, or of
+// every group's, at /categories
+export const categoryGroupPath = (group?: string): string => (
+  group === undefined ? '/categories' : `/categories?${new URLSearchParams({group: group.toLowerCase()})}`
+);
+
 // The categories a page is narrowed by, from its ?with= (ids only, none twice)
 export const withIdsOf = (raw: string | null): string[] => (
   [...new Set((raw ?? '').split(',').map((id) => id.trim()).filter((id) => /^[1-9]\d*$/.test(id)))]

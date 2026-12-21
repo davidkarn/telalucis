@@ -354,7 +354,48 @@ const findBookFacets = async(
   `.execute(db)).rows
 );
 
+export type CategoryCount = { id: string, name: string, bookCount: number };
+export type GroupOfCategories = { name: string, categories: CategoryCount[] };
+
+// The groups of books' categories named in `groupNames` (ignoring case; all of them, by name,
+// when none are), in that order, each with its categories holding books, the most books first,
+// `length` of them at most (all when it's undefined), and how many books each holds (those
+// shown in the library's lists only, as findBookFacets counts them; not counting those under
+// it). A group named that isn't one of books' is left out.
+const findGroupsOfCategories = async(
+  db: Kysely<Database>, groupNames: string[], length: number | undefined,
+  withheld: () => RawBuilder<string>,
+): Promise<GroupOfCategories[]> => {
+  const wanted = groupNames.map((n) => n.toLowerCase());
+  const rows   = (await sql<{ group: string, id: string, name: string, bookCount: number }>`
+    with counted as (
+      select g.name as "group", c.id::text, c.name, count(*)::int as "bookCount",
+        row_number() over (partition by g.id order by count(*) desc, lower(c.name)) as rank
+      from book_categories bc
+      join categories c on c.id = bc.category_id
+      join category_groups g on g.id = c.group_id
+      where 'book' = any(g.applies_to)
+        and bc.book_id not in ${ withheld() }
+        ${ wanted.length > 0 ? sql`and lower(g.name) in (${ sql.join(wanted) })` : sql`` }
+      group by g.id, g.name, c.id, c.name
+    )
+    select "group", id, name, "bookCount" from counted
+    ${ length === undefined ? sql`` : sql`where rank <= ${ length }` }
+    order by lower("group"), rank
+  `.execute(db)).rows;
+  const names  = [...new Set(rows.map((r) => r.group))];
+  const order  = wanted.length > 0
+    ? wanted.flatMap((w) => names.filter((n) => n.toLowerCase() === w))
+    : names;
+
+  return order.map((name) => ({
+    name,
+    categories: rows.filter((r) => r.group === name)
+      .map((r) => ({ id: r.id, name: r.name, bookCount: r.bookCount })),
+  }));
+};
+
 export const CategoryQueries = {
   findCategories, categoriesOf, membersOf, findGroupsToClassify, findMembersToClassify,
-  findMembersDetails, findCategory, findBookFacets,
+  findMembersDetails, findCategory, findBookFacets, findGroupsOfCategories,
 };

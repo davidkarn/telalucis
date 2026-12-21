@@ -125,6 +125,53 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/BookSummary'
+  /categories:
+    get:
+      tags:
+        - Categories
+      summary: The categories of books, by group, with how many books each holds
+      description: >-
+        The groups of books' categories named in groups, in that order (all of them, by name, when
+        none are; a name that isn't one of them is left out), each with its categories that hold
+        books, the most books first, length of them at most (all when it isn't given). A
+        category's books are those shown in the library's lists, not counting those under it.
+      parameters:
+        - name: groups
+          description: the groups' names, separated by commas (ignoring case)
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: length
+          description: the most categories of each group
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: the groups and their categories
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        categories:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: { type: string }
+                              name: { type: string }
+                              bookCount: { type: number }
   /categories/{categoryId}:
     get:
       tags:

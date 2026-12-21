@@ -257,6 +257,20 @@ export const fetchCategory = (categoryId: string, withIds: string[]): Promise<Ca
     + (withIds.length > 0 ? `?with=${withIds.map(encodeURIComponent).join(',')}` : ''))
 );
 
+// GET /categories: the groups of books' categories named (all, when none are), in that order,
+// each with its categories holding books, the most books first (`length` of them at most)
+export type CategoryCount = { id: string, name: string, bookCount: number };
+export type GroupOfCategories = { name: string, categories: CategoryCount[] };
+
+export const fetchCategoryGroups = (
+  groups: string[], length?: number,
+): Promise<{ groups: GroupOfCategories[] }> => {
+  const params = new URLSearchParams();
+  if (groups.length > 0) params.set('groups', groups.join(','));
+  if (length !== undefined) params.set('length', String(length));
+  return getJson(`/categories${params.size > 0 ? `?${params}` : ''}`);
+};
+
 // GET /books/most-cited: the books the library's citations cite most, the most first (their
 // citedByCount); language: only books in it ('la')
 export const fetchMostCited = (

@@ -336,6 +336,54 @@ ol.cited-list {
     }
 }
 
+// The subjects and schools of thought with the most books (TopCategories): a panel each, as
+// the ways into the collection are, two columns of names and counts in each; the groups to
+// browse by beneath them, on a line
+.explore-grid.top-categories {
+    // (auto-fit: the two panels share the width)
+    grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+
+    ol.category-ranks {
+        columns: 2 10rem;
+        column-gap: 1.5rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+
+        li {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.3125rem 0;
+            border-bottom: 1px solid var(--light-accent);
+            break-inside: avoid;
+        }
+
+        .category-rank-count {
+            color: var(--gray-purple);
+            font-size: 0.8125rem;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+    }
+}
+
+nav.browse-by {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1.25rem;
+    font-size: 0.9375rem;
+
+    .browse-by-label {
+        color: var(--text-muted);
+        font-size: 0.8125rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+    }
+}
+
 @media (max-width: 30rem) {
     main.home-page .home-hero {
         padding-top: 1.5rem;

@@ -3,7 +3,7 @@ import {
   fetchAdminAnalytics, fetchAdminBooks, fetchAdminCitationInsights, fetchAdminCitations, fetchAdminDashboard,
   fetchAdminBookCopyrights, fetchAdminQueuedBooks, fetchChatReaders, fetchChatReaderFlags, fetchAdminSession, fetchCurrentUser, fetchSearch,
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
-  fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCitationSourcePage, fetchPage, fetchPages, fetchPageCitations, fetchParallelPage,
+  fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCategoryGroups, fetchCitationSourcePage, fetchPage, fetchPages, fetchPageCitations, fetchParallelPage,
   fetchPageOrder,
   fetchConversations, fetchConversation, fetchEvernoteImport, fetchNoteFolders, fetchNotes, fetchNotesBooks, fetchNotesTags, fetchApiTokens, fetchPageNotes, fetchSplitPreview, fetchLatinWord, fetchPageWords, fetchParallelPageWords,
   type NotesFilter, type NotesFolder,
@@ -39,6 +39,13 @@ export const booksQuery = (
 export const bookOverviewQuery = (bookId: string, length: number) => queryOptions({
   queryKey: ['book', bookId, 'overview', length],
   queryFn:  () => fetchBookOverview(bookId, length),
+});
+
+// The groups of books' categories named (all, when none are), each with its categories by how
+// many books they hold (`length` at most)
+export const categoryGroupsQuery = (groups: string[], length?: number) => queryOptions({
+  queryKey: ['category-groups', groups, length],
+  queryFn:  () => fetchCategoryGroups(groups, length),
 });
 
 // A category, and the other categories to narrow it by (among the books in `withIds` too)

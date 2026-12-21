@@ -16,6 +16,15 @@ body.has-footer div#root {
     // (the page fills the room above the footer, in its own background)
     > main {
         flex: 1 0 auto;
+
+        // and a page's body fills the page, in its listing's background
+        > section.page-body:last-child {
+            flex-grow: 1;
+
+            > .home-library:last-child {
+                flex-grow: 1;
+            }
+        }
     }
 }
 
