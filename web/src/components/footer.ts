@@ -1,8 +1,8 @@
-// The site's footer, fixed to the bottom of the screen, one line of the same height on every
-// page (footer.scss) but the admin panel's and the research section's, which fill the screen:
-// the license, the contact page, the page for suggesting a book, a link to the source code, and
-// one to the Latin study site. While it's shown, the body has the class has-footer, which leaves
-// room for it under the page.
+// The site's footer, under the page (seen by scrolling to its end), one line of the same height
+// on every page (footer.scss) but the admin panel's and the research section's, which fill the
+// screen: the license, the contact page, the page for suggesting a book, a link to the source
+// code, and one to the Latin study site. While it's shown, the body has the class has-footer,
+// which keeps it at the bottom of the screen on a page shorter than the screen.
 import { createElement as __, useEffect } from 'react'
 import { Link, useLocation } from 'react-router'
 import './footer.scss'

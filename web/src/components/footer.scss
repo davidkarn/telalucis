@@ -1,22 +1,27 @@
-// The site's footer (footer.ts): fixed to the bottom of the screen, one line
-// of the same height on every page (its links scroll sideways where they
-// don't fit, never wrapping to a second line), in small lowercase, centred.
-// The body leaves room for it under the page while it's shown.
+// The site's footer (footer.ts): under the page, seen by scrolling to its
+// end, one line of the same height on every page (its links scroll sideways
+// where they don't fit, never wrapping to a second line), in small
+// lowercase, centred. While it's shown, #root is at least the screen's
+// height, so a page shorter than the screen has it at the screen's bottom.
 :root {
     --footer-height: 2rem;
 }
 
-body.has-footer {
-    padding-bottom: var(--footer-height);
+body.has-footer div#root {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+
+    // (the page fills the room above the footer, in its own background)
+    > main {
+        flex: 1 0 auto;
+    }
 }
 
 footer.site-footer {
-    position: fixed;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    // (under the popups and menus, which may reach the bottom of the screen)
-    z-index: 40;
+    flex: none;
+    margin-top: auto;
     box-sizing: border-box;
     display: flex;
     flex-wrap: nowrap;

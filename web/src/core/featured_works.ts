@@ -22,14 +22,14 @@ const book = workPath;
 export const FEATURED_WORKS: FeaturedWork[] = [
   {
     key:         'scripture',
-    kind:        'Holy Scripture',
+    kind:        'Scriptura Sacra',
     name:        'The Vulgate and the Douay-Rheims',
     works:       [{ label: 'The Holy Bible: Douay-Rheims', href: book('douay-rheims') }],
     more:        [],
   },
   {
     key:         'augustine',
-    kind:        'Doctor of the Church',
+    kind:        'Doctor Gratiae',
     name:        'Augustine of Hippo',
     works:       [
       { label: 'City of God', href: book('npnf102-city-of-god') },
@@ -44,7 +44,7 @@ export const FEATURED_WORKS: FeaturedWork[] = [
   },
   {
     key:         'aquinas',
-    kind:        'Doctor of the Church',
+    kind:        'Doctor Angelicus',
     name:        'Thomas Aquinas',
     works:       [
       { label: 'Summa Theologiae', href: book('summa-theologiae') },
