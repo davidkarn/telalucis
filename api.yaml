@@ -3913,6 +3913,9 @@ components:
             properties:
               label:
                 type: string
+              position:
+                description: its place on the page, from 0 (page_blocks.position)
+                type: number
               html:
                 type: string
               citations:
@@ -4739,7 +4742,11 @@ components:
       description: >-
         a stretch of a book's pages read at once: its title ('' for what comes before the first),
         and, for a section cut into parts, which part of how many. A page where one ends and the
-        next starts is the last of one and the first of the next.
+        next starts is the last of one and the first of the next; for a section found by its
+        heading, startPosition is where on its first page it starts (its heading's block's
+        position), when that's partway down the page, and endPosition where on its last page the
+        next one starts (blocks from there on aren't its own). Without them, those pages are its
+        own whole.
       type: object
       required: [title, firstPageId, lastPageId]
       properties:
@@ -4756,6 +4763,10 @@ components:
         firstPageId:
           type: number
         lastPageId:
+          type: number
+        startPosition:
+          type: number
+        endPosition:
           type: number
     ContentsEntry:
       type: object

@@ -374,6 +374,8 @@ nav.browse-by {
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.5rem 1.25rem;
+    // (in line with the panels' text: their padding and border)
+    padding-left: calc(1.25rem + 1px);
     font-size: 0.9375rem;
 
     .browse-by-label {

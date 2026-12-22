@@ -22,8 +22,8 @@ export type BookLayout = { volumes: LabelledVolume[], contents: ContentsEntry[],
 // The version of what bookLayoutOf makes: one more each time it changes (in it, or in volumesOf,
 // contentsOf or withoutPageAndParagraphLists), so stored layouts made before are made again
 // (model/book_layouts.ts). 2: without the lists of single pages; 3: of paragraphs; 4: with
-// reading sections.
-export const LAYOUT_VERSION = 4;
+// reading sections; 5: with where in their first and last pages sections start and end.
+export const LAYOUT_VERSION = 5;
 
 // The layout of a book with these pages (in page order, with their text's
 // lengths: those not given counting as short), the citation parts of its cited

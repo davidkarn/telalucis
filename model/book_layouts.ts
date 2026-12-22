@@ -37,9 +37,9 @@ const findTextLengths = async(db: Kysely<Database>, bookId: string): Promise<Map
   return new Map(rows.map((r) => [r.page_number, r.length]));
 };
 
-// The book's headings (SectionHeader blocks) in reading order, each with
-// whether anything comes before it on its page, and whether a heading does
-// (running heads, footers and footnotes aside)
+// The book's headings (SectionHeader blocks) in reading order, each with its
+// position on its page, whether anything comes before it there, and whether a
+// heading does (running heads, footers and footnotes aside)
 const findHeadings = async(db: Kysely<Database>, bookId: string): Promise<SectionHeading[]> => {
   const rows = await db
     .with('body', (qb) => qb.selectFrom('page_blocks')
@@ -51,7 +51,7 @@ const findHeadings = async(db: Kysely<Database>, bookId: string): Promise<Sectio
       .where('page_blocks.book_id', '=', bookId)
       .where('page_blocks.label', 'not in', ['PageHeader', 'PageFooter', 'Footnote']))
     .selectFrom('body')
-    .select(['body.page_number', 'body.html', 'body.before'])
+    .select(['body.page_number', 'body.position', 'body.html', 'body.before'])
     .where('body.label', '=', 'SectionHeader')
     .orderBy('body.page_number')
     .orderBy('body.position')
@@ -59,6 +59,7 @@ const findHeadings = async(db: Kysely<Database>, bookId: string): Promise<Sectio
 
   return rows.map((r) => ({
     pageNumber:   r.page_number,
+    position:     r.position,
     html:         r.html,
     first:        r.before === null,
     afterHeading: r.before === 'SectionHeader',

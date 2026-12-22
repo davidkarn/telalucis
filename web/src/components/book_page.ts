@@ -32,6 +32,7 @@ import { workPath } from '../core/works'
 import {
   inSection, sectionLabel, sectionOfPage, storedReadingMode, storeReadingMode, type ReadingMode,
 } from '../core/reading_sections'
+import { sectionPages } from '../core/section_pages'
 
 const MAX_CITATIONS_BEFORE_COLLAPSING = 3;
 
@@ -684,7 +685,10 @@ function SectionText({
   onPageInView: (pageId: number) => void,
 }) {
   const result    = useQuery(sectionPagesQuery(book.id, section.firstPageId, section.lastPageId));
-  const pages     = result.data ?? null;
+  // only the section's own part of a page it shares with the one before or after it
+  const pages     = useMemo(() => (
+    result.data === undefined ? null : sectionPages(result.data, section)
+  ), [result.data, section]);
   const footnotes = useMemo(() => footnotesByPage(pages ?? []), [pages]);
   const container = useRef<HTMLDivElement>(null);
 

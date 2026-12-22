@@ -62,12 +62,16 @@ export type ContentsEntry = {
 };
 // A stretch of a book's pages read at once, by a reader reading it a section at a time (see
 // core/reading_sections.ts): its title ('' for what comes before the first), and which part of
-// how many for one cut into parts. A page where one ends and the next starts is in both.
+// how many for one cut into parts. A page where one ends and the next starts is in both:
+// startPosition, where on its first page it starts (its heading's block's position), when that's
+// partway down; endPosition, where on its last page the next one starts (see core/section_pages.ts).
 export type ReadingSection = {
   title: string,
   part?: { number: number, of: number },
   firstPageId: number,
   lastPageId: number,
+  startPosition?: number,
+  endPosition?: number,
 };
 // One of a book's volumes: a distinct first citation part of its pages ("book 2"), numbered from 1
 // in page order. firstPageId and lastPageId are the volume's first and last pages.
@@ -161,8 +165,10 @@ export type FootnoteCitation = Citation & {
   cited: { bookId: string, pageId: number | null } | null,
 };
 
+// position: its place on the page, from 0
 export type PageBlock = {
   label: 'SectionHeader' | 'Text' | 'PageHeader' | 'PageFooter' | 'Footnote',
+  position: number,
   html: string,
   citations: FootnoteCitation[],
 };

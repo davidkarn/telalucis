@@ -113,7 +113,8 @@ export type BookPageForApi = {
   bookId: string,
   pageNumber: number,
   printedPageNumber: string,
-  blocks: { label: string, html: string, citations: FootnoteCitationDto[] }[],
+  // position: the block's place on the page (page_blocks.position), from 0
+  blocks: { label: string, position: number, html: string, citations: FootnoteCitationDto[] }[],
 };
 
 // A citation in a page's footnotes, with the book it points at and the page of
@@ -439,7 +440,7 @@ export class BooksService {
         .execute(),
       this.db
         .selectFrom('page_blocks')
-        .select(['page_blocks.id', 'page_blocks.page_number', 'page_blocks.label', 'page_blocks.html'])
+        .select(['page_blocks.id', 'page_blocks.page_number', 'page_blocks.label', 'page_blocks.position', 'page_blocks.html'])
         .where('page_blocks.book_id', '=', bookId)
         .where('page_blocks.page_number', '>=', from)
         .where('page_blocks.page_number', '<=', to)
@@ -468,6 +469,7 @@ export class BooksService {
       printedPageNumber: page.printed_page_number,
       blocks:            blocks.filter((b) => b.page_number === page.page_number).map((b) => ({
         label:     b.label,
+        position:  b.position,
         html:      b.html,
         citations: blockCitations
           .filter((c) => c.page_block_id === b.id)
