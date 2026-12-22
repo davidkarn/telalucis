@@ -12,9 +12,11 @@
 // issueOutline) and names its articles (see ARTICLES_PROMPT); here are the
 // outline, the prompt, and the checks on what it gives. Pure functions;
 // cli/commands/import_journal_issues.command.ts makes the requests.
+import { jaroWinkler } from '../lib/lib.ts';
 import type { ORResponseFormat } from '../lib/open_router.ts';
 import type { Citation, Page } from '../types.ts';
 import { strip_tags } from './book_pages.ts';
+import { blocksBetween, inPart } from './page_cuts.ts';
 
 // The author given a department of an issue ("Book Reviews"): its authors are
 // many
@@ -146,6 +148,121 @@ export const checkedArticles = (articles: IssueArticle[], pages: Page[]): IssueA
   }));
 };
 
+// An article as cut from its issue (see withSharedPages): startPosition, where
+// on its first page it starts, when the one before ends above it there;
+// endPosition, where on its last page the next starts (the blocks' places on
+// the page, from 0)
+export type CutArticle = IssueArticle & { startPosition?: number, endPosition?: number };
+
+// A title or heading's words, compared: without accents, case or
+// punctuation, u for v and i for j (as old type prints them: "ELEVSIS")
+const wordsOf = (s: string): string[] => (
+  s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/v/g, 'u').replace(/j/g, 'i')
+    .split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0)
+);
+
+// Whether a heading is an article's title (or the start of it, the
+// subtitle on a line of its own; or the title with its subtitle), as OCR'd
+export const isTitleHeading = (heading: string, title: string): boolean => {
+  const h = wordsOf(heading).join(' ');
+  const t = wordsOf(title).join(' ');
+  const n = Math.min(4, wordsOf(heading).length, wordsOf(title).length);
+
+  return h.length >= 4 && (
+    t.startsWith(h) || h.startsWith(t) || jaroWinkler(h, t) >= 0.9
+    || (n >= 3 && wordsOf(heading).slice(0, n).join(' ') === wordsOf(title).slice(0, n).join(' '))
+  );
+};
+
+const isBody = (label: string) => label !== 'PageHeader' && label !== 'PageFooter' && label !== 'Footnote';
+
+// Where on a page (its blocks, in order) an article titled so starts, when it
+// starts under the end of another: at its title's heading, or a heading right
+// before it ("I." over the title, a department's name); null when nothing of
+// the page's text comes before it, or no heading is its title
+export const articleStart = (blocks: { label: string, html: string }[], title: string): number | null => {
+  const body  = blocks.map((b, i) => ({ b, i })).filter(({ b }) => isBody(b.label));
+  const found = body.findIndex(({ b }) => b.label === 'SectionHeader' && isTitleHeading(strip_tags(b.html), title));
+  let start   = found;
+
+  while (start > 0 && body[start - 1]!.b.label === 'SectionHeader') {
+    start--;
+  }
+
+  return found < 0 || start === 0 ? null : body[start]!.i;
+};
+
+// The issue's articles (as checkedArticles gives them), each starting where
+// its title is on its first page when another ends above it there: that page
+// is the last of the one before too (the end of which isn't lost), cut there
+// (see articlePages)
+export const withSharedPages = (articles: IssueArticle[], pages: Page[]): CutArticle[] => {
+  const pageOf = new Map(pages.map((p) => [p.pageNumber, p]));
+  const starts = articles.map((a, i) => {
+    const page = pageOf.get(a.firstScan);
+    const prev = articles[i - 1];
+    return page === undefined || prev === undefined || prev.lastScan !== a.firstScan - 1
+      ? null : articleStart(page.blocks, a.title);
+  });
+
+  return articles.map((a, i) => {
+    const start = starts[i];
+    const next  = starts[i + 1];
+    return {
+      ...a,
+      ...(start === null || start === undefined ? {} : { startPosition: start }),
+      ...(next === null || next === undefined ? {} : { lastScan: articles[i + 1]!.firstScan, endPosition: next }),
+    };
+  });
+};
+
+// An article saved before its first page was cut (see withSharedPages): its
+// book, title, and first and last pages (as numbered)
+export type SavedArticle = { bookId: string, title: string, firstPage: number, lastPage: number };
+
+// A block of a saved page, in order
+export type SavedBlock = { id: string, label: string, html: string };
+
+// The end of an article moved from the first page of the one after it, where
+// it was saved, onto a page of its own (`pageNumber` in its book `toBookId`):
+// the blocks moved (`moved`, in order), the page's running heads and footers
+// copied (`copied`), and those left (`kept`, in order)
+export type SharedPageMove = {
+  fromBookId: string, toBookId: string, pageNumber: number, printedPageNumber: string,
+  moved: string[], copied: string[], kept: string[],
+};
+
+// The move for an article `before` and the one after it (`after`, its first
+// page's blocks `blocks`) in the same issue: when `after` starts partway down
+// that page (see articleStart) and `before` ends on the page before it; null
+// otherwise
+export const sharedPageMove = (
+  before: SavedArticle, after: SavedArticle, blocks: SavedBlock[], printedPageNumber: string,
+): SharedPageMove | null => {
+  const start = before.lastPage === after.firstPage - 1 ? articleStart(blocks, after.title) : null;
+
+  if (start === null) {
+    return null;
+  }
+  else {
+    // (a block in both parts, a footnote whose marker is in both, is left where it is)
+    const above   = inPart(blocks, 0, start);
+    const below   = inPart(blocks, start, Infinity);
+    const running = (b: SavedBlock) => b.label === 'PageHeader' || b.label === 'PageFooter';
+    const moved   = blocks.filter((b, i) => !running(b) && above[i] && !below[i]);
+
+    return {
+      fromBookId: after.bookId,
+      toBookId:   before.bookId,
+      pageNumber: after.firstPage,
+      printedPageNumber,
+      moved:      moved.map((b) => b.id),
+      copied:     blocks.filter(running).map((b) => b.id),
+      kept:       blocks.filter((b) => !moved.includes(b)).map((b) => b.id),
+    };
+  }
+};
+
 // How much to add to an article's scan numbers for its printed ones: the
 // most common difference among its pages printed with a number, else among
 // the issue's; 0 when no page has one
@@ -166,12 +283,18 @@ export const pageOffset = (article: Page[], issue: Page[]): number => {
 // An article's pages, numbered as the journal prints them: each its scan
 // number plus the article's offset (see pageOffset), so that a page whose
 // number was misread or not printed (an article's first) is numbered all the
-// same, and no two are numbered alike
-export const articlePages = (article: IssueArticle, issue: Page[]): Page[] => {
+// same, and no two are numbered alike; a page it shares with the article
+// before or after it with only its own part (see withSharedPages)
+export const articlePages = (article: CutArticle, issue: Page[]): Page[] => {
   const pages  = issue.filter((p) => p.pageNumber >= article.firstScan && p.pageNumber <= article.lastScan);
   const offset = pageOffset(pages, issue);
 
-  return pages.map((p) => ({ ...p, pageNumber: p.pageNumber + offset, printedPageNumber: String(p.pageNumber + offset) }));
+  return pages.map((p) => {
+    const from   = p.pageNumber === article.firstScan ? article.startPosition : undefined;
+    const to     = p.pageNumber === article.lastScan ? article.endPosition : undefined;
+    const blocks = from === undefined && to === undefined ? p.blocks : blocksBetween(p.blocks, from ?? 0, to ?? Infinity);
+    return { ...p, blocks, pageNumber: p.pageNumber + offset, printedPageNumber: String(p.pageNumber + offset) };
+  });
 };
 
 // The citations found on an article's scan pages, on its pages as numbered

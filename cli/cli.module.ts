@@ -12,6 +12,7 @@ import { ReplCommand } from './commands/repl.command.ts';
 import { FillSourceSnippetsCommand } from './commands/fill_source_snippets.command.ts';
 import { ImportAquinasCommand } from './commands/import_aquinas.command.ts';
 import { ImportJournalIssuesCommand } from './commands/import_journal_issues.command.ts';
+import { ShareArticlePagesCommand } from './commands/share_article_pages.command.ts';
 import { RelinkCitationsCommand } from './commands/relink_citations.command.ts';
 import { IndexPassagesCommand } from './commands/index_passages.command.ts';
 import { EbookWorkerCommand } from './commands/ebook_worker.command.ts';
@@ -56,6 +57,7 @@ import { DetectBookLanguagesCommand } from './commands/detect_book_languages.com
     FillSourceSnippetsCommand,
     ImportAquinasCommand,
     ImportJournalIssuesCommand,
+    ShareArticlePagesCommand,
     RelinkCitationsCommand,
     IndexPassagesCommand,
     EbookWorkerCommand,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  articleBookId, articlePages, checkedArticles, DEPARTMENT_AUTHOR, isArticleOf, issueOutline, pageOffset,
-  renumberCitations, type IssueArticle,
+  articleBookId, articlePages, articleStart, checkedArticles, DEPARTMENT_AUTHOR, isArticleOf, isTitleHeading,
+  issueOutline, pageOffset, renumberCitations, sharedPageMove, withSharedPages, type IssueArticle,
 } from './journal_articles.ts';
 import type { Page, PageBlock } from '../types.ts';
 
@@ -54,6 +54,76 @@ describe('articlePages', () => {
 
   it('takes the issue\'s offset when the article prints no number', () => {
     expect(pageOffset([page(5, ''), page(6, '')], issue)).toBe(-2);
+  });
+});
+
+describe('withSharedPages', () => {
+  // scan 9: the end of "The Mystic Rites", its byline and its footnote; then "Gregorian Chant",
+  // and its footnote
+  const shared   = page(
+    9, '7',
+    block('PageHeader', '7'),
+    block('Text', 'pierce the sun. To be men as well as Christians.<sup>3</sup>'),
+    block('Text', 'D. A. MERRICK, S. J.'),
+    block('SectionHeader', 'THE RESTORATION OF GREGORIAN CHANT.'),
+    block('Text', 'IN HIS letter dated the Feast<sup>1</sup>'),
+    block('Footnote', '1 Motu proprio, 1903.'),
+    block('Footnote', '3 Pausanias, 10, 31.'),
+  );
+  const pages    = [page(5, '3'), page(6, '4'), page(7, '5'), page(8, '6'), shared, page(10, '8')];
+  const articles = [art('The Mystic Rites of Eleusis', 5, 8), art('The Restoration of Gregorian Chant', 9, 10)];
+
+  it('finds the heading of an article starting partway down its first page', () => {
+    expect(isTitleHeading('THE MYSTIC RITES OF ELEVSIS.', 'The Mystic Rites of Eleusis')).toBe(true);
+    expect(isTitleHeading('THE RESTORATION', 'The Restoration of Gregorian Chant: a Study')).toBe(true);
+    expect(isTitleHeading('Book Reviews', 'The Restoration of Gregorian Chant')).toBe(false);
+    expect(articleStart(shared.blocks, 'The Restoration of Gregorian Chant')).toBe(3);
+    // at the top of its page: no cut
+    const atTop = page(5, '3', block('PageHeader', '3'), block('SectionHeader', 'THE MYSTIC RITES'), block('Text', 'IN many'));
+    expect(articleStart(atTop.blocks, 'The Mystic Rites of Eleusis')).toBe(null);
+    // a heading over its title starts it
+    const numbered = page(
+      9, '7', block('Text', 'the end.'), block('SectionHeader', 'II.'), block('SectionHeader', 'THE RESTORATION OF GREGORIAN CHANT'),
+    );
+    expect(articleStart(numbered.blocks, 'The Restoration of Gregorian Chant')).toBe(1);
+  });
+
+  it('gives the page to both, cut at the heading, each with its own footnotes', () => {
+    const cut = withSharedPages(articles, pages);
+
+    expect(cut.map((a) => [a.firstScan, a.startPosition ?? null, a.lastScan, a.endPosition ?? null]))
+      .toEqual([[5, null, 9, 3], [9, 3, 10, null]]);
+
+    const text = (a: Page) => a.blocks.map((b) => b.html.replace(/<[^>]*>/g, ''));
+    expect(text(articlePages(cut[0]!, pages).at(-1)!)).toEqual([
+      '7', 'pierce the sun. To be men as well as Christians.3', 'D. A. MERRICK, S. J.', '3 Pausanias, 10, 31.',
+    ]);
+    expect(text(articlePages(cut[1]!, pages)[0]!)).toEqual([
+      '7', 'THE RESTORATION OF GREGORIAN CHANT.', 'IN HIS letter dated the Feast1', '1 Motu proprio, 1903.',
+    ]);
+  });
+
+  it('moves the end of an article saved on the next one\'s first page onto a page of its own', () => {
+    const blocks = shared.blocks.map((b, i) => ({ id: String(100 + i), label: b.label, html: b.html }));
+    const before = { bookId: 'rites', title: 'The Mystic Rites of Eleusis', firstPage: 3, lastPage: 6 };
+    const after  = { bookId: 'chant', title: 'The Restoration of Gregorian Chant', firstPage: 7, lastPage: 8 };
+
+    expect(sharedPageMove(before, after, blocks, '7')).toEqual({
+      fromBookId:        'chant',
+      toBookId:          'rites',
+      pageNumber:        7,
+      printedPageNumber: '7',
+      moved:             ['101', '102', '106'],
+      copied:            ['100'],
+      kept:              ['100', '103', '104', '105'],
+    });
+    // not when the article before doesn't end on the page before
+    expect(sharedPageMove({ ...before, lastPage: 5 }, after, blocks, '7')).toBe(null);
+  });
+
+  it("leaves an article whose title isn't found on its first page as it was", () => {
+    const untitled = [articles[0]!, art('Notes on Plainsong', 9, 10)];
+    expect(withSharedPages(untitled, pages)).toEqual(untitled);
   });
 });
 

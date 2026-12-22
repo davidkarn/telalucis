@@ -9,7 +9,9 @@
 // "Various" (see core/journal_articles.ts). An LLM names an issue's articles
 // from an outline of its pages; its answer is kept in
 // output/journal_articles/<issue>.json, so an issue is only sent once (and an
-// answer can be corrected there). The citations in each article's footnotes
+// answer can be corrected there). A page where one article ends and the next
+// starts partway down is in both, each with its own part (see
+// withSharedPages). The citations in each article's footnotes
 // are extracted by an LLM, as process-ocred-books extracts a book's: a request
 // at a time, or with --batch all the issues' articles' at once through
 // OpenRouter's Batch API (see lib/footnote_batch_extraction.ts). Each
@@ -49,7 +51,7 @@ import { correctedFootnoteNumbers } from '../../core/footnote_numbers.ts';
 import { matchCitedBooks } from '../../core/cited_books.ts';
 import {
   ARTICLES_FORMAT, ARTICLES_PROMPT, articleBookId, articlePages, checkedArticles, isArticleOf, issueOutline,
-  pageOffset, renumberCitations, type IssueArticle,
+  pageOffset, renumberCitations, withSharedPages, type IssueArticle,
 } from '../../core/journal_articles.ts';
 import { importJournalArticleActions } from '../../core/journal_issue_import.ts';
 import {
@@ -311,8 +313,9 @@ export class ImportJournalIssuesCommand extends CommandRunner {
       return null;
     }
     else {
+      // (a page where one article ends and the next starts is in both, cut at the second's title)
       const pages    = build_pages(suryaPages).pages;
-      const articles = await this.articlesOf(name, pages);
+      const articles = withSharedPages(await this.articlesOf(name, pages), pages);
 
       console.log(`${ name }: "${ issueTitle(journal, issueName(name), meta?.title ?? null) }", `
         + `${ period.start } to ${ period.end }, ${ pages.length } pages, ${ articles.length } articles`
