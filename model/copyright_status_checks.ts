@@ -37,9 +37,10 @@ const withheldBookIds = (): RawBuilder<string> => sql<string>`(
     order by book_id, created_at desc, id desc) latest
   where latest.copyright_status in (${ sql.join(HIDDEN_COPYRIGHT_STATUSES.map((s) => sql.lit(s))) }))`;
 
-// Books shown in the library's searches (isShownInSearches)
+// Books shown in the library's searches (as isShownInSearches): tested against
+// the withheld books' ids, found once, not each book's latest check in turn
 const shownInSearches = <O>() => (query: DbSelectQuery<'books', O>) => (
-  query.where(isShownInSearches('books.id'))
+  query.where(sql<boolean>`books.id not in ${ withheldBookIds() }`)
 );
 
 // How the admin panel's list of books' copyright statuses is sorted: by title; by status, the

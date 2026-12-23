@@ -49,6 +49,9 @@ export const configureSessions = (app: NestExpressApplication) => {
     tableName:            'user_sessions',
     createTableIfMissing: false,  // migrations/0031_create_users_and_sessions.ts
     pruneSessionInterval: 15 * 60,
+    // Not rolling, so the cookie ends 30 days after it was set whatever the
+    // row says: refreshing the row's expiry was a write every request waited on
+    disableTouch:         true,
   });
 
   // nginx's X-Forwarded-Proto says whether the request came over https

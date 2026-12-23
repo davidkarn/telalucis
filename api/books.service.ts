@@ -205,40 +205,42 @@ export class BooksService {
     // only books in every one of these categories
     categoryIds?: string[] | undefined }
   ): Promise<{ items: BookSummary[], count: number }> {
-    const rows = await withScopes(
-      this.db.selectFrom('books'), [
-        BookScopes.scopedToQuery(opts.query),
-        BookScopes.byAuthor(opts.authorId),
-        BookScopes.inJournalIssue(opts.journalIssueId),
-        BookScopes.inLanguage(opts.language),
-        BookScopes.inCategories(opts.categoryIds),
-        CopyrightStatusCheckScopes.shownInSearches(),
-        DbScopes.offsetAndLimitScope(opts.offset, opts.length),
-        ...(opts.journalIssueId === undefined ? [] : [BookScopes.sortedByJournalPage()]),
-        BookScopes.sortedForDisplay()
-      ])
-      .select((eb) => [
-        'books.id',
-        'books.title',
-        'books.author',
-        'books.url',
-        'books.cover_photo_path',
-        BookSelectors.pageCount,
-        BookSelectors.citedByCount(eb),
-      ])
-      .execute();
-
-    const total = await withScopes(
-      this.db.selectFrom('books'), [
-        BookScopes.scopedToQuery(opts.query),
-        BookScopes.byAuthor(opts.authorId),
-        BookScopes.inJournalIssue(opts.journalIssueId),
-        BookScopes.inLanguage(opts.language),
-        BookScopes.inCategories(opts.categoryIds),
-        CopyrightStatusCheckScopes.shownInSearches(),
-      ])
-      .select((eb) => eb.fn.countAll<string>().as('count'))
-      .executeTakeFirstOrThrow();
+    // both at once, the database being a round trip away
+    const [rows, total] = await Promise.all([
+      withScopes(
+        this.db.selectFrom('books'), [
+          BookScopes.scopedToQuery(opts.query),
+          BookScopes.byAuthor(opts.authorId),
+          BookScopes.inJournalIssue(opts.journalIssueId),
+          BookScopes.inLanguage(opts.language),
+          BookScopes.inCategories(opts.categoryIds),
+          CopyrightStatusCheckScopes.shownInSearches(),
+          DbScopes.offsetAndLimitScope(opts.offset, opts.length),
+          ...(opts.journalIssueId === undefined ? [] : [BookScopes.sortedByJournalPage()]),
+          BookScopes.sortedForDisplay()
+        ])
+        .select((eb) => [
+          'books.id',
+          'books.title',
+          'books.author',
+          'books.url',
+          'books.cover_photo_path',
+          BookSelectors.pageCount,
+          BookSelectors.citedByCount(eb),
+        ])
+        .execute(),
+      withScopes(
+        this.db.selectFrom('books'), [
+          BookScopes.scopedToQuery(opts.query),
+          BookScopes.byAuthor(opts.authorId),
+          BookScopes.inJournalIssue(opts.journalIssueId),
+          BookScopes.inLanguage(opts.language),
+          BookScopes.inCategories(opts.categoryIds),
+          CopyrightStatusCheckScopes.shownInSearches(),
+        ])
+        .select((eb) => eb.fn.countAll<string>().as('count'))
+        .executeTakeFirstOrThrow(),
+    ]);
 
     return {
       items: rows.map((r) => ({
@@ -412,8 +414,8 @@ export class BooksService {
         .execute(),
       BookLayoutQueries.findOrSaveLayout(this.db, bookId),
     ]);
-    const volume                         = selectVolume(volumes, opts);
-    const labelOf                        = (v: LabelledVolume) => v.label;
+    const volume                                   = selectVolume(volumes, opts);
+    const labelOf                                  = (v: LabelledVolume) => v.label;
 
     return volume === null ? null : { pages, contents, sections, volumes, volume, labelOf };
   }
