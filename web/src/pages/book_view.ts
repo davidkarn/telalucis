@@ -4,7 +4,7 @@ import { match } from 'ts-pattern';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { recordPageView, type PageOrderEntry } from '../api'
-import { bookQuery, pageOrderQuery, pageQuery, pageCitationsQuery } from '../queries'
+import { bookQuery, currentUserQuery, pageOrderQuery, pageQuery, pageCitationsQuery } from '../queries'
 import { assertCond, useDocumentTitle, useWidthInRem } from '../lib';
 import "./book_view.scss"
 import BookPager from '../components/book_pager';
@@ -150,9 +150,12 @@ function BookColumn({
   });  
 
   // the page shown, reported for analytics once each time it's opened: once
-  // it's loaded, while the column isn't collapsed to its title
+  // it's loaded, while the column isn't collapsed to its title; only for a
+  // signed-in reader (the API keeps no one else's)
+  const signedIn  = (useQuery(currentUserQuery()).data?.user ?? null) !== null;
   const reported  = useRef<string | null>(null);
-  const shownPage = !collapsed && pageResult.data !== undefined && !pageResult.isPlaceholderData
+  const shownPage = signedIn && !collapsed && pageResult.data !== undefined
+    && !pageResult.isPlaceholderData
     ? `${bookId}\u0000${pageId}`
     : null;
   useEffect(() => {

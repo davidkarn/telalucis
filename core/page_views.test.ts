@@ -27,13 +27,14 @@ describe('clientIp', () => {
 });
 
 describe('isCounted', () => {
-  it('counts browsers, not bots, nor browsers asking not to be tracked', () => {
-    expect(isCounted({ 'user-agent': BROWSER })).toBe(true);
-    expect(isCounted({ 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' })).toBe(false);
-    expect(isCounted({ 'user-agent': 'curl/8.7.1' })).toBe(false);
-    expect(isCounted({})).toBe(false);
-    expect(isCounted({ 'user-agent': BROWSER, dnt: '1' })).toBe(false);
-    expect(isCounted({ 'user-agent': BROWSER, 'sec-gpc': '1' })).toBe(false);
+  it('counts signed-in readers\' browsers, not bots, nor browsers asking not to be tracked', () => {
+    expect(isCounted({ 'user-agent': BROWSER }, true)).toBe(true);
+    expect(isCounted({ 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' }, true)).toBe(false);
+    expect(isCounted({ 'user-agent': 'curl/8.7.1' }, true)).toBe(false);
+    expect(isCounted({}, true)).toBe(false);
+    expect(isCounted({ 'user-agent': BROWSER, dnt: '1' }, true)).toBe(false);
+    expect(isCounted({ 'user-agent': BROWSER, 'sec-gpc': '1' }, true)).toBe(false);
+    expect(isCounted({ 'user-agent': BROWSER }, false)).toBe(false);
   });
 });
 

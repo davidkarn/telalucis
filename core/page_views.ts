@@ -5,8 +5,9 @@
 // visitor has the same id all day, and is counted once in a day's visitors,
 // but has another the next day, and the id can't be turned back into an IP
 // address (the salt being gone, there's nothing to try addresses against).
-// Bots aren't counted, nor readers whose browsers ask not to be tracked (Do
-// Not Track, Global Privacy Control). Pure functions;
+// Only signed-in readers' views are counted; not bots', nor those of readers
+// whose browsers ask not to be tracked (Do Not Track, Global Privacy
+// Control). Pure functions;
 // api/page_views.controller.ts records the views.
 import { createHmac, randomBytes } from 'node:crypto';
 
@@ -44,12 +45,13 @@ export const clientIp = (headers: Headers, remoteAddress: string | undefined): s
 // that do say what they are.
 const BOT = /bot|crawl|spider|slurp|preview|fetch|scrape|headless|lighthouse|python|curl|wget|java\/|go-http|axios|node-fetch/i;
 
-// Whether a view with these headers is counted: not a bot's (nor one with no
-// user agent), and not from a browser asking not to be tracked
-export const isCounted = (headers: Headers): boolean => {
+// Whether a view with these headers is counted: a signed-in reader's, not a
+// bot's (nor one with no user agent), and not from a browser asking not to
+// be tracked
+export const isCounted = (headers: Headers, signedIn: boolean): boolean => {
   const userAgent = header(headers, 'user-agent');
 
-  return userAgent.length > 0 && !BOT.test(userAgent)
+  return signedIn && userAgent.length > 0 && !BOT.test(userAgent)
     && header(headers, 'dnt') !== '1' && header(headers, 'sec-gpc') !== '1';
 };
 

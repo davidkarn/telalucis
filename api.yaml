@@ -2247,8 +2247,9 @@ paths:
         whether the reader was signed in, and an anonymous id of the visitor: a hash of their IP
         address (X-Real-IP) and user agent with a salt kept only for its UTC day, so a visitor is
         counted once a day but can't be followed across days or traced to an address. No IP
-        address, user agent or user id is kept. Views from bots, from browsers sending DNT: 1 or
-        Sec-GPC: 1, and of books there are none of, are taken and not kept.
+        address, user agent or user id is kept. Only signed-in readers' views are kept: those of
+        readers not signed in, from bots, from browsers sending DNT: 1 or Sec-GPC: 1, and of books
+        there are none of, are taken and not kept. It answers before the view is kept.
       requestBody:
         required: true
         content:

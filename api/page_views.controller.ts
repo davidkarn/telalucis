@@ -1,8 +1,8 @@
 // POST /views: the web app reports a page of a book shown to a reader, kept
 // for analytics with an anonymous id of the visitor (see core/page_views.ts).
-// Views from bots and from browsers asking not to be tracked are taken and
-// not kept, as are those of books there are none of: 204 either way, so the
-// app needn't care.
+// Views of readers not signed in, from bots and from browsers asking not to
+// be tracked are taken and not kept, as are those of books there are none of: 204 either way, so the
+// app needn't care. It answers before the view is kept.
 import {
   BadRequestException, Body, Controller, HttpCode, Inject, Injectable, Logger, Post, Req,
 } from '@nestjs/common';
@@ -35,15 +35,18 @@ export class PageViewsService {
     }
   }
 
+  // (what it needs of the request read first: it's kept after answering, the
+  // request's socket maybe gone by then)
   async record(view: ReportedView, req: Request): Promise<void> {
-    if (isCounted(req.headers)) {
-      const salt = await this.saltOf(dayOf(new Date()));
-      const ip   = clientIp(req.headers, req.socket.remoteAddress);
+    const signedIn = req.user !== undefined && req.user !== null;
+
+    if (isCounted(req.headers, signedIn)) {
+      const ip        = clientIp(req.headers, req.socket.remoteAddress);
+      const userAgent = req.headers['user-agent'] ?? '';
+      const salt      = await this.saltOf(dayOf(new Date()));
 
       await PageViewActions.savePageView(this.db, {
-        ...view,
-        visitorId: visitorId(salt, ip, req.headers['user-agent'] ?? ''),
-        signedIn:  req.user !== undefined && req.user !== null,
+        ...view, visitorId: visitorId(salt, ip, userAgent), signedIn,
       });
     }
   }
@@ -55,15 +58,17 @@ export class PageViewsController {
 
   @Post()
   @HttpCode(204)
-  async report(@Body() body: unknown, @Req() req: Request): Promise<void> {
+  report(@Body() body: unknown, @Req() req: Request): void {
     const view = reportedView(body);
 
     if ('error' in view) {
       throw new BadRequestException(view.error);
     }
     else {
-      // a view that can't be kept is logged, not the reader's problem
-      await this.views.record(view, req).catch((e: unknown) => {
+      // kept after answering, the database being a round trip away and the
+      // app not waiting on it; a view that can't be kept is logged, not the
+      // reader's problem
+      void this.views.record(view, req).catch((e: unknown) => {
         const message = e instanceof Error ? e.message : String(e);
         logger.error(`couldn't record a view of ${ view.bookId }: ${ message }`);
       });
