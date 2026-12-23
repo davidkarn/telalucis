@@ -721,6 +721,11 @@ export const moveQueuedBookToBottom = (id: string): Promise<{ id: string }> => (
   requestJson('POST', `/admin/queued-books/${encodeURIComponent(id)}/move-to-bottom`)
 );
 
+// Put a book stuck importing back in the queue, for process-ocred-books to import again
+export const resetQueuedBookImport = (id: string): Promise<{ id: string, status: 'inProgress' }> => (
+  requestJson('POST', `/admin/queued-books/${encodeURIComponent(id)}/reset-import`)
+);
+
 // From the most to the least likely to be in the public domain (core/copyright_status.ts)
 export const COPYRIGHT_STATUSES = [
   'likely_public_domain', 'probably_public_domain', 'doubtful_public_domain', 'likely_copyrighted',

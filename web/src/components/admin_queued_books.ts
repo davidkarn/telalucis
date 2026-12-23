@@ -3,16 +3,17 @@
 // added or last updated, the latest first; then in queue order. Searchable by title and author,
 // and filtered by status. The search, filter, sort and page are kept in the URL
 // (?q=&status=&sort=&page=). A book waiting for a command can be moved to the top of the queue, to
-// be taken next of those with its status, or to the bottom, to be taken last.
+// be taken next of those with its status, or to the bottom, to be taken last. A book stuck
+// importing can be put back in the queue, to be imported again.
 import { createElement as __ } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { match } from 'ts-pattern'
 import {
-  moveQueuedBookToBottom, moveQueuedBookToTop, type AdminQueuedBook, type AdminQueuedBookList, type QueuedBookSort, type QueueStatus,
+  moveQueuedBookToBottom, moveQueuedBookToTop, resetQueuedBookImport, type AdminQueuedBook, type AdminQueuedBookList, type QueuedBookSort, type QueueStatus,
 } from '../api'
 import { adminQueuedBooksQuery } from '../queries'
-import { QUEUE_STATUSES, STATUS_LABELS, TAKEN_IN_ORDER } from '../core/queued_books'
+import { IMPORTING, QUEUE_STATUSES, STATUS_LABELS, TAKEN_IN_ORDER } from '../core/queued_books'
 import { formatDateTime } from '../lib'
 import Pager from './pager'
 import { AdminSearch } from './admin_search'
@@ -170,8 +171,17 @@ function QueuedBookRow({book: b}: {book: AdminQueuedBook}) {
 
   const moveToTop    = useMutation({ mutationFn: () => moveQueuedBookToTop(b.id), onSuccess: moved });
   const moveToBottom = useMutation({ mutationFn: () => moveQueuedBookToBottom(b.id), onSuccess: moved });
-  const moving       = moveToTop.isPending || moveToBottom.isPending;
-  const error        = moveToTop.error ?? moveToBottom.error;
+  const reset        = useMutation({ mutationFn: () => resetQueuedBookImport(b.id), onSuccess: moved });
+  const moving       = moveToTop.isPending || moveToBottom.isPending || reset.isPending;
+  const error        = moveToTop.error ?? moveToBottom.error ?? reset.error;
+
+  // (a run importing it now would import it a second time alongside another's)
+  const confirmReset = () => {
+    if (window.confirm(`Put “${ b.title }” back in the queue to import again? `
+      + 'Only do this if no process-ocred-books run is importing it now.')) {
+      reset.mutate();
+    }
+  };
 
   return (
     __('tr', {className: b.prioritizedAt === null ? '' : 'prioritized'},
@@ -232,6 +242,13 @@ function QueuedBookRow({book: b}: {book: AdminQueuedBook}) {
           title:    `Take it last of the books ${ STATUS_LABELS[b.status].toLowerCase() }`,
           onClick:  () => moveToBottom.mutate(),
         }, moveToBottom.isPending ? 'Moving…' : 'Move to bottom'),
+        b.status === IMPORTING && __('button', {
+          type:     'button',
+          disabled: moving,
+          title:    "Its import stopped before it finished: put it back with the books "
+            + `${ STATUS_LABELS.inProgress.toLowerCase() }, to import again`,
+          onClick:  confirmReset,
+        }, reset.isPending ? 'Resetting…' : 'Reset import'),
         error !== null && __('p', {className: 'error'}, error.message)
       ),
     )

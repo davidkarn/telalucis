@@ -2692,6 +2692,44 @@ paths:
           description: not signed in
         '404':
           description: no such queued book
+  /admin/queued-books/{id}/reset-import:
+    post:
+      tags:
+        - Admin
+      summary: >-
+        Put a book stuck importing (status processingContents: its import stopped before it
+        finished) back in the queue (inProgress), for process-ocred-books to import again. Needs
+        the session cookie from POST /admin/login.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: put back in the queue
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - id
+                  - status
+                properties:
+                  id:
+                    type: string
+                  status:
+                    type: string
+                    enum: [inProgress]
+        '400':
+          description: id isn't a number
+        '401':
+          description: not signed in
+        '404':
+          description: no such queued book
+        '409':
+          description: the book isn't importing (its status isn't processingContents)
   /admin/copyright/{bookId}:
     post:
       tags:

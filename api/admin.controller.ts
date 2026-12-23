@@ -1,7 +1,7 @@
 // The admin panel's endpoints (the frontend's /tl-admin): signing in and out, and the dashboard,
 // which only a signed-in admin can read (see AdminGuard and core/admin_auth.ts)
 import {
-  BadRequestException, Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post,
+  BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post,
   Query, Req, Res, ServiceUnavailableException, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { COPYRIGHT_FILTERS, COPYRIGHT_SORTS } from '../model/copyright_status_checks';
@@ -176,6 +176,30 @@ export class AdminController {
     }
     else {
       return { id };
+    }
+  }
+
+  // Put a book stuck importing (processingContents) back in the queue
+  // (inProgress), for process-ocred-books to import again
+  @Post('queued-books/:id/reset-import')
+  @HttpCode(200)
+  @UseGuards(AdminGuard)
+  async resetQueuedBookImport(@Param('id') id: string) {
+    if (!/^\d+$/.test(id)) {
+      throw new BadRequestException('id must be a queued book\'s number');
+    }
+    else {
+      const result = await this.admin.resetStuckImport(id);
+
+      if (result === 'notFound') {
+        throw new NotFoundException(`No queued book ${ id }`);
+      }
+      else if (result === 'notImporting') {
+        throw new ConflictException(`Queued book ${ id } isn't importing`);
+      }
+      else {
+        return { id, status: 'inProgress' };
+      }
     }
   }
 

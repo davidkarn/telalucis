@@ -87,6 +87,30 @@ const moveQueuedBookToBottom = async(db: Kysely<Database>, id: string): Promise<
   return result.numUpdatedRows > 0n;
 };
 
+// Put a book stuck importing (processingContents: its import stopped before it
+// finished or was put back) back in the queue (inProgress), for
+// process-ocred-books to import again. notFound: no such book; notImporting:
+// it has another status, left as it is.
+const resetStuckImport = async(
+  db: Kysely<Database>, id: string,
+): Promise<'reset' | 'notFound' | 'notImporting'> => {
+  const result = await db.updateTable('queued_book_imports')
+    .set({ status: 'inProgress' })
+    .where('id', '=', id)
+    .where('status', '=', 'processingContents')
+    .executeTakeFirst();
+
+  if (result.numUpdatedRows > 0n) {
+    return 'reset';
+  }
+  else {
+    const book = await db.selectFrom('queued_book_imports').select('id')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return book === undefined ? 'notFound' : 'notImporting';
+  }
+};
+
 // A queued book imported as the book bookId
 const markQueuedBookImported = (db: Kysely<Database>, id: string, bookId: string) => (
   db.updateTable('queued_book_imports')
@@ -182,5 +206,10 @@ export const QueuedBookImportsQueries = {
   findNextQueuedBook, findNextQueuedBooks, findQueuedBooksWithIds, countByStatus, findQueuedBookNames, findQueuedUrls,
 };
 export const QueuedBookImportsActions = {
-  queueBook, setQueuedBookStatus, markQueuedBookImported, moveQueuedBookToTop, moveQueuedBookToBottom,
+  queueBook,
+  setQueuedBookStatus,
+  markQueuedBookImported,
+  moveQueuedBookToTop,
+  moveQueuedBookToBottom,
+  resetStuckImport,
 };

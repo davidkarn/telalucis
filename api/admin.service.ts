@@ -381,6 +381,12 @@ export class AdminService {
     return QueuedBookImportsActions.moveQueuedBookToBottom(this.db, id);
   }
 
+  // Put a book stuck importing back in the queue, to be imported again (see
+  // QueuedBookImportsActions.resetStuckImport)
+  resetStuckImport(id: string): Promise<'reset' | 'notFound' | 'notImporting'> {
+    return QueuedBookImportsActions.resetStuckImport(this.db, id);
+  }
+
   // A page of the books with their latest copyright status checks, those whose title or author
   // contains `query`, filtered by status and sorted by title, status or when last checked; and
   // how many there are in all
