@@ -17,6 +17,9 @@ export type SeoRoute =
   | { kind: 'journals' }
   | { kind: 'journal', journalId: string }
   | { kind: 'journalIssue', journalId: string, issueId: string }
+  // the categories, by group (?group= narrows the app's, not this, which lists them all)
+  | { kind: 'categories' }
+  | { kind: 'category', categoryId: string }
   | { kind: 'book', bookId: string, volume?: number, pageId?: number }
   // several books open side by side: not indexed, each book's own URL is
   | { kind: 'books', bookIds: string[] }
@@ -96,6 +99,12 @@ export const seoRouteOf = (pathname: string): SeoRoute => {
   else if (parts[0] === 'journals' && parts.length === 4 && parts[2] === 'issues') {
     return { kind: 'journalIssue', journalId: parts[1]!, issueId: parts[3]! };
   }
+  else if (parts[0] === 'categories' && parts.length === 1) {
+    return { kind: 'categories' };
+  }
+  else if (parts[0] === 'categories' && parts.length === 2) {
+    return { kind: 'category', categoryId: parts[1]! };
+  }
   else {
     return { kind: 'other' };
   }
@@ -111,6 +120,68 @@ export const journalPath = (journalId: string) => '/journals/' + enc(journalId);
 export const journalIssuePath = (journalId: string, issueId: string) => (
   journalPath(journalId) + '/issues/' + enc(issueId)
 );
+export const categoryPath = (categoryId: string) => '/categories/' + enc(categoryId);
+// a group's categories (as web/src/core/categories.ts names it), all groups' with none
+export const categoryGroupPath = (group?: string) => (
+  group === undefined ? '/categories' : '/categories?group=' + enc(group.toLowerCase())
+);
+
+// Words that start a part of a name saying what someone was, not their given names
+const TITLE_WORDS = new Set([
+  'abbot', 'abbess', 'archbishop', 'bishop', 'cardinal', 'count', 'deacon', 'dean', 'duke', 'emperor',
+  'king', 'monk', 'patriarch', 'pope', 'presbyter', 'priest', 'prior', 'queen', 'saint',
+]);
+
+// A part of a catalogue name giving when someone lived ("1852-1922", "-approximately 804",
+// "active 9th century", "b. 1870")
+const isDatePart = (part: string): boolean => /\d/.test(part) && /^[-\d?.\s]|^(active|approximately|born|died)\b|^(b|d|fl)\./i.test(part);
+
+// The year a catalogue name's dates start from (a century's start for "active 9th century");
+// null for none
+const firstYear = (dates: string[]): number | null => {
+  const century = /(\d{1,2})(st|nd|rd|th) century/i.exec(dates.join(' '));
+  const year    = /\d{3,4}/.exec(dates.join(' '));
+
+  return century !== null ? (Number(century[1]) - 1) * 100 : year !== null ? Number(year[0]) : null;
+};
+
+// An author's name as read, from a library catalogue's form of it (authors.name, books.author):
+// "Pohle, Joseph, 1852-1922" is "Joseph Pohle", "Braulio, Saint, Bishop of Zaragoza,
+// approximately 585-651" "Saint Braulio, Bishop of Zaragoza", "Pius XI, Pope, 1857-1939" "Pope
+// Pius XI", "Iso, of Saint Gall, -871" "Iso of Saint Gall". A name not in that form is as it is.
+// The given names after a surname are told from a title by its words, and by the dates: one
+// living before 1400 is not filed by surname ("Guntherus, Cisterciensis").
+export const authorName = (name: string): string => {
+  const parts                      = name.split(/,\s*/).map((p) => p.trim()).filter((p) => p.length > 0);
+  const dates                      = parts.filter(isDatePart);
+  const named                      = parts.filter((p) => !isDatePart(p)).map((p) => p.replace(/\s*\([^)]*\)/g, ''));
+  const saint                      = named.slice(1).some((p) => p === 'Saint');
+  const pope                       = named.slice(1).some((p) => p === 'Pope');
+  const rest                       = named.filter((p, i) => i === 0 || (p !== 'Saint' && p !== 'Pope'));
+  const year                       = firstYear(dates);
+  const [first, second, ...others] = rest;
+
+  if (first === undefined || (parts.length === 1)) {
+    return name.trim();
+  }
+  else {
+    const joined          = second !== undefined && /^(of|de|the|von|van|da|di)\s/i.test(second)
+      ? [`${ first } ${ second }`, ...others]
+      : rest;
+    const inverted        = joined === rest && second !== undefined && others.length === 0
+      // (a surname of several words, "Le Brun Desmarettes", only with modern dates)
+      && (/^[\p{Lu}][\p{L}'-]*$/u.test(first)
+        || (year !== null && /^[\p{Lu}][\p{L}'-]*( [\p{Lu}][\p{L}'-]*)+$/u.test(first)))
+      && /^[\p{Lu}][\p{L}.' -]*$/u.test(second)
+      && !TITLE_WORDS.has(second.split(/\s/)[0]!.toLowerCase()) && (year === null || year >= 1400);
+    const [head, ...tail] = inverted ? [`${ second } ${ first }`] : joined;
+
+    return [
+      (pope ? 'Pope ' : saint ? 'Saint ' : '') + head!,
+      ...tail,
+    ].join(', ');
+  }
+};
 
 export const escapeHtml = (s: string): string => (
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -150,6 +221,8 @@ export type SeoDocument = {
   initialData?: unknown,
   // the API paths the app asks for next (as /api/...), fetched while its script loads
   preloads?: string[],
+  // the language of its text (<html lang>: 'la'); the template's ('en') when not given
+  language?: string,
 };
 
 // The id of the <script> holding a page's initialData
@@ -219,6 +292,11 @@ const headTags = (doc: SeoDocument): string => [
 // in #root
 export const renderDocument = (template: string, doc: SeoDocument): string => (
   template
+    .replace(/<html(\s[^>]*)?>/, (tag) => (doc.language === undefined
+      ? tag
+      : /\slang="[^"]*"/.test(tag)
+        ? tag.replace(/\slang="[^"]*"/, ` lang="${ escapeHtml(doc.language) }"`)
+        : tag.replace(/^<html/, `<html lang="${ escapeHtml(doc.language) }"`)))
     .replace(/<title>[\s\S]*?<\/title>/, () => headTags(doc))
     .replace(/<div id="root"><\/div>/, () => `<div id="root">${ doc.body }</div>`)
 );
@@ -242,7 +320,40 @@ const bookItem = (b: BookSummaryForSeo) => (
   link(bookPath(b.id), b.title) + (b.author.length > 0 ? ' — ' + escapeHtml(b.author) : '')
 );
 
-export const homeDocument = (origin: string): SeoDocument => ({
+const bookList = (heading: string, books: BookSummaryForSeo[]): string => (
+  books.length === 0 ? '' : `<h2>${ escapeHtml(heading) }</h2>` + list(books.map(bookItem))
+);
+
+// A group of categories, each with how many books it holds, the most first
+export type CategoryGroupForSeo = {
+  name: string,
+  categories: { id: string, name: string, bookCount: number }[],
+};
+
+// What the home page lists, as the app's does (web/src/pages/home.ts): the
+// top categories of some groups, and the books cited most
+export type HomeForSeo = {
+  groups: CategoryGroupForSeo[],
+  mostCited: BookSummaryForSeo[],
+};
+
+// The groups the home page offers to browse by, beneath its categories (as
+// web/src/pages/home.ts)
+const BROWSE_GROUPS = [
+  { name: 'Era', label: 'By era' },
+  { name: 'Audience', label: 'By audience' },
+  { name: 'School of thought', label: 'By school of thought' },
+];
+
+const categoryItem = (c: { id: string, name: string, bookCount: number }) => (
+  link(categoryPath(c.id), c.name) + ` (${ c.bookCount })`
+);
+
+const groupLists = (groups: CategoryGroupForSeo[]): string => groups
+  .map((g) => `<h2>${ escapeHtml(g.name) }</h2>` + list(g.categories.map(categoryItem)))
+  .join('');
+
+export const homeDocument = (origin: string, home?: HomeForSeo): SeoDocument => ({
   status:       200,
   title:        `${ SITE_NAME } - Library`,
   description:  'A library of scanned books and journals of theology and philosophy, with the '
@@ -250,7 +361,71 @@ export const homeDocument = (origin: string): SeoDocument => ({
   canonicalUrl: origin + '/',
   index:        true,
   jsonLd:       { '@context': 'https://schema.org', '@type': 'WebSite', name: SITE_NAME, url: origin + '/' },
-  body:         main(`<h1>${ SITE_NAME }</h1>`),
+  body:         main(
+    `<h1>${ SITE_NAME }</h1>`,
+    '<p>A library of scanned books and journals of theology and philosophy, with the '
+      + 'citations between them linked page to page.</p>',
+    `<nav>${ [
+      link('/library', 'All books'),
+      link('/library/latin', 'Latin books'),
+      ...BROWSE_GROUPS.map((g) => link(categoryGroupPath(g.name), g.label)),
+      link(categoryGroupPath(), 'All categories'),
+    ].join(' · ') }</nav>`,
+    home === undefined ? '' : groupLists(home.groups),
+    home === undefined ? '' : bookList('Most cited', home.mostCited),
+  ),
+});
+
+// Every group of categories, with all its categories holding books
+export const categoriesDocument = (origin: string, groups: CategoryGroupForSeo[]): SeoDocument => ({
+  status:       200,
+  title:        `${ SITE_NAME } - Categories`,
+  description:  truncate(`The books of ${ SITE_NAME } by ${
+    groups.map((g) => g.name.toLowerCase()).join(', ') }.`, 160),
+  canonicalUrl: origin + categoryGroupPath(),
+  index:        true,
+  body:         main('<h1>Categories</h1>', groupLists(groups)),
+});
+
+export type CategoryForSeo = {
+  id: string, name: string, group: string, description: string,
+  parentId: string | null, parentName: string | null,
+};
+
+// A category: its books, and the other categories they're in (with how many of them)
+export const categoryDocument = (
+  origin: string,
+  category: CategoryForSeo,
+  books: BookSummaryForSeo[],
+  bookCount: number,
+  others: (CategoryGroupForSeo['categories'][number] & { group: string })[],
+): SeoDocument => ({
+  status:       200,
+  title:        `${ category.name } - ${ category.group } - ${ SITE_NAME }`,
+  description:  truncate(category.description.trim().length > 0
+    ? category.description.trim()
+    : `${ bookCount } ${ bookCount === 1 ? 'book' : 'books' } in ${ category.name }: `
+      + books.map((b) => b.title).join('; '), 160),
+  canonicalUrl: origin + categoryPath(category.id),
+  index:        true,
+  jsonLd:       {
+    '@context': 'https://schema.org',
+    '@type':    'CollectionPage',
+    name:       category.name,
+    url:        origin + categoryPath(category.id),
+  },
+  body:         main(
+    `<h1>${ escapeHtml(category.name) }</h1>`,
+    `<p>${ [
+      link(categoryGroupPath(category.group), category.group),
+      category.parentId === null || category.parentName === null
+        ? ''
+        : link(categoryPath(category.parentId), category.parentName),
+    ].filter((p) => p.length > 0).join(' · ') }</p>`,
+    category.description.trim().length > 0 ? `<p>${ escapeHtml(category.description.trim()) }</p>` : '',
+    bookList(`Books (${ bookCount })`, books),
+    others.length === 0 ? '' : '<h2>Their other categories</h2>' + list(others.map(categoryItem)),
+  ),
 });
 
 export const authorsDocument = (
@@ -261,28 +436,32 @@ export const authorsDocument = (
   description:  `The authors of the books in ${ SITE_NAME }.`,
   canonicalUrl: origin + '/authors',
   index:        true,
-  body:         main('<h1>Authors</h1>', list(authors.map((a) => link(authorPath(a.id), a.name)))),
+  body:         main('<h1>Authors</h1>', list(authors.map((a) => link(authorPath(a.id), authorName(a.name))))),
 });
 
 export const authorDocument = (
   origin: string,
   author: { id: string, name: string, bookCount: number },
   books: BookSummaryForSeo[],
-): SeoDocument => ({
-  status:       200,
-  title:        `${ SITE_NAME } - ${ author.name }`,
-  description:  truncate(`${ author.bookCount } ${ author.bookCount === 1 ? 'work' : 'works' } by `
-    + `${ author.name }: ${ books.map((b) => b.title).join('; ') }`, 160),
-  canonicalUrl: origin + authorPath(author.id),
-  index:        true,
-  jsonLd:       {
-    '@context': 'https://schema.org',
-    '@type':    'Person',
-    name:       author.name,
-    url:        origin + authorPath(author.id),
-  },
-  body:         main(`<h1>${ escapeHtml(author.name) }</h1>`, list(books.map(bookItem))),
-});
+): SeoDocument => {
+  const name = authorName(author.name);
+
+  return {
+    status:       200,
+    title:        `${ SITE_NAME } - ${ name }`,
+    description:  truncate(`${ author.bookCount } ${ author.bookCount === 1 ? 'work' : 'works' } by `
+    + `${ name }: ${ books.map((b) => b.title).join('; ') }`, 160),
+    canonicalUrl: origin + authorPath(author.id),
+    index:        true,
+    jsonLd:       {
+      '@context': 'https://schema.org',
+      '@type':    'Person',
+      name:       name,
+      url:        origin + authorPath(author.id),
+    },
+    body:         main(`<h1>${ escapeHtml(name) }</h1>`, list(books.map(bookItem))),
+  };
+};
 
 export const journalsDocument = (
   origin: string, journals: { id: string, name: string }[],
@@ -402,7 +581,32 @@ export type BookForSeo = {
   coverPhotoPath?: string,
   pageCount: number,
   contents: { pageId: number, label: string }[],
+  // the language of its text ('en', 'la'); null when not known
+  language: string | null,
+  // its reading sections (sectionsList), listed when it has no table of contents
+  sections: { pageId: number, label: string }[],
+  // what the book's own page lists besides its contents (see BooksService.overview)
+  overview?: BookOverviewForSeo,
 };
+
+export type BookOverviewForSeo = {
+  categories: { id: string, group: string, name: string }[],
+  citedBy: BookSummaryForSeo[],
+  cites: BookSummaryForSeo[],
+  related: BookSummaryForSeo[],
+};
+
+// A book's reading sections (core/reading_sections.ts) as a list, a section in
+// parts named with its part ("Chapter 4 (part 2 of 3)"); the untitled left out
+export const sectionsList = (sections: {
+  title: string, part?: { number: number, of: number }, firstPageId: number,
+}[]): { pageId: number, label: string }[] => sections
+  .filter((s) => s.title.trim().length > 0)
+  .map((s) => ({
+    pageId: s.firstPageId,
+    label:  s.title.trim() + (s.part === undefined ? '' : ` (part ${ s.part.number } of ${ s.part.of })`),
+  }))
+  .slice(0, MAX_CONTENTS);
 
 const PART_LABELS: Record<string, string> = {
   book:     'Book',
@@ -443,10 +647,18 @@ export const contentsList = (
   })
   .slice(0, MAX_CONTENTS);
 
+// A citation in a page's footnotes: the work it names, and the book (and page
+// of it) it's linked to, null when it isn't
+export type PageCitationForSeo = {
+  title: string,
+  author: string,
+  cited: { bookId: string, pageId: number | null } | null,
+};
+
 export type PageForSeo = {
   pageNumber: number,
   printedPageNumber: string,
-  blocks: { label: string, html: string }[],
+  blocks: { label: string, html: string, citations?: PageCitationForSeo[] }[],
   previousPageId: number | null,
   nextPageId: number | null,
 };
@@ -470,7 +682,7 @@ const pageBody = (texts: { label: string, text: string }[]): string => texts
 
 const byLine = (book: BookForSeo): string => (
   book.authors.length > 0
-    ? 'by ' + book.authors.map((a) => link(authorPath(a.id), a.name)).join(', ')
+    ? 'by ' + book.authors.map((a) => link(authorPath(a.id), authorName(a.name))).join(', ')
     : book.author.length > 0 ? 'by ' + escapeHtml(book.author) : ''
 );
 
@@ -490,25 +702,64 @@ export const pageLabel = (page: Pick<PageForSeo, 'printedPageNumber' | 'pageNumb
   }
 };
 
+// The works a page's footnotes cite that are in the library, each linked to
+// the page cited (else the book), once
+export const citedWorks = (
+  page: Pick<PageForSeo, 'blocks'>,
+): { href: string, label: string }[] => {
+  const works = page.blocks.flatMap((b) => b.citations ?? []).flatMap((c) => {
+    if (c.cited === null) {
+      return [];
+    }
+    else {
+      const name = c.title.trim().length > 0 ? c.title.trim() : c.author.trim();
+      return name.length === 0 ? [] : [{
+        href:  bookPath(c.cited.bookId, c.cited.pageId ?? undefined),
+        label: c.author.trim().length > 0 && name !== c.author.trim() ? `${ name } — ${ c.author.trim() }` : name,
+      }];
+    }
+  });
+
+  return works.filter((w, i) => works.findIndex((o) => o.href === w.href) === i);
+};
+
+// A book's categories, its citing and cited books and those related, as its page lists them
+const overviewBody = (overview: BookOverviewForSeo | undefined): string => (
+  overview === undefined ? '' : [
+    overview.categories.length === 0 ? '' : '<h2>Categories</h2>' + list(
+      overview.categories.map((c) => link('/categories/' + enc(c.id), c.name)),
+    ),
+    bookList('Cited by', overview.citedBy),
+    bookList('Cites', overview.cites),
+    bookList('Related books', overview.related),
+  ].join('')
+);
+
 // A book (page undefined: its first page, or its table of contents) or one of its pages
 export const bookDocument = (origin: string, book: BookForSeo, page?: PageForSeo): SeoDocument => {
-  const url      = origin + bookPath(book.id, page?.pageNumber);
-  const texts    = page === undefined ? [] : pageTexts(page);
-  const prose    = texts.filter((t) => t.label !== 'Footnote').map((t) => t.text).join(' ');
-  const where    = book.issue === null ? '' : `${ book.issue.journalName }, ${ issueTitle(book.issue) }`;
-  const heading  = book.author.length > 0 ? `${ book.title } - ${ book.author }` : book.title;
+  const url   = origin + bookPath(book.id, page?.pageNumber);
+  const texts = page === undefined ? [] : pageTexts(page);
+  const prose = texts.filter((t) => t.label !== 'Footnote').map((t) => t.text).join(' ');
+  const where = book.issue === null ? '' : `${ book.issue.journalName }, ${ issueTitle(book.issue) }`;
+  // its authors as the authors table names them ("Braulio of Zaragoza"), else as its catalogue
+  // record has them ("Braulio, Saint, Bishop of Zaragoza, approximately 585-651")
+  const byName   = book.authors.length > 0 ? book.authors.map((a) => authorName(a.name)).join(', ') : authorName(book.author);
+  const heading  = byName.length > 0 ? `${ book.title } - ${ byName }` : book.title;
   const imageUrl = book.coverPhotoPath === undefined
     ? undefined
     : /^https?:\/\//.test(book.coverPhotoPath)
       ? book.coverPhotoPath
       : origin + '/' + book.coverPhotoPath.replace(/^\/+/, '');
+  // its subjects, for its description (its other categories: its era, audience...)
+  const subjects = (book.overview?.categories ?? []).filter((c) => c.group === 'Subject').map((c) => c.name);
+  const keywords = (book.overview?.categories ?? []).map((c) => c.name);
   const work     = {
     '@type': book.issue === null ? 'Book' : 'ScholarlyArticle',
     name:    book.title,
     url:     origin + bookPath(book.id),
     ...(book.authors.length > 0 || book.author.length > 0 ? {
       author: book.authors.length > 0
-        ? book.authors.map((a) => ({ '@type': 'Person', name: a.name, url: origin + authorPath(a.id) }))
+        ? book.authors.map((a) => ({ '@type': 'Person', name: authorName(a.name), url: origin + authorPath(a.id) }))
         : { '@type': 'Person', name: book.author },
     } : {}),
     ...(book.issue === null ? { numberOfPages: book.pageCount } : {
@@ -520,15 +771,26 @@ export const bookDocument = (origin: string, book: BookForSeo, page?: PageForSeo
       },
     }),
     ...(imageUrl === undefined ? {} : { image: imageUrl }),
+    ...(book.language === null ? {} : { inLanguage: book.language }),
+    ...(keywords.length === 0 ? {} : { keywords: keywords.join(', ') }),
+    ...((book.overview?.cites ?? []).length === 0 ? {} : {
+      citation: book.overview!.cites.map((b) => ({
+        '@type': 'Book', name: b.title, url: origin + bookPath(b.id),
+      })),
+    }),
   };
   const pageNav  = page === undefined ? '' : `<nav>${ [
     page.previousPageId === null ? '' : link(bookPath(book.id, page.previousPageId), 'Previous page'),
     link(bookPath(book.id), 'Contents'),
     page.nextPageId === null ? '' : link(bookPath(book.id, page.nextPageId), 'Next page'),
   ].filter((s) => s.length > 0).join(' · ') }</nav>`;
-  const contents = page !== undefined || book.contents.length === 0 ? '' : '<h2>Contents</h2>' + list(
-    book.contents.map((c) => link(bookPath(book.id, c.pageId), c.label)),
+  const entries  = book.contents.length > 0 ? book.contents : book.sections;
+  const contents = page !== undefined || entries.length === 0 ? '' : '<h2>Contents</h2>' + list(
+    entries.map((c) => link(bookPath(book.id, c.pageId), c.label)),
   );
+  const cited    = page === undefined ? [] : citedWorks(page);
+  const citedOn  = cited.length === 0 ? '' : '<h2>Works cited on this page</h2>'
+    + list(cited.map((w) => link(w.href, w.label)));
 
   return {
     status:       200,
@@ -538,14 +800,16 @@ export const bookDocument = (origin: string, book: BookForSeo, page?: PageForSeo
         ? prose
         : [
             book.title,
-            book.author.length > 0 ? `by ${ book.author }` : '',
+            byName.length > 0 ? `by ${ byName }` : '',
             where.length > 0 ? `in ${ where }` : `${ book.pageCount } pages`,
-          ].filter((s) => s.length > 0).join(', ') + '.',
+          ].filter((s) => s.length > 0).join(', ') + '.'
+          + (subjects.length > 0 ? ` On ${ subjects.join(', ') }.` : ''),
       160,
     ),
     canonicalUrl: url,
     index:        true,
     ...(imageUrl === undefined ? {} : { imageUrl }),
+    ...(book.language === null ? {} : { language: book.language }),
     jsonLd:       page === undefined
       ? { '@context': 'https://schema.org', ...work }
       : {
@@ -565,8 +829,9 @@ export const bookDocument = (origin: string, book: BookForSeo, page?: PageForSeo
       ].filter((s) => s.length > 0).join(' ') }</p>`,
       page === undefined
         ? ''
-        : `<p>${ escapeHtml(pageLabel(page)) }</p>${ pageNav }${ pageBody(texts) }${ pageNav }`,
+        : `<p>${ escapeHtml(pageLabel(page)) }</p>${ pageNav }${ pageBody(texts) }${ citedOn }${ pageNav }`,
       contents,
+      page === undefined ? overviewBody(book.overview) : '',
       '</article>',
     ),
   };
@@ -624,10 +889,19 @@ export const robotsTxt = (origin: string): string => [
 
 const escapeXml = (s: string) => escapeHtml(s);
 
-export const urlsetXml = (urls: string[]): string => [
+// A sitemap's URL, with when what's there last changed (lastmod: a date), when known
+export type SitemapUrl = string | { loc: string, lastmod: Date | null };
+
+const urlXml = (u: SitemapUrl): string => {
+  const { loc, lastmod } = typeof u === 'string' ? { loc: u, lastmod: null } : u;
+  return `<url><loc>${ escapeXml(loc) }</loc>${
+    lastmod === null ? '' : `<lastmod>${ lastmod.toISOString().slice(0, 10) }</lastmod>` }</url>`;
+};
+
+export const urlsetXml = (urls: SitemapUrl[]): string => [
   '<?xml version="1.0" encoding="UTF-8"?>',
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-  ...urls.map((u) => `<url><loc>${ escapeXml(u) }</loc></url>`),
+  ...urls.map(urlXml),
   '</urlset>',
   '',
 ].join('\n');

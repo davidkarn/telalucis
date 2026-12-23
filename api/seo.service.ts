@@ -6,14 +6,16 @@ import type { Kysely } from 'kysely';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  authorDocument, authorPath, authorsDocument, bookDocument, bookInitialData, bookPath, bookPreloads,
-  contentsList,
+  authorDocument, authorPath, categoriesDocument, categoryDocument, categoryPath, authorsDocument, bookDocument, bookInitialData, bookPath, bookPreloads,
+  contentsList, sectionsList,
   homeDocument, journalDocument, journalIssueDocument, journalIssuePath, journalPath,
   journalsDocument, notFoundDocument, openBooksDocument, renderDocument, robotsTxt, seoRouteOf,
   sitemapIndexXml, sitemapNames, sitemapOf, unindexedDocument, urlsetXml, withheldDocument,
   type BookForSeo, type BookSummaryForSeo, type PageForSeo, type SeoDocument,
 } from '../core/seo';
 import { WITHHELD_MESSAGE } from '../core/copyright_status';
+import { CategoryQueries } from '../model/categories';
+import { CopyrightStatusCheckSql } from '../model/copyright_status_checks';
 import { SeoQueries } from '../model/seo';
 import { AuthorsService } from './authors.service';
 import { BooksService } from './books.service';
@@ -23,6 +25,18 @@ import { JournalsService } from './journals.service';
 
 // The most books or issues an author's, journal's or issue's page lists
 const MAX_LISTED = 1000;
+
+// The most citing, cited and related books a book's page lists
+const MAX_OVERVIEW = 20;
+
+// The groups whose top categories the home page lists, and how many of each
+// (as web/src/pages/home.ts); and how many most-cited books it lists
+const HOME_GROUPS     = ['Subject', 'School of thought'];
+const HOME_CATEGORIES = 10;
+const HOME_MOST_CITED = 24;
+
+// The most of a category's other categories its page lists
+const MAX_OTHER_CATEGORIES = 40;
 
 // The built web app's index.html (WEB_INDEX_HTML; web/dist/index.html when it's been built,
 // else the app's source index.html, in development)
@@ -77,7 +91,11 @@ export class SeoService {
     try {
       switch (route.kind) {
       case 'home':
-        return homeDocument(origin);
+        return await this.homeDocument(origin);
+      case 'categories':
+        return categoriesDocument(origin, await this.categoryGroups());
+      case 'category':
+        return await this.categoryDocument(origin, route.categoryId);
       case 'authors':
         return authorsDocument(origin, await SeoQueries.findAuthorsWithBooks(this.db));
       case 'author':
@@ -103,6 +121,40 @@ export class SeoService {
       else {
         throw e;
       }
+    }
+  }
+
+  private async homeDocument(origin: string): Promise<SeoDocument> {
+    const [groups, mostCited] = await Promise.all([
+      CategoryQueries.findGroupsOfCategories(
+        this.db, HOME_GROUPS, HOME_CATEGORIES, CopyrightStatusCheckSql.withheldBookIds,
+      ),
+      this.books.mostCited({ length: HOME_MOST_CITED }),
+    ]);
+    return homeDocument(origin, { groups, mostCited });
+  }
+
+  // Every group of books' categories, with all their categories holding books
+  private categoryGroups() {
+    return CategoryQueries.findGroupsOfCategories(
+      this.db, [], undefined, CopyrightStatusCheckSql.withheldBookIds,
+    );
+  }
+
+  private async categoryDocument(origin: string, categoryId: string): Promise<SeoDocument> {
+    const id                        = /^[1-9]\d{0,17}$/.test(categoryId) ? categoryId : null;
+    const [category, books, others] = id === null ? [undefined, null, []] : await Promise.all([
+      CategoryQueries.findCategory(this.db, id),
+      this.books.search({ offset: 0, length: MAX_LISTED, categoryIds: [id] }),
+      CategoryQueries.findBookFacets(this.db, [id], CopyrightStatusCheckSql.isShownInSearches),
+    ]);
+
+    if (category === undefined || books === null) {
+      return notFoundDocument();
+    }
+    else {
+      const top = [...others].sort((a, b) => b.bookCount - a.bookCount).slice(0, MAX_OTHER_CATEGORIES);
+      return categoryDocument(origin, category, books.items, books.count, top);
     }
   }
 
@@ -148,10 +200,12 @@ export class SeoService {
     origin: string, bookId: string, volume: number | undefined, pageId: number | undefined,
   ): Promise<SeoDocument> {
     // all at once, the database being a round trip away
-    const [book, page, links] = await Promise.all([
+    // (the book's own page lists what its overview has: its pages, the book)
+    const [book, page, links, overview] = await Promise.all([
       this.books.get(bookId, { volume, pageId }),
       pageId === undefined ? null : this.books.getPage(bookId, pageId),
       SeoQueries.findBookLinks(this.db, bookId),
+      pageId === undefined ? this.books.overview(bookId, MAX_OVERVIEW) : undefined,
     ]);
 
     if (book === null || (pageId !== undefined && page === null)) {
@@ -169,6 +223,9 @@ export class SeoService {
         issue,
         pageCount: book.pageCount,
         contents:  contentsList(book.contents),
+        sections:  sectionsList(book.sections),
+        language:  book.language,
+        ...(overview === undefined ? {} : { overview }),
         ...(book.coverPhotoPath === undefined ? {} : { coverPhotoPath: book.coverPhotoPath }),
       };
       const pageIds                            = book.pageOrder
@@ -224,10 +281,13 @@ export class SeoService {
       return null;
     }
     else if (which.kind === 'books') {
-      const ids = await SeoQueries.findShownBookIds(this.db);
+      const [books, groups] = await Promise.all([
+        SeoQueries.findShownBooks(this.db), this.categoryGroups(),
+      ]);
       return urlsetXml([
-        origin + '/', origin + '/authors', origin + '/journals',
-        ...ids.map((id) => origin + bookPath(id)),
+        origin + '/', origin + '/authors', origin + '/journals', origin + '/categories',
+        ...groups.flatMap((g) => g.categories).map((c) => origin + categoryPath(c.id)),
+        ...books.map((b) => ({ loc: origin + bookPath(b.id), lastmod: b.updatedAt })),
       ]);
     }
     else if (which.kind === 'authors') {
@@ -246,7 +306,7 @@ export class SeoService {
       const pages = await SeoQueries.findShownPages(this.db, which.offset, which.limit);
       return pages.length === 0
         ? null
-        : urlsetXml(pages.map((p) => origin + bookPath(p.bookId, p.pageNumber)));
+        : urlsetXml(pages.map((p) => ({ loc: origin + bookPath(p.bookId, p.pageNumber), lastmod: p.updatedAt })));
     }
   }
 }

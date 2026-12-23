@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  bookDocument, bookInitialData, bookPreloads, contentsList, escapeHtml, issueTitle, openBooksDocument, pageLabel, pageTexts,
+  authorName, bookDocument, bookInitialData, categoriesDocument, categoryDocument, citedWorks, homeDocument, sectionsList, bookPreloads, contentsList, escapeHtml, issueTitle, openBooksDocument, pageLabel, pageTexts,
   renderDocument, robotsTxt, seoRouteOf, sitemapNames, sitemapOf, truncate, urlsetXml,
   SITEMAP_SIZE, type BookForSeo, type PageForSeo,
 } from './seo.ts';
@@ -18,6 +18,8 @@ const book = (over: Partial<BookForSeo> = {}): BookForSeo => ({
   issue:     null,
   pageCount: 104,
   contents:  [{ pageId: 3, label: 'Book I' }],
+  language:  'en',
+  sections:  [],
   ...over,
 });
 
@@ -56,6 +58,8 @@ describe('seoRouteOf', () => {
   });
 
   it('leaves other paths, and malformed ones, to the app', () => {
+    expect(seoRouteOf('/categories')).toEqual({ kind: 'categories' });
+    expect(seoRouteOf('/categories/12')).toEqual({ kind: 'category', categoryId: '12' });
     expect(seoRouteOf('/tl-admin/books')).toEqual({ kind: 'other' });
     expect(seoRouteOf('/books/a/chapters/3')).toEqual({ kind: 'other' });
     expect(seoRouteOf('/books/%E0%A4%A')).toEqual({ kind: 'other' });
@@ -170,9 +174,126 @@ describe('bookDocument', () => {
     expect(doc.description).toBe('Politics, by Aristotle, in The Modern Schoolman, Vol. 4, No. 2 · November 1927.');
   });
 
+  it('lists its reading sections when it has no table of contents', () => {
+    const doc = bookDocument(ORIGIN, book({
+      contents: [],
+      sections: sectionsList([
+        { title: 'Chapter 1', firstPageId: 5, lastPageId: 9 },
+        { title: 'Chapter 2', part: { number: 2, of: 3 }, firstPageId: 10, lastPageId: 12 },
+        { title: ' ', firstPageId: 13, lastPageId: 14 },
+      ]),
+    }));
+
+    expect(doc.body).toContain('<a href="/books/aristotle-politics/pages/5">Chapter 1</a>');
+    expect(doc.body).toContain('<a href="/books/aristotle-politics/pages/10">Chapter 2 (part 2 of 3)</a>');
+    expect(doc.body).not.toContain('/pages/13');
+  });
+
+  it('lists its categories and the books citing it, cited by it and related to it', () => {
+    const doc = bookDocument(ORIGIN, book({
+      overview: {
+        categories: [{ id: '7', group: 'Subject', name: 'Ethics' }, { id: '9', group: 'Era', name: 'Ancient' }],
+        citedBy:    [{ id: 'aquinas-politics', title: 'In Politicorum', author: 'Aquinas' }],
+        cites:      [{ id: 'plato-laws', title: 'Laws', author: 'Plato' }],
+        related:    [],
+      },
+    }));
+
+    expect(doc.body).toContain('<h2>Categories</h2><ul><li><a href="/categories/7">Ethics</a>');
+    expect(doc.body).toContain('<h2>Cited by</h2><ul><li><a href="/books/aquinas-politics">In Politicorum</a>');
+    expect(doc.body).toContain('<a href="/books/plato-laws">Laws</a>');
+    expect(doc.body).not.toContain('Related books');
+    expect(doc.description).toBe('Politics, by Aristotle, 104 pages. On Ethics.');
+    expect(doc.jsonLd).toMatchObject({
+      inLanguage: 'en', keywords: 'Ethics, Ancient', citation: [{ name: 'Laws', url: `${ ORIGIN }/books/plato-laws` }],
+    });
+  });
+
+  it('links the works a page cites that are in the library, once each', () => {
+    const laws  = { title: 'Laws', author: 'Plato', cited: { bookId: 'plato-laws', pageId: 40 } };
+    const other = { title: 'Ethics', author: 'Aristotle', cited: null };
+    const doc   = bookDocument(ORIGIN, book(), page({
+      blocks: [
+        { label: 'Text', html: '<p>Text<sup>1</sup></p>' },
+        { label: 'Footnote', html: '<p><sup>1</sup> Plato, Laws 739.</p>', citations: [laws, other, laws] },
+      ],
+    }));
+
+    expect(citedWorks(page({ blocks: [{ label: 'Footnote', html: '', citations: [laws, other, laws] }] })))
+      .toEqual([{ href: '/books/plato-laws/pages/40', label: 'Laws — Plato' }]);
+    expect(doc.body).toContain('<h2>Works cited on this page</h2><ul><li><a href="/books/plato-laws/pages/40">');
+  });
+
+  it('gives the page the language of the book', () => {
+    const html = renderDocument('<html lang="en"><head><title>x</title></head><body><div id="root"></div></body></html>',
+                                bookDocument(ORIGIN, book({ language: 'la' })));
+
+    expect(html).toContain('<html lang="la">');
+    expect(renderDocument(TEMPLATE, bookDocument(ORIGIN, book({ language: 'la' })))).toContain('<html lang="la">');
+    expect(renderDocument(TEMPLATE, bookDocument(ORIGIN, book({ language: null })))).toContain('<html>');
+  });
+
+  it('names its authors as they are said, not in a catalogue\'s form', () => {
+    const doc = bookDocument(ORIGIN, book({
+      author:  'Braulio, Saint, Bishop of Zaragoza, approximately 585-651',
+      authors: [{ id: '9', name: 'Braulio, Saint, Bishop of Zaragoza, approximately 585-651' }],
+    }));
+
+    expect(doc.title).toBe('Politics - Saint Braulio, Bishop of Zaragoza');
+    expect(doc.description).toBe('Politics, by Saint Braulio, Bishop of Zaragoza, 104 pages.');
+  });
+
   it('escapes what it is given', () => {
     const doc = bookDocument(ORIGIN, book({ title: '<script>alert(1)</script>' }));
     expect(doc.body).not.toContain('<script>');
+  });
+});
+
+describe('authorName', () => {
+  it('reads a catalogue\'s form of a name as the name is said', () => {
+    expect(authorName('Pohle, Joseph, 1852-1922')).toBe('Joseph Pohle');
+    expect(authorName('Church, R. W. (Richard William), 1815-1890')).toBe('R. W. Church');
+    expect(authorName('La Barre, Laurent-René de, 1558-1605')).toBe('Laurent-René de La Barre');
+    expect(authorName('Lepin, Marius, b. 1870')).toBe('Marius Lepin');
+    expect(authorName('Braulio, Saint, Bishop of Zaragoza, approximately 585-651')).toBe('Saint Braulio, Bishop of Zaragoza');
+    expect(authorName('Fulgentius, of Ruspe, Saint, 468-533')).toBe('Saint Fulgentius of Ruspe');
+    expect(authorName('Pius XI, Pope, 1857-1939')).toBe('Pope Pius XI');
+    expect(authorName('Eleca, Bishop of Zaragoza, active 9th century')).toBe('Eleca, Bishop of Zaragoza');
+  });
+
+  it('leaves alone a name that is not in that form, or that it cannot tell is', () => {
+    expect(authorName('Joseph Pohle')).toBe('Joseph Pohle');
+    expect(authorName('William F. Obering, S.J.')).toBe('William F. Obering, S.J.');
+    expect(authorName('The Rev. Wilfrid Lescher, O.P.')).toBe('The Rev. Wilfrid Lescher, O.P.');
+    expect(authorName('Guntherus, Cisterciensis, approximately 1150-approximately 1220')).toBe('Guntherus, Cisterciensis');
+    expect(authorName('')).toBe('');
+  });
+});
+
+describe('the home and categories pages', () => {
+  const groups = [{ name: 'Subject', categories: [{ id: '7', name: 'Ethics', bookCount: 12 }] }];
+
+  it('lists the top categories, the ways to browse and the books cited most on the home page', () => {
+    const doc = homeDocument(ORIGIN, { groups, mostCited: [{ id: 'plato-laws', title: 'Laws', author: 'Plato' }] });
+
+    expect(doc.body).toContain('<a href="/categories/7">Ethics</a> (12)');
+    expect(doc.body).toContain('<a href="/categories?group=school%20of%20thought">By school of thought</a>');
+    expect(doc.body).toContain('<h2>Most cited</h2><ul><li><a href="/books/plato-laws">Laws</a>');
+  });
+
+  it('lists every group\'s categories, and a category\'s books and other categories', () => {
+    const doc = categoryDocument(ORIGIN, {
+      id: '7', name: 'Ethics', group: 'Subject', description: '', parentId: '3', parentName: 'Philosophy',
+    }, [{ id: 'aristotle-politics', title: 'Politics', author: 'Aristotle' }], 12,
+                                 [{ id: '9', name: 'Ancient', group: 'Era', bookCount: 4 }]);
+
+    expect(categoriesDocument(ORIGIN, groups).body).toContain('<h2>Subject</h2>');
+    expect(doc.title).toBe('Ethics - Subject - Tela Lucis');
+    expect(doc.canonicalUrl).toBe(`${ ORIGIN }/categories/7`);
+    expect(doc.description).toBe('12 books in Ethics: Politics');
+    expect(doc.body).toContain('<a href="/categories?group=subject">Subject</a> · <a href="/categories/3">Philosophy</a>');
+    expect(doc.body).toContain('<h2>Books (12)</h2>');
+    expect(doc.body).toContain('<a href="/categories/9">Ancient</a> (4)');
   });
 });
 
@@ -254,5 +375,7 @@ describe('robots.txt and the sitemaps', () => {
 
   it('escapes URLs', () => {
     expect(urlsetXml(['https://e.org/a?b=1&c=2'])).toContain('<loc>https://e.org/a?b=1&amp;c=2</loc>');
+    expect(urlsetXml([{ loc: 'https://e.org/b', lastmod: new Date('2026-10-05T12:00:00Z') }, { loc: 'https://e.org/c', lastmod: null }]))
+      .toContain('<url><loc>https://e.org/b</loc><lastmod>2026-10-05</lastmod></url>\n<url><loc>https://e.org/c</loc></url>');
   });
 });

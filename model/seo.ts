@@ -5,13 +5,14 @@ import type { Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
 import { CopyrightStatusCheckSql } from './copyright_status_checks.ts';
 
-// The ids of the books shown, by id
-const findShownBookIds = async(db: Kysely<Database>): Promise<string[]> => (
+// The books shown, by id, with when each last changed (null for those changed
+// before it was kept)
+const findShownBooks = async(db: Kysely<Database>): Promise<{ id: string, updatedAt: Date | null }[]> => (
   (await db.selectFrom('books')
-    .select('books.id')
+    .select(['books.id', 'books.updated_at'])
     .where(CopyrightStatusCheckSql.isShownInSearches('books.id'))
     .orderBy('books.id')
-    .execute()).map((r) => r.id)
+    .execute()).map((r) => ({ id: r.id, updatedAt: r.updated_at ?? null }))
 );
 
 // How many pages the books shown have
@@ -22,16 +23,18 @@ const countShownPages = async(db: Kysely<Database>): Promise<number> => (
     .executeTakeFirstOrThrow()).count)
 );
 
-// A run of the pages of the books shown, by book and page
+// A run of the pages of the books shown, by book and page, with when their
+// book last changed (pages keep no time of their own; it's re-imported whole)
 const findShownPages = async(
   db: Kysely<Database>, offset: number, limit: number,
-): Promise<{ bookId: string, pageNumber: number }[]> => (
+): Promise<{ bookId: string, pageNumber: number, updatedAt: Date | null }[]> => (
   (await db.selectFrom('pages')
-    .select(['pages.book_id', 'pages.page_number'])
+    .innerJoin('books', 'books.id', 'pages.book_id')
+    .select(['pages.book_id', 'pages.page_number', 'books.updated_at'])
     .where(CopyrightStatusCheckSql.isShownInSearches('pages.book_id'))
     .orderBy('pages.book_id').orderBy('pages.page_number')
     .offset(offset).limit(limit)
-    .execute()).map((r) => ({ bookId: r.book_id, pageNumber: r.page_number }))
+    .execute()).map((r) => ({ bookId: r.book_id, pageNumber: r.page_number, updatedAt: r.updated_at ?? null }))
 );
 
 // The authors with a book shown, by name
@@ -80,7 +83,7 @@ const findBookLinks = async(db: Kysely<Database>, bookId: string): Promise<{
 };
 
 export const SeoQueries = {
-  findShownBookIds,
+  findShownBooks,
   countShownPages,
   findShownPages,
   findAuthorsWithBooks,
