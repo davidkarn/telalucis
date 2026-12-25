@@ -261,6 +261,14 @@ export class AdminController {
     return this.admin.analytics(int_param('days', days, DEFAULT_ANALYTICS_DAYS, 1, MAX_ANALYTICS_DAYS));
   }
 
+  // The queued books and pages scanned, imported and crawled over the last
+  // ?days= days (30), and in all
+  @Get('import-stats')
+  @UseGuards(AdminGuard)
+  importStats(@Query('days') days?: unknown) {
+    return this.admin.importStats(int_param('days', days, DEFAULT_ANALYTICS_DAYS, 1, MAX_ANALYTICS_DAYS));
+  }
+
   // The footnote extraction insights with their scores
   @Get('citation-insights')
   @UseGuards(AdminGuard)

@@ -7,26 +7,16 @@
 // (?days=, 30 when not given). Views from bots and from browsers asking not
 // to be tracked aren't counted.
 import { createElement as __ } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { match } from 'ts-pattern'
-import {
-  Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip,
-  XAxis, YAxis,
-} from 'recharts'
+import { Bar, BarChart, CartesianGrid, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
 import type { AdminAnalytics, AnalyticsSpread } from '../api'
 import { adminAnalyticsQuery } from '../queries'
 import { formatCount } from '../lib'
+import { ChartSection, dailyAxes, GRID_COLOR, line, RangeSelect, Stat, useRange } from './admin_charts'
 import { LoadingSpinner } from './loading_spinner'
 import './admin_analytics.scss'
-
-const RANGES = [7, 30, 90, 365];
-
-const DEFAULT_RANGE = 30;
-
-const rangeFrom = (raw: string | null): number => (
-  RANGES.find((r) => String(r) === raw) ?? DEFAULT_RANGE
-);
 
 // The charts' colors, the app's (SVG attributes can't take its CSS variables)
 const COLORS = {
@@ -34,44 +24,22 @@ const COLORS = {
   accent:  '#6B484C',
   blue:    '#1E91D9',
   brown:   '#855E43',
-  grid:    '#E2E4E3',
+  grid:    GRID_COLOR,
 };
-
-const CHART_HEIGHT = 240;
-
-// "2026-12-08" as "Dec 8"
-const shortDay = (day: string): string => (
-  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', timeZone: 'UTC',
-  })
-);
 
 const formatSpread = (s: AnalyticsSpread): string => (
   s.mean === null ? '–' : `${s.mean} (median ${s.median})`
 );
 
 export function AdminAnalytics() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const days   = rangeFrom(searchParams.get('days'));
+  const days   = useRange();
   const result = useQuery({...adminAnalyticsQuery(days), placeholderData: keepPreviousData});
 
   return (
-    __('div', {className: 'admin-analytics' + (result.isPlaceholderData ? ' loading' : '')},
-      __('div', {className: 'analytics-heading'},
+    __('div', {className: 'admin-charts admin-analytics' + (result.isPlaceholderData ? ' loading' : '')},
+      __('div', {className: 'charts-heading'},
         __('h1', {}, 'Analytics'),
-        __('label', {className: 'range'},
-          'Last',
-          __('select', {
-            value:    days,
-            onChange: (e: React.ChangeEvent<HTMLSelectElement>) => {
-              const next = rangeFrom(e.target.value);
-              const params: Record<string, string> = next === DEFAULT_RANGE ? {} : {days: String(next)};
-              setSearchParams(params, {replace: true});
-            },
-          },
-            RANGES.map((r) => __('option', {key: r, value: r}, `${r} days`))
-          )
-        )
+        __(RangeSelect, {})
       ),
       match(result)
         .with({status: 'pending'}, () => __(LoadingSpinner, {}))
@@ -87,7 +55,7 @@ function AnalyticsSections({analytics}: {analytics: AdminAnalytics}) {
   const {period, totals, perSession} = analytics;
 
   return (
-    __('div', {className: 'analytics-sections'},
+    __('div', {className: 'charts-sections'},
       __('p', {className: 'muted'},
         'A session is a visitor\'s page views with no gap over '
           + `${analytics.sessionGapMinutes} minutes. Visitors are known only for a day (UTC), `
@@ -146,43 +114,6 @@ function AnalyticsSections({analytics}: {analytics: AdminAnalytics}) {
       }),
       __(TopBooks, {analytics}),
       __(TopPages, {analytics}),
-    )
-  );
-}
-
-// A daily chart's grid, axes, tooltip and legend; decimals: its values
-// aren't counts
-const dailyAxes = ({decimals}: {decimals?: boolean} = {}) => [
-  __(CartesianGrid, {key: 'grid', stroke: COLORS.grid, vertical: false}),
-  __(XAxis, {
-    key: 'x', dataKey: 'day', tickFormatter: shortDay, tick: {fontSize: 12}, minTickGap: 16,
-  }),
-  __(YAxis, {key: 'y', allowDecimals: decimals === true, tick: {fontSize: 12}, width: 40}),
-  __(Tooltip, {key: 'tooltip', labelFormatter: (day: unknown) => shortDay(String(day))}),
-  __(Legend, {key: 'legend', wrapperStyle: {fontSize: 13}}),
-];
-
-// A daily line, through the days with no value (a day with no sessions has
-// no pages per session)
-const line = (dataKey: string, name: string, stroke: string) => (
-  __(Line, {key: dataKey, type: 'monotone', dataKey, name, stroke, dot: false, connectNulls: true})
-);
-
-function Stat({label, value, note}: {label: string, value: string, note?: string}) {
-  return (
-    __('li', {className: 'stat'},
-      __('span', {className: 'stat-value'}, value),
-      __('span', {className: 'stat-label'}, label),
-      note !== undefined && __('span', {className: 'stat-note muted'}, note)
-    )
-  );
-}
-
-function ChartSection({title, chart}: {title: string, chart: React.ReactElement}) {
-  return (
-    __('section', {className: 'admin-section chart-section'},
-      __('h2', {}, title),
-      __(ResponsiveContainer, {width: '100%', height: CHART_HEIGHT, children: chart})
     )
   );
 }

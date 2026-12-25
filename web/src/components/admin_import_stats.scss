@@ -1,0 +1,29 @@
+.admin-import-stats {
+    .daily-table {
+        overflow-x: auto;
+
+        summary {
+            cursor: pointer;
+        }
+
+        table {
+            width: 100%;
+            margin-top: 0.75rem;
+            border-collapse: collapse;
+            font-size: 0.875rem;
+        }
+
+        th,
+        td {
+            padding: 0.375rem 0.5rem;
+            border-bottom: 1px solid var(--light-accent);
+            text-align: left;
+        }
+
+        .num {
+            text-align: right;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+    }
+}

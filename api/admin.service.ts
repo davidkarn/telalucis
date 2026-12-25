@@ -21,6 +21,8 @@ import {
   analyticsDays, analyticsSince, dailyAnalytics, periodTotals, SESSION_GAP_MINUTES, sessionBuckets,
   spread, type AnalyticsDay, type PeriodTotals, type SessionBucket, type Spread,
 } from '../core/analytics.ts';
+import { importStats, type ImportStats } from '../core/import_stats.ts';
+import { ImportStatsQueries } from '../model/import_stats.ts';
 import { AnalyticsQueries, type MadeTotals } from '../model/analytics.ts';
 import { PageViewQueries } from '../model/page_views.ts';
 
@@ -60,6 +62,9 @@ export type AdminAnalytics = {
     views: number, visitors: number,
   }[],
 };
+
+// The AdminImportStats schema in api.yaml (see core/import_stats.ts)
+export type AdminImportStats = ImportStats & { days: number };
 
 // The CitationInsights schema in api.yaml
 export type CitationInsights = {
@@ -204,6 +209,11 @@ export class AdminService {
         visitors:          p.visitors,
       })),
     };
+  }
+
+  async importStats(days: number): Promise<AdminImportStats> {
+    const counts = await ImportStatsQueries.findMilestoneCounts(this.db);
+    return { days, ...importStats(analyticsDays(new Date(), days), counts) };
   }
 
   async dashboard(): Promise<AdminDashboard> {

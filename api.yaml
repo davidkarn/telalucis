@@ -2841,6 +2841,35 @@ paths:
           description: not signed in
         '503':
           description: the admin panel is closed (ADMIN_USERNAME and ADMIN_PASSWORD are not set)
+  /admin/import-stats:
+    get:
+      tags:
+        - Admin
+      summary: >-
+        How many queued books, and their pages, were scanned (OCR'd), imported, and had their
+        citations crawled, a day at a time over the last days, today (UTC) the last, and in all.
+        Needs the session cookie from POST /admin/login.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: how many days back, 1 to 365 (30)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminImportStats'
+        '400':
+          description: days isn't a number from 1 to 365
+        '401':
+          description: not signed in
+        '503':
+          description: the admin panel is closed (ADMIN_USERNAME and ADMIN_PASSWORD are not set)
   /admin/chat-readers:
     get:
       tags:
@@ -3214,6 +3243,75 @@ components:
           type: [number, 'null']
         median:
           type: [number, 'null']
+    ImportMilestoneCounts:
+      description: a number for each milestone a queued book reaches
+      type: object
+      required: [scanned, imported, crawled]
+      properties:
+        scanned:
+          type: integer
+        imported:
+          type: integer
+        crawled:
+          type: integer
+    ImportBooksAndPages:
+      type: object
+      required: [books, pages]
+      properties:
+        books:
+          type: integer
+        pages:
+          type: integer
+    ImportMilestoneTotals:
+      type: object
+      required: [scanned, imported, crawled]
+      properties:
+        scanned:
+          $ref: '#/components/schemas/ImportBooksAndPages'
+        imported:
+          $ref: '#/components/schemas/ImportBooksAndPages'
+        crawled:
+          $ref: '#/components/schemas/ImportBooksAndPages'
+    AdminImportStats:
+      type: object
+      required: [days, totals, period, undated, uncounted, daily]
+      properties:
+        days:
+          type: integer
+        totals:
+          description: in all
+          allOf:
+            - $ref: '#/components/schemas/ImportMilestoneTotals'
+        period:
+          description: over the days
+          allOf:
+            - $ref: '#/components/schemas/ImportMilestoneTotals'
+        undated:
+          description: the books that got there on a day that isn't known, in the totals only
+          allOf:
+            - $ref: '#/components/schemas/ImportMilestoneCounts'
+        uncounted:
+          description: the books whose pages aren't counted yet
+          allOf:
+            - $ref: '#/components/schemas/ImportMilestoneCounts'
+        daily:
+          description: every day, the earliest first
+          type: array
+          items:
+            type: object
+            required: [day, books, pages, booksSoFar]
+            properties:
+              day:
+                type: string
+                format: date
+              books:
+                $ref: '#/components/schemas/ImportMilestoneCounts'
+              pages:
+                $ref: '#/components/schemas/ImportMilestoneCounts'
+              booksSoFar:
+                description: the books by the day's end, those undated among them
+                allOf:
+                  - $ref: '#/components/schemas/ImportMilestoneCounts'
     AdminAnalytics:
       type: object
       required:

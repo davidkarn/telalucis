@@ -163,11 +163,12 @@ const releaseOcrClaim = async(
   return result.numDeletedRows > 0n;
 };
 
-// Mark a book the run claimedBy has OCR'd inProgress, giving up its claim.
+// Mark a book the run claimedBy has OCR'd inProgress, giving up its claim,
+// and keep how many pages were scanned.
 // False, leaving the book as it is, when the claim was lost to another run
 // (which may be writing the results again) or the book is no longer queued.
 const finishOcr = (
-  db: Kysely<Database>, id: string, claimedBy: string,
+  db: Kysely<Database>, id: string, claimedBy: string, pages: number,
 ): Promise<boolean> => (
   db.transaction().execute(async(trx) => {
     if (!await releaseOcrClaim(trx, id, claimedBy)) {
@@ -179,6 +180,12 @@ const finishOcr = (
         .where('id', '=', id)
         .where('status', '=', 'queued')
         .executeTakeFirst();
+      // the row is there: the status's trigger made it
+      await trx.updateTable('queued_book_milestones')
+        .set({ pages })
+        .where('queued_book_id', '=', id)
+        .where('milestone', '=', 'scanned')
+        .execute();
       return result.numUpdatedRows > 0n;
     }
   })

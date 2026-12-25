@@ -152,6 +152,7 @@ main.admin {
 
     .admin-tabs {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 0.25rem;
         margin-bottom: 1.5rem;
@@ -163,6 +164,7 @@ main.admin {
             border-bottom: 2px solid transparent;
             color: var(--text-muted);
             text-decoration: none;
+            white-space: nowrap;
 
             &:hover {
                 color: inherit;
@@ -179,6 +181,7 @@ main.admin {
         }
 
         button {
+            white-space: nowrap;
             margin-bottom: 0.375rem;
         }
     }

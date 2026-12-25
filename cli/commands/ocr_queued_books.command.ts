@@ -12,7 +12,7 @@ import { Command, CommandRunner } from 'nest-commander';
 import { DB } from '../../api/database.module.ts';
 import type { Database } from '../../api/database.ts';
 import { OCR_CLAIM_RENEWAL_MS } from '../../core/queued_books.ts';
-import { ocrWithSurya } from '../../lib/surya.ts';
+import { ocrWithSurya, scannedPageCount } from '../../lib/surya.ts';
 import { QueuedBookImportsActions, type QueuedBook } from '../../model/queued_book_imports.ts';
 
 @Command({
@@ -65,14 +65,15 @@ export class OcrQueuedBooksCommand extends CommandRunner {
       });
     }, OCR_CLAIM_RENEWAL_MS);
 
+    let pages: number;
     try {
-      await ocrWithSurya(book.pdf_url);
+      pages = await scannedPageCount(await ocrWithSurya(book.pdf_url));
     }
     finally {
       clearInterval(renewal);
     }
 
-    if (!await QueuedBookImportsActions.finishOcr(this.db, book.id, run)) {
+    if (!await QueuedBookImportsActions.finishOcr(this.db, book.id, run, pages)) {
       console.log(`${ book.id }: OCR'd, but taken by another run or out of the queue meanwhile: left as it is`);
     }
   }

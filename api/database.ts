@@ -147,6 +147,15 @@ export interface QueuedBookOcrClaimsTable {
   renewed_at: Generated<Date>,    // renewed while the run works
 }
 
+// When each queued book was scanned, imported and crawled, kept by a trigger
+// (migrations/0075_create_queued_book_milestones.ts)
+export interface QueuedBookMilestonesTable {
+  queued_book_id: string,         // bigint
+  milestone: 'scanned' | 'imported' | 'crawled',
+  reached_at: Date | null,        // null when it isn't known
+  pages: number | null,           // scanned only, when the scan gave them
+}
+
 // Insights passed to the LLM when extracting citations from footnotes
 export interface FootnoteExtractionInsightsTable {
   id: Generated<string>,          // bigserial
@@ -709,6 +718,7 @@ export interface Database {
   citation_groups: CitationGroupsTable,
   queued_book_imports: QueuedBookImportsTable,
   queued_book_ocr_claims: QueuedBookOcrClaimsTable,
+  queued_book_milestones: QueuedBookMilestonesTable,
   footnote_extraction_insights: FootnoteExtractionInsightsTable,
   footnote_extraction_insight_keywords: FootnoteExtractionInsightKeywordsTable,
   page_cited_counts_cache: PageCitedCountsCacheTable,

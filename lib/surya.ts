@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { SURYA_RESULTS_DIR, ocrFolderName, pdfPath, suryaResultsPath } from '../core/book_files.ts';
+import type { SuryaBook } from '../types.ts';
 import { downloadPdf } from './pdf_download.ts';
 
 // SURYA_OCR_BIN, else surya's pipx install, else surya_ocr on the PATH
@@ -24,6 +25,12 @@ const hasValidResults = async(file: string) => {
   catch {
     return false;
   }
+};
+
+// How many pages are in the OCR results at file
+export const scannedPageCount = async(file: string): Promise<number> => {
+  const results = JSON.parse(await fs.readFile(file, 'utf8')) as SuryaBook;
+  return Object.values(results)[0]?.length ?? 0;
 };
 
 // Run command, showing its output; resolves when it exits 0

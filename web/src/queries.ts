@@ -1,6 +1,6 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query'
 import {
-  fetchAdminAnalytics, fetchAdminBooks, fetchAdminCitationInsights, fetchAdminCitations, fetchAdminDashboard,
+  fetchAdminAnalytics, fetchAdminImportStats, fetchAdminBooks, fetchAdminCitationInsights, fetchAdminCitations, fetchAdminDashboard,
   fetchAdminBookCopyrights, fetchAdminQueuedBooks, fetchChatReaders, fetchChatReaderFlags, fetchAdminSession, fetchCurrentUser, fetchSearch,
   fetchAuthor, fetchAuthors, fetchJournal, fetchJournalIssue, fetchJournalIssues, fetchJournals,
   fetchBook, fetchBooks, fetchMostCited, fetchBookOverview, fetchCategory, fetchCategoryGroups, fetchCitationSourcePage, fetchPage, fetchPages, fetchPageCitations, fetchParallelPage,
@@ -226,6 +226,13 @@ export const adminDashboardQuery = () => queryOptions({
 export const adminAnalyticsQuery = (days: number) => queryOptions({
   queryKey:  ['admin', 'analytics', days],
   queryFn:   () => fetchAdminAnalytics(days),
+  staleTime: 0,
+  retry:     false,
+});
+
+export const adminImportStatsQuery = (days: number) => queryOptions({
+  queryKey:  ['admin', 'importStats', days],
+  queryFn:   () => fetchAdminImportStats(days),
   staleTime: 0,
   retry:     false,
 });

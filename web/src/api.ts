@@ -562,6 +562,32 @@ export const fetchAdminAnalytics = (days: number): Promise<AdminAnalytics> => (
   requestJson('GET', `/admin/analytics?days=${days}`)
 );
 
+// The AdminImportStats schema: the queued books, and their pages, scanned (OCR'd), imported and
+// crawled over the last `days` days. daily: every day, the earliest first; booksSoFar: the books
+// by the day's end. undated: the books whose day isn't known, in the totals (and booksSoFar) only;
+// uncounted: those whose pages aren't counted yet.
+export type ImportMilestone = 'scanned' | 'imported' | 'crawled';
+
+export type ImportStatsDay = {
+  day: string,
+  books: Record<ImportMilestone, number>,
+  pages: Record<ImportMilestone, number>,
+  booksSoFar: Record<ImportMilestone, number>,
+};
+
+export type AdminImportStats = {
+  days: number,
+  totals: Record<ImportMilestone, { books: number, pages: number }>,
+  period: Record<ImportMilestone, { books: number, pages: number }>,
+  undated: Record<ImportMilestone, number>,
+  uncounted: Record<ImportMilestone, number>,
+  daily: ImportStatsDay[],
+};
+
+export const fetchAdminImportStats = (days: number): Promise<AdminImportStats> => (
+  requestJson('GET', `/admin/import-stats?days=${days}`)
+);
+
 // The CitationInsights schema: the footnote extraction insights, most widely applying (score 1)
 // first, then the unscored. givenToModel: scored up to maxPromptScore, or not scored yet.
 export type CitationInsights = {

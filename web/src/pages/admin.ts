@@ -1,6 +1,7 @@
 // The admin panel at /tl-admin: a sign-in form, then its tabs: the dashboard
 // of the import queue (/tl-admin), the queued books (/tl-admin/queued-books),
-// the analytics (/tl-admin/analytics), the books (/tl-admin/books), their
+// the analytics (/tl-admin/analytics), the import stats
+// (/tl-admin/import-stats), the books (/tl-admin/books), their
 // copyright statuses (/tl-admin/copyright), the citations (/tl-admin/citations), the citation extraction insights
 // (/tl-admin/citation-insights) and the readers whose research chat messages
 // were flagged (/tl-admin/chat). Signing in, with the admin password or a
@@ -28,10 +29,14 @@ import { AdminCopyright } from '../components/admin_copyright'
 import './admin.scss'
 import { LoadingSpinner } from '../components/loading_spinner'
 
-// The Analytics tab, loaded when opened: its charts (recharts) are too much
-// to give every reader of the site
+// The Analytics and Import stats tabs, loaded when opened: their charts
+// (recharts) are too much to give every reader of the site
 const AdminAnalytics = lazy(() => (
   import('../components/admin_analytics').then((m) => ({default: m.AdminAnalytics}))
+));
+
+const AdminImportStats = lazy(() => (
+  import('../components/admin_import_stats').then((m) => ({default: m.AdminImportStats}))
 ));
 
 export default function AdminPage() {
@@ -142,6 +147,7 @@ function PasswordFields({username, setUsername, password, setPassword}: Password
 const TABS = [
   { path: '', label: 'Dashboard' },
   { path: 'analytics', label: 'Analytics' },
+  { path: 'import-stats', label: 'Import stats' },
   { path: 'queued-books', label: 'Queued books' },
   { path: 'books', label: 'Books' },
   { path: 'copyright', label: 'Copyright' },
@@ -180,6 +186,10 @@ function AdminTabs() {
         __(Route, {
           path:    'analytics',
           element: __(Suspense, {fallback: __(LoadingSpinner, {})}, __(AdminAnalytics)),
+        }),
+        __(Route, {
+          path:    'import-stats',
+          element: __(Suspense, {fallback: __(LoadingSpinner, {})}, __(AdminImportStats)),
         }),
         __(Route, {path: 'queued-books', element: __(AdminQueuedBooks)}),
         __(Route, {path: 'books', element: __(AdminBooks)}),
