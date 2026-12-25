@@ -1,16 +1,19 @@
 // OCR every queued book's PDF with surya, one after another (downloading it first when it's
 // missing), marking each inProgress for process-ocred-books to import. A book whose download or
 // OCR fails stays queued, to be tried again the next time, and the run goes on to the next one.
+// Each book is claimed while it's OCR'd, so this can run on several machines
+// sharing the database and the scholshelf folder.
 //   npm run cli -- ocr-queued-books
 import { Inject } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
 import type { Kysely } from 'kysely';
 import { Command, CommandRunner } from 'nest-commander';
 import { DB } from '../../api/database.module.ts';
 import type { Database } from '../../api/database.ts';
+import { OCR_CLAIM_RENEWAL_MS } from '../../core/queued_books.ts';
 import { ocrWithSurya } from '../../lib/surya.ts';
-import {
-  QueuedBookImportsActions, QueuedBookImportsQueries,
-} from '../../model/queued_book_imports.ts';
+import { QueuedBookImportsActions, type QueuedBook } from '../../model/queued_book_imports.ts';
 
 @Command({
   name:        'ocr-queued-books',
@@ -22,21 +25,21 @@ export class OcrQueuedBooksCommand extends CommandRunner {
   }
 
   async run(): Promise<void> {
+    const run              = `${ os.hostname() }:${ process.pid }:${ randomUUID() }`;
     const failed: string[] = [];
+    const claimNext        = () => (
+      QueuedBookImportsActions.claimNextBookForOcr(this.db, run, failed)
+    );
 
-    for (let book = await QueuedBookImportsQueries.findNextQueuedBook(this.db, 'queued', failed); book;
-      book = await QueuedBookImportsQueries.findNextQueuedBook(this.db, 'queued', failed)) {
+    for (let book = await claimNext(); book; book = await claimNext()) {
       console.log(`${ book.id }: OCR'ing ${ book.title }`);
       try {
-        if (!book.pdf_url) {
-          throw new Error(`queued book ${ book.id } has no pdf_url`);
-        }
-        await ocrWithSurya(book.pdf_url);
-        await QueuedBookImportsActions.setQueuedBookStatus(this.db, book.id, 'inProgress');
+        await this.ocrClaimedBook(book, run);
       }
       catch (e) {
         console.error(`${ book.id }: failed, left queued to try again the next time:`, e);
         failed.push(book.id);
+        await QueuedBookImportsActions.releaseOcrClaim(this.db, book.id, run);
       }
     }
 
@@ -46,6 +49,31 @@ export class OcrQueuedBooksCommand extends CommandRunner {
     }
     else {
       console.log('no more books queued for OCR');
+    }
+  }
+
+  // OCR a book this run claimed, renewing the claim meanwhile, and mark it
+  // inProgress
+  private async ocrClaimedBook(book: QueuedBook, run: string) {
+    if (!book.pdf_url) {
+      throw new Error(`queued book ${ book.id } has no pdf_url`);
+    }
+
+    const renewal = setInterval(() => {
+      QueuedBookImportsActions.renewOcrClaim(this.db, book.id, run).catch((e) => {
+        console.error(`${ book.id }: couldn't renew its claim, trying again:`, e);
+      });
+    }, OCR_CLAIM_RENEWAL_MS);
+
+    try {
+      await ocrWithSurya(book.pdf_url);
+    }
+    finally {
+      clearInterval(renewal);
+    }
+
+    if (!await QueuedBookImportsActions.finishOcr(this.db, book.id, run)) {
+      console.log(`${ book.id }: OCR'd, but taken by another run or out of the queue meanwhile: left as it is`);
     }
   }
 }

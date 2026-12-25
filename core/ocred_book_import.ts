@@ -1,5 +1,5 @@
-// Importing an OCR'd book (see cli/commands/process_ocred_books.command.ts) as actions: claiming it
-// from the queue, then saving its pages, the citations extracted from its footnotes (each in its
+// Importing an OCR'd book (see cli/commands/process_ocred_books.command.ts) as actions, once it's
+// claimed from the queue: saving its pages, the citations extracted from its footnotes (each in its
 // footnote block, see placeCitations), and marking it imported. Each save
 // waits on the one before it succeeding, so a book whose pages or citations fail to save isn't
 // marked imported: it's put back in the queue (inProgress) to be imported the next time.
@@ -20,16 +20,6 @@ const log = (...data: unknown[]): AppAction => ({ cmd: 'log', data });
 
 // Whether the action with this id ran and succeeded
 const succeeded = (results: ActionResultsTbl, id: string) => results[id]?.success === true;
-
-// Before the slow part (extracting the citations), so no other run imports the book meanwhile
-export const startImportActions = (queued: QueuedImport): AppAction[] => [{
-  cmd:  'modelAction',
-  data: {
-    model:  'QueuedBookImports',
-    act:    'setQueuedBookStatus',
-    params: [queued.id, 'processingContents'],
-  },
-}];
 
 // Put a claimed book back in the queue (inProgress), when importing it failed, to be imported the
 // next time
