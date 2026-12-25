@@ -30,6 +30,8 @@ services:
       context: .
       dockerfile: docker/postgres.Dockerfile
     restart: unless-stopped
+    ports:
+      - "0.0.0.0:5432:5432"
     environment:
       POSTGRES_USER: tela_lucis
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tela_lucis}
