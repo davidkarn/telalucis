@@ -24,6 +24,9 @@
 #   PORT         the server's port while measuring or serving (the first free one from 8081)
 #   EVAL_ARGS    more arguments for eval-footnotes ("--checked-only")
 #   TEMPLATE_ARGS chat template arguments for the server, as JSON (for Qwen3: '{"enable_thinking": false}')
+#   PROMPT_CACHE the most chats' KV caches the server keeps (2): each is about 1 GB for an 8B
+#                model's chat, and the batches share no more than the system prompt, so keeping
+#                mlx-lm's 10 only fills the GPU's memory until it fails ("generation thread died")
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -39,6 +42,7 @@ LR="${LR:-1e-5}"
 PORT="${PORT:-}"
 EVAL_ARGS="${EVAL_ARGS:---checked-only}"
 TEMPLATE_ARGS="${TEMPLATE_ARGS:-}"
+PROMPT_CACHE="${PROMPT_CACHE:-2}"
 
 slug() { echo "$1" | sed 's/[^A-Za-z0-9.-]/_/g'; }
 
@@ -121,7 +125,8 @@ server_args() {
     exit 1
   fi
 
-  args=(--model "$STUDENT" --adapter-path "$OUT/adapters" --port "$PORT" --max-tokens 8192)
+  args=(--model "$STUDENT" --adapter-path "$OUT/adapters" --port "$PORT" --max-tokens 8192
+    --prompt-cache-size "$PROMPT_CACHE")
   if [[ -n "$TEMPLATE_ARGS" ]]; then
     args+=(--chat-template-args "$TEMPLATE_ARGS")
   fi
