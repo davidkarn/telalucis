@@ -31,7 +31,7 @@ import type { Database } from '../../api/database.ts';
 import { build_pages } from '../../core/book_pages.ts';
 import { suryaResultsPath } from '../../core/book_files.ts';
 import {
-  importOcredBookActions, releaseImportActions, startImportActions, type ExtractedCitations,
+  importOcredBookActions, releaseImportActions, type ExtractedCitations,
 } from '../../core/ocred_book_import.ts';
 import { linkUnlinkedCitations, relinkSummary } from '../../lib/citation_relinking.ts';
 import { DEFAULT_BATCH_SIZE, extractInBatches } from '../../lib/footnote_batch_extraction.ts';
@@ -40,7 +40,9 @@ import {
 } from '../../lib/footnote_citations.ts';
 import { isLocalModel } from '../../lib/open_router.ts';
 import { CitationExampleQueries } from '../../model/citation_examples.ts';
-import { QueuedBookImportsQueries, type QueuedBook } from '../../model/queued_book_imports.ts';
+import {
+  QueuedBookImportsActions, QueuedBookImportsQueries, type QueuedBook,
+} from '../../model/queued_book_imports.ts';
 import type { SuryaBook, SuryaPage } from '../../types.ts';
 
 // Books imported when no count is given
@@ -192,14 +194,15 @@ export class ProcessOcredBooksCommand extends CommandRunner {
   // The next book waiting, other than those failed this run, claimed (so no other run imports it
   // meanwhile); null when none is waiting
   private async claimNextBook(failed: string[]): Promise<QueuedBook | null> {
-    const queued = await QueuedBookImportsQueries.findNextQueuedBook(this.db, 'inProgress', failed);
+    const queued = await QueuedBookImportsActions.claimNextQueuedBook(
+      this.db, 'inProgress', 'processingContents', failed,
+    );
 
     if (!queued) {
       return null;
     }
     else {
       console.log(`${ queued.id }: importing ${ queued.title }`);
-      await executeActions(this.db, startImportActions(queued));
       return queued;
     }
   }

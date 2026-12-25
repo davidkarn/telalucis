@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import type { ActionResultsTbl, AppAction, AppActionStep } from '../actions/app_actions.ts';
 import type { Citation, Page } from '../types.ts';
-import { importOcredBookActions, releaseImportActions, startImportActions } from './ocred_book_import.ts';
+import { importOcredBookActions, releaseImportActions } from './ocred_book_import.ts';
 
 const queued = { id: '7', title: 'God', author: 'Pohle', archive_url: 'https://archive.org/details/god' };
 
@@ -37,15 +37,6 @@ const run = (steps: AppActionStep[], outcomes: Record<string, boolean>): AppActi
 };
 
 const ids = (actions: AppAction[]) => actions.flatMap((a) => (a.id === undefined ? [] : [a.id]));
-
-describe('startImportActions', () => {
-  it('marks the book processingContents', () => {
-    expect(startImportActions(queued)).toEqual([{
-      cmd:  'modelAction',
-      data: { model: 'QueuedBookImports', act: 'setQueuedBookStatus', params: ['7', 'processingContents'] },
-    }]);
-  });
-});
 
 describe('releaseImportActions', () => {
   it('puts the book back as inProgress', () => {

@@ -16,6 +16,12 @@ export const QUEUE_STATUSES: QueueStatus[] = [
 // The books waiting at the front of the queue, the next to be OCR'd
 export const NEXT_UP_STATUS: QueueStatus = 'queued';
 
+// How often a run OCR'ing a book renews its claim of it, and how long after
+// its last renewal the claim lapses, for another run to take the book: long
+// enough to miss several renewals (the database or network briefly down)
+export const OCR_CLAIM_RENEWAL_MS = 60 * 1000;
+export const OCR_CLAIM_LAPSES_MS = 10 * OCR_CLAIM_RENEWAL_MS;
+
 // How many books have each status, every status in QUEUE_STATUSES order, those none have as 0
 export const statusCounts = (
   rows: { status: QueueStatus, count: number }[]

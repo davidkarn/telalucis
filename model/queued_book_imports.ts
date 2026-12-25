@@ -4,7 +4,7 @@
 // importedAndCrawled (its citations linked and the books it cites queued).
 import { sql, type Kysely, type Selectable } from 'kysely';
 import type { Database, QueuedBookImportsTable } from '../api/database.ts';
-import { QUEUE_STATUSES, type QueueStatus } from '../core/queued_books.ts';
+import { OCR_CLAIM_LAPSES_MS, QUEUE_STATUSES, type QueueStatus } from '../core/queued_books.ts';
 import { likePattern, type DbSelectQuery } from './model_utils.ts';
 
 export type QueuedBook = Selectable<QueuedBookImportsTable>;
@@ -63,6 +63,125 @@ const setQueuedBookStatus = (db: Kysely<Database>, id: string, status: QueueStat
     .set({ status })
     .where('id', '=', id)
     .execute()
+);
+
+// Move the next book with the status `from` to `to`, and return it, if any,
+// leaving out those with the ids skipped. In one statement, passing over
+// books other runs are claiming, so no two runs claim the same one.
+const claimNextQueuedBook = (
+  db: Kysely<Database>, from: QueueStatus, to: QueueStatus, skipped: string[] = [],
+): Promise<QueuedBook | undefined> => (
+  db.updateTable('queued_book_imports')
+    .set({ status: to })
+    .where('id', '=', (eb) => (
+      inQueueOrder(eb.selectFrom('queued_book_imports').select('queued_book_imports.id'))
+        .where('status', '=', from)
+        .$if(skipped.length > 0, (q) => q.where('id', 'not in', skipped))
+        .limit(1)
+        .forUpdate()
+        .skipLocked()
+    ))
+    .returningAll()
+    .executeTakeFirst()
+);
+
+// When a claim last renewed before this has lapsed, by the database's clock
+// (the machines' own may differ)
+const ocrClaimsLapse = sql<Date>`now() - ${ OCR_CLAIM_LAPSES_MS } * interval '1 millisecond'`;
+
+// Claim the next queued book no other run is OCR'ing for the run claimedBy,
+// and return it, if any, leaving out those with the ids skipped. The book
+// stays queued till finishOcr.
+const claimNextBookForOcr = async(
+  db: Kysely<Database>, claimedBy: string, skipped: string[] = [],
+): Promise<QueuedBook | undefined> => {
+  for (;;) {
+    const { book, claimed } = await db.transaction().execute(async(trx) => {
+      const next = await inQueueOrder(trx.selectFrom('queued_book_imports').selectAll())
+        .where('status', '=', 'queued')
+        .$if(skipped.length > 0, (q) => q.where('id', 'not in', skipped))
+        .where((eb) => eb.not(eb.exists(
+          eb.selectFrom('queued_book_ocr_claims')
+            .select('queued_book_id')
+            .whereRef('queued_book_id', '=', 'queued_book_imports.id')
+            .where('renewed_at', '>=', ocrClaimsLapse)
+        )))
+        .limit(1)
+        .forUpdate()
+        .skipLocked()
+        .executeTakeFirst();
+
+      if (next === undefined) {
+        return { book: undefined, claimed: false };
+      }
+      else {
+        const claim = await trx.insertInto('queued_book_ocr_claims')
+          .values({ queued_book_id: next.id, claimed_by: claimedBy })
+          .onConflict((oc) => oc.column('queued_book_id')
+            .doUpdateSet({ claimed_by: claimedBy, renewed_at: sql`now()` })
+            .where('queued_book_ocr_claims.renewed_at', '<', ocrClaimsLapse))
+          .returning('queued_book_id')
+          .executeTakeFirst();
+        return { book: next, claimed: claim !== undefined };
+      }
+    });
+
+    // a book found but not claimed was claimed by another run just after this
+    // one looked: look again
+    if (book === undefined || claimed) {
+      return book;
+    }
+    else {
+      continue;
+    }
+  }
+};
+
+// Keep a run's claim of a book it's still OCR'ing. False when it's lost: it
+// lapsed, and another run took the book.
+const renewOcrClaim = async(
+  db: Kysely<Database>, id: string, claimedBy: string,
+): Promise<boolean> => {
+  const result = await db.updateTable('queued_book_ocr_claims')
+    .set({ renewed_at: sql`now()` })
+    .where('queued_book_id', '=', id)
+    .where('claimed_by', '=', claimedBy)
+    .executeTakeFirst();
+
+  return result.numUpdatedRows > 0n;
+};
+
+// Give up a run's claim of a book, if it still has it. Whether it did.
+const releaseOcrClaim = async(
+  db: Kysely<Database>, id: string, claimedBy: string,
+): Promise<boolean> => {
+  const result = await db.deleteFrom('queued_book_ocr_claims')
+    .where('queued_book_id', '=', id)
+    .where('claimed_by', '=', claimedBy)
+    .executeTakeFirst();
+
+  return result.numDeletedRows > 0n;
+};
+
+// Mark a book the run claimedBy has OCR'd inProgress, giving up its claim.
+// False, leaving the book as it is, when the claim was lost to another run
+// (which may be writing the results again) or the book is no longer queued.
+const finishOcr = (
+  db: Kysely<Database>, id: string, claimedBy: string,
+): Promise<boolean> => (
+  db.transaction().execute(async(trx) => {
+    if (!await releaseOcrClaim(trx, id, claimedBy)) {
+      return false;
+    }
+    else {
+      const result = await trx.updateTable('queued_book_imports')
+        .set({ status: 'inProgress' })
+        .where('id', '=', id)
+        .where('status', '=', 'queued')
+        .executeTakeFirst();
+      return result.numUpdatedRows > 0n;
+    }
+  })
 );
 
 // Move a queued book to the top of the queue: it's taken next of those with its status. False
@@ -208,6 +327,11 @@ export const QueuedBookImportsQueries = {
 export const QueuedBookImportsActions = {
   queueBook,
   setQueuedBookStatus,
+  claimNextQueuedBook,
+  claimNextBookForOcr,
+  renewOcrClaim,
+  releaseOcrClaim,
+  finishOcr,
   markQueuedBookImported,
   moveQueuedBookToTop,
   moveQueuedBookToBottom,
