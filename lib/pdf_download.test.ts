@@ -4,7 +4,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { downloadPdf } from './pdf_download.ts';
+import { checkPdf, downloadPdf } from './pdf_download.ts';
 
 const PDF = '%PDF-1.4 a book';
 
@@ -18,7 +18,7 @@ const dropped: Reply = (res) => {
   res.write('%PDF-', () => res.destroy());
 };
 
-describe('downloadPdf', () => {
+describe('downloading PDFs', () => {
   let server: http.Server;
   let dir: string;
   let requests: number;
@@ -42,10 +42,9 @@ describe('downloadPdf', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
-  const download = () => downloadPdf(
-    `http://127.0.0.1:${ (server.address() as AddressInfo).port }/a.pdf`,
-    path.join(dir, 'a.pdf'), 1,
-  );
+  const url      = () => `http://127.0.0.1:${ (server.address() as AddressInfo).port }/a.pdf`;
+  const download = () => downloadPdf(url(), path.join(dir, 'a.pdf'), 1);
+  const check    = () => checkPdf(url(), 1);
 
   it('tries again after a server error, a rate limit and a dropped connection', async() => {
     replies = [status(500), status(429), dropped, body(PDF)];
@@ -69,5 +68,23 @@ describe('downloadPdf', () => {
     await expect(download()).rejects.toThrow('not a PDF');
     expect(requests).toBe(2);
     expect(await fs.readdir(dir)).toEqual([]);
+  });
+
+  it('checks a PDF from its start alone, trying again when the server fails', async() => {
+    // a server that ignores Range, and never finishes sending the file
+    const endless: Reply = (res) => { res.writeHead(200).write(PDF); };
+    replies              = [status(500), endless];
+    await check();
+    expect(requests).toBe(2);
+  });
+
+  it('fails the check of a file that is restricted or not a PDF', async() => {
+    replies = [status(403)];
+    await expect(check()).rejects.toThrow('download failed: 403');
+    replies = [body('<html>')];
+    await expect(check()).rejects.toThrow('not a PDF');
+    replies = [body('')];
+    await expect(check()).rejects.toThrow('not a PDF');
+    expect(requests).toBe(3);
   });
 });

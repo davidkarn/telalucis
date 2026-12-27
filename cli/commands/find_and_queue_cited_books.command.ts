@@ -1,6 +1,6 @@
 // For the next imported book (queued, status imported): point its citations at the books in the
-// collection they cite, and look for the other cited works on archive.org, downloading and queueing
-// those found for OCR. Marks it importedAndCrawled. See core/cited_books.ts.
+// collection they cite, and look for the other cited works on archive.org, queueing those found
+// for OCR (which downloads their PDFs). Marks it importedAndCrawled. See core/cited_books.ts.
 //   npm run cli -- find-and-queue-cited-books [--count <count>]
 // --count: how many books to crawl, one after another, 1 when not given.
 import { Inject } from '@nestjs/common';
@@ -130,7 +130,7 @@ export class FindAndQueueCitedBooksCommand extends CommandRunner {
     return { found, failed };
   }
 
-  // Download the copies not queued or imported already to the scholshelf folder, and queue them
+  // Queue the copies not queued or imported already whose PDFs can be downloaded
   private async queueArchiveCopies(copies: ArchiveCopy[]) {
     const plan    = planArchiveQueue(copies, await QueuedBookImportsQueries.findQueuedUrls(this.db), await BookQueries.findBookIds(this.db));
     const actions = actionsForArchivePlan(plan);

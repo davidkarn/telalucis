@@ -1,4 +1,5 @@
-// Downloading a book's PDF (from archive.org) for OCR
+// Downloading a book's PDF (from archive.org) for OCR, and checking that it can
+// be, before the book is queued
 import fs from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -10,6 +11,11 @@ import type { ReadableStream } from 'node:stream/web';
 // before each try, longer each time
 const RETRIES        = 4;
 const RETRY_DELAY_MS = 5000;
+
+const USER_AGENT = 'references-citation-linker/1.0';
+
+// What every PDF starts with
+const PDF_MAGIC = '%PDF-';
 
 // A download the server refused, with its HTTP status
 class DownloadError extends Error {
@@ -28,31 +34,71 @@ const mayWorkLater = (e: unknown): boolean => (
     : (e as Error | undefined)?.name === 'TypeError'
 );
 
-// Download url to dest, trying again when it fails for now. Throws when the
-// last try fails, or what comes back isn't a PDF.
-export const downloadPdf = async(
-  url: string, dest: string, retryDelayMs = RETRY_DELAY_MS,
+// Run attempt on url, trying again when it fails for now. Throws when the last
+// try fails.
+const withRetries = async(
+  url: string, retryDelayMs: number, attempt: () => Promise<void>,
 ): Promise<void> => {
-  for (let attempt = 1; ; attempt++) {
+  for (let tries = 1; ; tries++) {
     try {
-      return await downloadOnce(url, dest);
+      return await attempt();
     }
     catch (e) {
-      if (attempt > RETRIES || !mayWorkLater(e)) {
+      if (tries > RETRIES || !mayWorkLater(e)) {
         throw e;
       }
       else {
-        console.warn(`${ (e as Error).message }: trying again (${ attempt } of ${ RETRIES }): ${ url }`);
-        await sleep(attempt * retryDelayMs);
+        console.warn(`${ (e as Error).message }: trying again (${ tries } of ${ RETRIES }): ${ url }`);
+        await sleep(tries * retryDelayMs);
         continue;
       }
     }
   }
 };
 
+// Download url to dest, trying again when it fails for now. Throws when the
+// last try fails, or what comes back isn't a PDF.
+export const downloadPdf = (
+  url: string, dest: string, retryDelayMs = RETRY_DELAY_MS,
+): Promise<void> => (
+  withRetries(url, retryDelayMs, () => downloadOnce(url, dest))
+);
+
+// Check that url can be downloaded and is a PDF, reading only its start and
+// saving nothing. Tries again, and throws, as downloadPdf does.
+export const checkPdf = (url: string, retryDelayMs = RETRY_DELAY_MS): Promise<void> => (
+  withRetries(url, retryDelayMs, () => checkOnce(url))
+);
+
+const checkOnce = async(url: string) => {
+  const res = await fetch(url, {
+    headers: { 'User-Agent': USER_AGENT, Range: `bytes=0-${ PDF_MAGIC.length - 1 }` },
+  });
+
+  if (!res.ok || !res.body) {
+    await res.body?.cancel();
+    throw new DownloadError(res.status, url);
+  }
+  else {
+    // leaving the loop cancels the rest, for a server that ignores Range and
+    // sends the whole file
+    let start = Buffer.alloc(0);
+    for await (const chunk of res.body as ReadableStream<Uint8Array>) {
+      start = Buffer.concat([start, chunk]);
+      if (start.length >= PDF_MAGIC.length) {
+        break;
+      }
+    }
+
+    if (!start.toString('latin1').startsWith(PDF_MAGIC)) {
+      throw new Error(`not a PDF: ${ url }`);
+    }
+  }
+};
+
 // Through dest + ".part", so a failed download leaves nothing at dest
 const downloadOnce = async(url: string, dest: string) => {
-  const res = await fetch(url, { headers: { 'User-Agent': 'references-citation-linker/1.0' } });
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
 
   if (!res.ok || !res.body) {
     throw new DownloadError(res.status, url);
@@ -63,11 +109,11 @@ const downloadOnce = async(url: string, dest: string) => {
       await pipeline(Readable.fromWeb(res.body as ReadableStream<Uint8Array>), createWriteStream(part));
 
       const file  = await fs.open(part);
-      const magic = Buffer.alloc(5);
-      await file.read(magic, 0, 5, 0);
+      const magic = Buffer.alloc(PDF_MAGIC.length);
+      await file.read(magic, 0, PDF_MAGIC.length, 0);
       await file.close();
 
-      if (magic.toString('latin1') !== '%PDF-') {
+      if (magic.toString('latin1') !== PDF_MAGIC) {
         throw new Error(`not a PDF: ${ url }`);
       }
       else {

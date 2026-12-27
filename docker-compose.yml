@@ -109,8 +109,6 @@ services:
       PORT: "3000"
       EBOOK_CACHE_DIR: /app/ebooks
     volumes:
-      # where save-cover writes covers, which the web service serves
-      - ./web/public/covers:/app/web/public/covers
       # downloads and OCR output of the import commands
       - ./output:/app/output
       # the .mobi e-books the ebook-worker makes, served from here

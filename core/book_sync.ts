@@ -72,7 +72,7 @@ export const LINK_TABLES = {
 };
 
 // The book row's columns the target keeps where the book's is null (the
-// covers save-cover saved there)
+// covers saved there)
 export const KEPT_BOOK_COLUMNS = ['cover_photo_path'];
 
 // The book row's columns not compared (a book whose row differs in them alone

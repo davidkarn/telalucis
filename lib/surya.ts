@@ -80,3 +80,11 @@ export const ocrWithSurya = async(pdfUrl: string): Promise<string> => {
     }
   }
 };
+
+// Erase the PDF at pdfUrl from the scholshelf folder, if it's there, once it's
+// OCR'd: nothing reads it afterwards. Kept when it has no valid results.
+export const eraseOcredPdf = async(pdfUrl: string): Promise<void> => {
+  if (await hasValidResults(suryaResultsPath(pdfUrl))) {
+    await fs.rm(pdfPath(pdfUrl), { force: true });
+  }
+};

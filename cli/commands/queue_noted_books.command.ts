@@ -1,6 +1,6 @@
 // Look on archive.org for the books readers have notes on that aren't in
 // the library (their Kindle clippings' books whose notes are on no book
-// held; see core/noted_books.ts), and download and queue for OCR those with
+// held; see core/noted_books.ts), and queue for OCR those with
 // a public copy, as find-and-queue-cited-books does the books cited.
 //   npm run cli -- queue-noted-books [--notes-from <url>] [--dry-run]
 // --notes-from: read the notes from another database (the production one,

@@ -3,10 +3,8 @@
 // by author and title, see core/citation_matching.ts), those queued for import, and the rest, to
 // look for on archive.org and queue. Pure functions; cli/commands/find_and_queue_cited_books.command.ts reads
 // and saves them and searches archive.org.
-import path from 'node:path';
 import type { AppActionStep } from '../actions/app_actions.ts';
 import { citedTitle, sameAuthor, sameTitle, citationShouldBeSkipped, volumeOf } from './citation_matching.ts';
-import { SCHOLSHELF } from './book_files.ts';
 import { citedArticle, citedCollectionVolume, type JournalArticleRef } from './collection_links.ts';
 
 type CitationFields = {
@@ -145,16 +143,13 @@ export const actionsForArchivePlan = (plan: {
 }): AppActionStep[] => (
   plan.toQueue.flatMap((queueItem, i): AppActionStep[] => [
     {
-      id:   'downloadPdf:' + i,
-      cmd:  'downloadPdf',
-      data: {
-        url:       queueItem.pdfUrl,
-        localPath: path.join(SCHOLSHELF, queueItem.fileName)
-      }
+      id:   'checkPdf:' + i,
+      cmd:  'checkPdf',
+      data: { url: queueItem.pdfUrl }
     },
-    // queued only once its PDF is downloaded: ocr-queued-books stops at a book without one
+    // queued only if its PDF can be downloaded, which ocr-queued-books does: some are restricted
     (results) => (
-      results['downloadPdf:' + i]?.success
+      results['checkPdf:' + i]?.success
         ? {
             id:   'saveToQueue:' + i,
             cmd:  'modelAction',

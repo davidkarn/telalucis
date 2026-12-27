@@ -65,25 +65,25 @@ describe('planArchiveQueue', () => {
 });
 
 describe('actionsForArchivePlan', () => {
-  const plan              = planArchiveQueue([{
+  const plan           = planArchiveQueue([{
     archiveUrl: 'https://archive.org/details/x',
     pdfUrl:     'https://archive.org/download/x/x.pdf',
     author:     'A',
     title:      'T',
   }], new Set(), new Set());
-  const [download, queue] = actionsForArchivePlan(plan);
-  const result            = (success: boolean) => ({
-    'downloadPdf:0': { id: 'downloadPdf:0', success, result: null },
+  const [check, queue] = actionsForArchivePlan(plan);
+  const result         = (success: boolean) => ({
+    'checkPdf:0': { id: 'checkPdf:0', success, result: null },
   });
 
-  it('downloads each PDF, then queues its book', () => {
-    expect(download).toMatchObject({ id: 'downloadPdf:0', cmd: 'downloadPdf' });
+  it('checks each PDF, then queues its book', () => {
+    expect(check).toMatchObject({ id: 'checkPdf:0', cmd: 'checkPdf' });
     expect(typeof queue === 'function' && queue(result(true))).toMatchObject({
       id: 'saveToQueue:0', cmd: 'modelAction',
     });
   });
 
-  it("doesn't queue a book whose PDF failed to download", () => {
+  it("doesn't queue a book whose PDF can't be downloaded", () => {
     expect(typeof queue === 'function' && queue(result(false))).toBeNull();
   });
 });

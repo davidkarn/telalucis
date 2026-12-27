@@ -7,7 +7,6 @@ import { OcrQueuedBooksCommand } from './commands/ocr_queued_books.command.ts';
 import { BuildBookLayoutsCommand } from './commands/build_book_layouts.command.ts';
 import { BuildCitationsBookPagesCommand } from './commands/build_citations_book_pages.command.ts';
 import { ProcessOcredBooksCommand } from './commands/process_ocred_books.command.ts';
-import { SaveCoverCommand } from './commands/save_cover.command.ts';
 import { ReplCommand } from './commands/repl.command.ts';
 import { FillSourceSnippetsCommand } from './commands/fill_source_snippets.command.ts';
 import { ImportAquinasCommand } from './commands/import_aquinas.command.ts';
@@ -52,7 +51,6 @@ import { DetectBookLanguagesCommand } from './commands/detect_book_languages.com
     ProcessOcredBooksCommand,
     FindAndQueueCitedBooksCommand,
     ConsolidateFootnoteInsightsCommand,
-    SaveCoverCommand,
     CheckCopyrightCommand,
     FillSourceSnippetsCommand,
     ImportAquinasCommand,

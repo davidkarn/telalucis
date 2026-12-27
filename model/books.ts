@@ -291,14 +291,6 @@ const deleteBook = (db: Kysely<Database>, bookId: string) => db.transaction().ex
   await PageCitedCountsCacheActions.clearCachedCountsOf(trx, [bookId, ...cited]);
 });
 
-// coverPhotoPath: relative to the frontend's root ("covers/<file>")
-const setCoverPhotoPath = (db: Kysely<Database>, bookId: string, coverPhotoPath: string) => (
-  db.updateTable('books')
-    .set({ cover_photo_path: coverPhotoPath })
-    .where('id', '=', bookId)
-    .execute()
-);
-
 const setLanguage = async(db: Kysely<Database>, bookIds: string[], language: string): Promise<void> => {
   if (bookIds.length > 0) {
     await db.updateTable('books').set({ language }).where('id', 'in', bookIds).execute();
@@ -319,7 +311,7 @@ export const BookScopes = {
   inCategories,
 };
 export const BookSql = { citedCountsSql };
-export const BookActions = { saveBook, setCoverPhotoPath, setLanguage, deleteBook };
+export const BookActions = { saveBook, setLanguage, deleteBook };
 export const BookSelectors = { citedByCount, citationsFromCount, unmatchedFromCount, pageCount };
 // A page with its book's title and author; undefined for one not held
 const findPageWithBook = async(

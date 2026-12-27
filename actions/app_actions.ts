@@ -1,8 +1,6 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { Kysely } from 'kysely';
 import type { Database } from '../api/database.ts';
-import { downloadPdf } from "../lib/pdf_download.ts";
+import { checkPdf } from "../lib/pdf_download.ts";
 import { QueuedBookImportsActions } from "../model/queued_book_imports.js";
 import { FootnoteExtractionInsightActions } from '../model/footnote_extraction_insights.ts';
 import { BookActions } from '../model/books.ts';
@@ -48,9 +46,9 @@ type ModelAction = {
   data: ModelActionDatas
 };
 
-type DownloadAction = {
-  cmd: 'downloadPdf',
-  data: {url: string, localPath: string}
+type CheckPdfAction = {
+  cmd: 'checkPdf',
+  data: {url: string}
 };
 
 type LogAction = {
@@ -58,7 +56,7 @@ type LogAction = {
   data: unknown[]
 };
 
-export type AppAction = (DownloadAction | ModelAction | LogAction) & {id?: string};
+export type AppAction = (CheckPdfAction | ModelAction | LogAction) & {id?: string};
 export type ActionResult = {
   id: string,
   success: boolean,
@@ -130,15 +128,8 @@ export const executeAction = async(
   db: Kysely<Database>,
   action: AppAction
 ): Promise<unknown> => {
-  if (action.cmd === 'downloadPdf') {
-    const file = action.data.localPath;
-    const size = await fs.stat(file).then((st) => st.size, () => 0);
-
-    if (size === 0) {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await downloadPdf(action.data.url, file);
-    }
-
+  if (action.cmd === 'checkPdf') {
+    await checkPdf(action.data.url);
     return true;
   }
   else if (action.cmd === 'modelAction') {
