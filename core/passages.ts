@@ -127,8 +127,15 @@ export const bookPassages = (pages: PassageSourcePage[]): Passage[] => {
     }));
 };
 
+// The most characters of a passage embedded. bge-m3 reads up to 8192 tokens, and
+// a token is at least a character, so this always fits. Only tables whose cells
+// OCR ran together ("12,912,925,900") are longer, MAX_WORDS or not.
+const MAX_EMBEDDED_CHARS = 8000;
+
 // What's embedded for a passage: its book's title and author before its text, so a passage about
-// "the will" in a commentary on Aristotle is found by a question naming him
+// "the will" in a commentary on Aristotle is found by a question naming him; cut to
+// MAX_EMBEDDED_CHARS
 export const embeddingInput = (passage: { text: string }, book: { title: string, author: string }) => (
   `${ book.title }${ book.author.length > 0 ? ` (${ book.author })` : '' }\n\n${ passage.text }`
+    .slice(0, MAX_EMBEDDED_CHARS)
 );

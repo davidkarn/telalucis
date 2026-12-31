@@ -68,3 +68,11 @@ describe('embeddingInput', () => {
       .toBe('De Veritate (Thomas Aquinas)\n\nThe will is free.');
   });
 });
+
+describe('embeddingInput of an overlong passage', () => {
+  it('is cut to fit the model, keeping the title, author and start', () => {
+    const input = embeddingInput({ text: '12,912,925'.repeat(2000) }, { title: 'Capital', author: 'Wilson' });
+    expect(input).toHaveLength(8000);
+    expect(input.startsWith('Capital (Wilson)\n\n12,912,925')).toBe(true);
+  });
+});
